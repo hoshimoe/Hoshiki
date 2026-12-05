@@ -1,0 +1,95 @@
+name: Release
+
+# Publishing a GitHub release builds static executables for every platform in
+# tools/release.py and attaches them to that release. Pushing a tag alone does
+# not start this workflow.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  # The released commit must pass the same checks as every push.
+  check:
+    uses: ./.github/workflows/check.yml
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: targets
+        name: Validate the tag and list the platforms
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 tools/release.py checktag "$TAG"
+          echo "matrix=$(python3 tools/release.py targets --matrix)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [check, plan]
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          # Release binaries never come from a restored build cache.
+          cache: false
+      - name: Build the static archive
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          TARGET: ${{ matrix.target }}
+        run: python3 tools/release.py build --version "$TAG" --target "$TARGET" --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Assets are attached only after every platform has built.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Write checksums
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: python3 tools/release.py checksums --version "$TAG" --out dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Attach the archives to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/hoshiki_* dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

@@ -1,5 +1,9 @@
 name: Check
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # The Release workflow runs these checks on the released commit.
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -25,6 +29,30 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - run: CGO_ENABLED=0 go build -trimpath ./cmd/hoshiki
       - run: python3 tools/check-public-boundary.py --binary hoshiki
+  # Static builds for other systems: each family compiles its own publish file,
+  # and 386 catches constants that overflow a 32-bit int. tools/release.py
+  # lists every release platform.
+  cross:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [darwin/arm64, freebsd/amd64, linux/386, windows/amd64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Vet and build for ${{ matrix.target }}
+        env:
+          CGO_ENABLED: "0"
+          TARGET: ${{ matrix.target }}
+        run: |
+          export GOOS="${TARGET%/*}" GOARCH="${TARGET#*/}"
+          go vet ./...
+          go build -trimpath -o /dev/null ./cmd/hoshiki
   sql:
     runs-on: ubuntu-latest
     timeout-minutes: 20
