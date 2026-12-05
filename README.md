@@ -158,6 +158,25 @@ hoshiki restore --source /private/backup-2026-11-17 --output /private/restored-s
 
 首頁、歸檔與板塊模板可用單一分類篩選已公開文章，板塊發佈前必須指定分類。友鏈及歸檔模板可用在任何獨立頁面網址，分頁與搜尋留在該頁；`/archives` 尚未建立獨立頁面時保留既有歸檔入口，發佈同網址的頁面後由該頁接管。預覽中的搜尋／篩選控制為唯讀，避免觸發編輯器儲存。
 
+## 版本發佈
+
+在 GitHub 發佈 release 才會觸發 `Release` 工作流程，單獨推送 tag 不會建置。release 的 tag 必須是語意化版本，例如 `v1.2.3` 或 `v1.2.3-rc.1`，同時也是 Go 模組可用的版本號。流程先對該 commit 跑完整的 `Check`，再以 `CGO_ENABLED=0` 為每個平臺靜態編譯；全部成功後，才把壓縮檔與 `SHA256SUMS` 附加到 release，並以 GitHub artifact attestation 記錄建置來源。
+
+目前涵蓋 Linux（amd64、386、arm64、ARMv6、ARMv7、loong64、ppc64le、riscv64、s390x）、Windows（amd64、386、arm64）、macOS（amd64、arm64）、FreeBSD（amd64、386、arm64、arm）、NetBSD（amd64）、OpenBSD（amd64、arm64）與 illumos（amd64），完整清單見 `python3 tools/release.py targets`。其餘平臺受純 Go SQLite 驅動或 cgo 需求限制。macOS 執行檔未經 Apple 簽署，首次執行前可用 `xattr -d com.apple.quarantine hoshiki` 解除隔離。
+
+每個壓縮檔（Windows 為 `.zip`，其他平臺為 `.tar.gz`）都包含執行檔、`LICENSE`、列出執行檔內全部第三方程式與內嵌資源授權的 `THIRD_PARTY_NOTICES.txt`、範例設定，以及 `deploy/` 範本。同一 commit 會產生內容完全相同的壓縮檔。下載後可以驗證：
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+gh attestation verify hoshiki_1.2.3_linux_amd64.tar.gz -R hoshimoe/Hoshiki
+```
+
+發佈前可在本機用同一腳本試建：
+
+```sh
+python3 tools/release.py build --version v0.0.0-local --target linux/amd64
+```
+
 ## 授權
 
 Hoshiki 以 [MIT 授權](LICENSE)釋出。隨附的第三方資源保留各自的授權：字型為 SIL Open Font License 1.1，授權全文在 `internal/web/assets/fonts/`；OpenCC.js 的程式碼為 MIT、內含的 OpenCC 詞典衍生資料為 Apache License 2.0，授權檔在 `internal/web/assets/vendor/opencc/1.4.2/`。
