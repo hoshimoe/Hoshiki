@@ -1,0 +1,375 @@
+/*
+ * The appearance menu shared by every theme. It reads the theme's tokens
+ * (--ink, --surface-solid, --line-strong, --accent …) and falls back to
+ * neutral colours for themes that do not define them.
+ */
+
+.appearance-selector {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ink, #24332c);
+}
+
+.appearance-selector svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.appearance-selector .glyph-fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+.appearance-selector .appearance-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.85rem 0.5rem 0.75rem;
+  border: 1px solid var(--line-strong, var(--line, #d9dfd9));
+  border-radius: 999px;
+  background: var(--surface, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s,
+    color 0.2s;
+}
+
+.appearance-selector .appearance-trigger:hover,
+.appearance-selector .appearance-trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent, #486952) 45%, transparent);
+  background: var(--surface-hover, var(--tint, #eef2ec));
+}
+
+.appearance-selector .appearance-trigger:focus-visible {
+  outline: 2px solid var(--accent, #486952);
+  outline-offset: 3px;
+}
+
+.appearance-glyphs {
+  display: inline-grid;
+}
+
+.appearance-glyph {
+  display: none;
+  grid-area: 1 / 1;
+}
+
+.appearance-trigger[data-color-mode="light"] .glyph-light,
+.appearance-trigger[data-color-mode="dark"] .glyph-dark,
+.appearance-trigger:not([data-color-mode="light"], [data-color-mode="dark"]) .glyph-auto {
+  display: block;
+}
+
+.appearance-selector .appearance-chevron {
+  width: 14px;
+  height: 14px;
+  opacity: 0.6;
+  transition: transform 0.2s;
+}
+
+.appearance-trigger[aria-expanded="true"] .appearance-chevron {
+  transform: rotate(180deg);
+}
+
+/* Older templates show a text glyph instead of the icons. */
+.appearance-mode-icon,
+span.appearance-option-icon {
+  width: 1rem;
+  font-size: 1rem;
+  line-height: 1;
+  text-align: center;
+}
+
+.appearance-menu {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  right: 0;
+  z-index: 100;
+  width: 12.5rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.375rem;
+  border: 1px solid var(--line-strong, var(--line, #d9dfd9));
+  border-radius: 1rem;
+  background: var(--surface-solid, var(--surface, #fff));
+  color: var(--ink, #24332c);
+  box-shadow: var(--shadow-float, 0 1rem 3rem rgb(15 30 22 / 0.14));
+  transform-origin: top right;
+}
+
+.appearance-menu[hidden] {
+  display: none !important;
+}
+
+.appearance-menu button[data-color-option] {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 2.6rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.appearance-menu button[data-color-option]:hover,
+.appearance-menu button[data-color-option]:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent, #486952) 11%, transparent);
+}
+
+.appearance-menu button[data-color-option]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent, #486952);
+}
+
+.appearance-option-icon {
+  color: var(--ink-3, var(--muted, #6b746e));
+}
+
+.appearance-menu [aria-checked="true"] {
+  color: var(--accent, #486952);
+}
+
+.appearance-menu [aria-checked="true"] .appearance-option-icon {
+  color: inherit;
+}
+
+.appearance-check {
+  margin-left: auto;
+  color: var(--accent, #486952);
+  visibility: hidden;
+}
+
+.appearance-menu [aria-checked="true"] .appearance-check {
+  visibility: visible;
+}
+
+html[data-color-scheme="dark"] .appearance-menu {
+  background: var(--surface-solid, var(--surface, #17221d));
+  border-color: var(--line-strong, var(--line, #384b40));
+  box-shadow: var(--shadow-float, 0 1rem 3rem rgb(0 0 0 / 0.3));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .appearance-menu:not([hidden]) {
+    animation: appearance-menu-in 0.16s ease-out;
+  }
+
+  @keyframes appearance-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+}
+
+html.appearance-updating,
+html.appearance-updating *,
+html.appearance-updating *::before,
+html.appearance-updating *::after {
+  transition: none !important;
+}
+
+/* ----- Shared Six-Bloom Palette Dock & Menu Integration ------------------ */
+
+.site-header {
+  position: relative;
+  z-index: 30;
+}
+
+.celestial-tools {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 5px 4px 10px;
+  border: 1px solid var(--line-strong, #d9dfd9);
+  border-radius: 999px;
+  background: var(--surface, rgb(255 255 255 / 0.58));
+  box-shadow: inset 0 1px 0 var(--rim, rgb(255 255 255 / 0.5));
+  -webkit-backdrop-filter: blur(16px) saturate(1.22);
+  backdrop-filter: blur(16px) saturate(1.22);
+}
+
+.bloom-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bloom-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bloom-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bloom-swatch:hover {
+  background: transparent;
+  transform: translateY(-1px) scale(1.1);
+}
+
+.bloom-swatch::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--sw-1), var(--sw-2));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14);
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease;
+}
+
+.bloom-swatch[aria-checked="true"]::before {
+  transform: scale(1.16);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.45),
+    0 0 0 2px var(--paper, #f7f5f1),
+    0 0 0 3.5px var(--accent, #4c5cb2);
+}
+
+.bloom-swatch:focus-visible {
+  outline: 2px solid var(--accent, #4c5cb2);
+  outline-offset: 2px;
+}
+
+.bloom-swatch[data-bloom-option="astral"] { --sw-1: #7b8ee8; --sw-2: #e7c280; }
+.bloom-swatch[data-bloom-option="lilac"] { --sw-1: #9b84e8; --sw-2: #e89ed0; }
+.bloom-swatch[data-bloom-option="rose"] { --sw-1: #e88aa9; --sw-2: #f4bea4; }
+.bloom-swatch[data-bloom-option="sky"] { --sw-1: #6ca5e8; --sw-2: #76cde6; }
+.bloom-swatch[data-bloom-option="peach"] { --sw-1: #ee9c6e; --sw-2: #e8c76d; }
+.bloom-swatch[data-bloom-option="mint"] { --sw-1: #5bc29a; --sw-2: #74bfd8; }
+
+.bloom-label {
+  min-width: 2.1em;
+  color: var(--ink-2, #525766);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.bloom-label:empty {
+  display: none;
+}
+
+.tools-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line-strong, rgb(28 30 35 / 0.15));
+}
+
+.site-header .celestial-tools .appearance-selector .appearance-trigger {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  border-color: transparent;
+  background: rgb(var(--accent-rgb, 76 92 178) / 0.09);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--accent, #4c5cb2);
+}
+
+.site-header .celestial-tools .appearance-selector .appearance-trigger:hover,
+.site-header .celestial-tools .appearance-selector .appearance-trigger[aria-expanded="true"] {
+  border-color: rgb(var(--accent-rgb, 76 92 178) / 0.35);
+  background: var(--surface-solid, #fff);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+}
+
+.appearance-blooms {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px 6px;
+  border-top: 1px solid var(--line, rgb(28 30 35 / 0.09));
+}
+
+.appearance-blooms-title {
+  color: var(--ink-3, var(--muted, #6b746e));
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+.appearance-blooms .bloom-swatches {
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.settings-section .appearance-menu,
+.settings-page .appearance-menu {
+  left: 0;
+  right: auto;
+  transform-origin: top left;
+}
+
+@media (max-width: 720px) {
+  .bloom-dock {
+    display: none;
+  }
+
+  .celestial-tools {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .site-header .celestial-tools .appearance-selector .appearance-trigger {
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
+    border: 1px solid var(--line-strong, #d9dfd9);
+    background: var(--surface, transparent);
+    box-shadow: inset 0 1px 0 var(--rim, rgb(255 255 255 / 0.5));
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    color: var(--ink-2, #525766);
+  }
+}

@@ -1,0 +1,121 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestCoverUsesPublishedRevisionAndSurvivesExport(t *testing.T) {
+	s := testStore(t)
+	first := Media{ID: ID(), StorageKey: "first", Name: "first.jpg", MIME: "image/jpeg", Size: 10, Checksum: "first", CreatedAt: time.Now()}
+	second := Media{ID: ID(), StorageKey: "second", Name: "second.png", MIME: "image/png", Size: 10, Checksum: "second", CreatedAt: time.Now()}
+	for _, m := range []Media{first, second} {
+		if err := s.AddMedia(testContext, "author", m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := input("Cover only")
+	in.CoverMediaID = first.ID
+	entry, err := s.CreateEntry(testContext, "author", in, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entry.MediaIDs) != 1 || entry.MediaIDs[0] != first.ID {
+		t.Fatal("cover was not recorded as a media reference")
+	}
+	if visible, _ := s.MediaPublic(testContext, first.ID); visible {
+		t.Fatal("draft cover is public")
+	}
+	entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.CoverMediaID = second.ID
+	entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := s.Entry(testContext, entry.ID, true)
+	if err != nil || public.CoverMediaID != first.ID {
+		t.Fatal("working cover changed published cover", err)
+	}
+	if visible, _ := s.MediaPublic(testContext, second.ID); visible {
+		t.Fatal("unpublished replacement cover is public")
+	}
+	entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if visible, _ := s.MediaPublic(testContext, first.ID); visible {
+		t.Fatal("historical cover remained public")
+	}
+	if visible, _ := s.MediaPublic(testContext, second.ID); !visible {
+		t.Fatal("published cover unavailable")
+	}
+	for _, publicOnly := range []bool{false, true} {
+		snapshot, err := s.ExportSnapshot(testContext, publicOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snapshot.Entries) != 1 || snapshot.Entries[0].CoverMediaID != second.ID {
+			t.Fatal("export omitted cover")
+		}
+		restored := testStore(t)
+		if _, err := restored.ImportSnapshot(testContext, snapshot); err != nil {
+			t.Fatal(err)
+		}
+		row, err := restored.Entry(testContext, entry.ID, true)
+		if err != nil || row.CoverMediaID != second.ID {
+			t.Fatal("restored cover differs", err)
+		}
+		if visible, _ := restored.MediaPublic(testContext, second.ID); !visible {
+			t.Fatal("restored cover reference missing")
+		}
+	}
+}
+
+func TestCoverRejectsUnknownMediaAndSupportsOlderRevisions(t *testing.T) {
+	s := testStore(t)
+	in := input("Cover validation")
+	for _, id := range []string{"../outside", ID()} {
+		in.CoverMediaID = id
+		if _, err := s.CreateEntry(testContext, "author", in, ID()); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("invalid cover accepted: %v", err)
+		}
+	}
+	vector := Media{ID: ID(), StorageKey: "vector", Name: "vector.svg", MIME: "image/svg+xml", Size: 10, Checksum: "vector", CreatedAt: time.Now()}
+	if err := s.AddMedia(testContext, "author", vector); err != nil {
+		t.Fatal(err)
+	}
+	in.CoverMediaID = vector.ID
+	if _, err := s.CreateEntry(testContext, "author", in, ID()); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("attachment accepted as cover: %v", err)
+	}
+	in.CoverMediaID = ""
+	entry, err := s.CreateEntry(testContext, "author", in, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err = s.db.QueryRow("SELECT input FROM entry_revisions WHERE id=?", entry.WorkingRevisionID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var legacy map[string]json.RawMessage
+	if err = json.Unmarshal([]byte(raw), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacy, "cover_media_id")
+	encoded, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec("UPDATE entry_revisions SET input=? WHERE entry_id=?", string(encoded), entry.ID); err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.Entry(testContext, entry.ID, false)
+	if err != nil || old.CoverMediaID != "" || old.Title != in.Title {
+		t.Fatal("older revision cannot be read", err)
+	}
+}

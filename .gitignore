@@ -1,0 +1,13 @@
+*.db
+*.db-*
+/config.yaml
+/secrets.yaml
+/dist/
+/data/
+/private/
+/node_modules/
+/test-results/
+*.exe
+
+/hoshiki
+/.work/

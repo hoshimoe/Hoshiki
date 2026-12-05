@@ -1,0 +1,167 @@
+/* Themes that define a reading measure keep the body aligned with the title. */
+.article-translation {
+  min-width: 0;
+  max-width: var(--text, 780px);
+  margin-inline: auto;
+}
+.article-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+.article-translation-menu {
+  position: relative;
+  width: max-content;
+  margin-inline-start: auto;
+}
+.article-translation-menu[hidden] { display: none; }
+.article-translation-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .42rem .9rem;
+  border: 1px solid var(--line-strong, var(--line, #dedfd6));
+  border-radius: 999px;
+  background: var(--surface, transparent);
+  box-shadow: inset 0 1px 0 var(--rim, rgb(255 255 255 / 0.4));
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: var(--accent, #356654);
+  cursor: pointer;
+  font-size: .85rem;
+  font-weight: 500;
+  list-style: none;
+  transition: border-color .2s ease, background-color .2s ease, transform .2s ease;
+}
+.article-translation-menu > summary:hover {
+  border-color: rgb(var(--accent-rgb, 53 102 84) / 0.45);
+  background: var(--surface-hover, var(--tint, #edf2eb));
+}
+.article-translation-menu > summary::-webkit-details-marker { display: none; }
+.article-translation-menu > summary svg {
+  width: 1.15em;
+  height: 1.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.article-translation-menu[open] > summary {
+  border-color: rgb(var(--accent-rgb, 53 102 84) / 0.45);
+  background: var(--tint, #edf2eb);
+}
+.article-translation-controls {
+  margin: 0 0 1.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line-strong, var(--line, #dedfd6));
+  border-radius: 18px;
+  background: var(--tint, #edf2eb);
+  color: var(--ink, #252d2c);
+  font: inherit;
+}
+.article-translation-menu .article-translation-controls {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(100% + .5rem);
+  inset-inline-end: 0;
+  width: min(18rem, calc(100vw - 5rem));
+  margin: 0;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface-solid, var(--paper, #fff)) 90%, transparent);
+  box-shadow: inset 0 1px 0 var(--rim, rgb(255 255 255 / 0.4)), var(--shadow-float, 0 8px 28px rgb(0 0 0 / .14));
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+[data-translation-controls][hidden],
+[data-translation-reset][hidden] {
+  display: none !important;
+}
+.article-translation-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+.article-translation-options label {
+  display: flex;
+  flex: 1 0 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--muted, #737d78);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.article-translation-options select,
+.article-translation-options button {
+  min-height: 2.75rem;
+  max-width: 100%;
+  margin: 0;
+  border: 1px solid var(--line, #dedfd6);
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--surface, #fff);
+  color: var(--ink, #252d2c);
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.article-translation-options select {
+  width: 100%;
+}
+.article-translation-options button {
+  flex: 0 1 auto;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.article-translation-options [data-translation-start] {
+  border-color: var(--accent, #356654);
+  font-weight: 600;
+}
+.article-translation-options button:hover:not(:disabled) {
+  background: var(--paper, #f9f8f4);
+  border-color: var(--accent, #356654);
+}
+.article-translation-options select:focus-visible,
+.article-translation-options button:focus-visible,
+.article-translation-menu > summary:focus-visible {
+  outline: 2px solid var(--accent, #356654);
+  outline-offset: 3px;
+}
+.article-translation-options button:disabled,
+.article-translation-options select:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.article-translation-status {
+  margin: .65rem 0 0;
+  color: var(--muted, #737d78);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.article-translation-status:empty {
+  display: none;
+}
+.visitor-translation-form {
+  display: grid;
+  gap: 0.5rem;
+}
+.visitor-translation-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+.visitor-translation-form .form-status:empty {
+  display: none;
+}
+@media (max-width: 480px) {
+  .article-translation-controls {
+    padding: 0.85rem;
+  }
+  .article-translation-options button {
+    flex: 1 1 auto;
+  }
+}

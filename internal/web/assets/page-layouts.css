@@ -1,0 +1,119 @@
+.page-template {
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 1.25rem;
+  background: var(--surface, var(--paper, #fff));
+  color: var(--ink, #21242a);
+  overflow: hidden;
+}
+
+.page-template header,
+.page-template .prose {
+  padding: clamp(1.25rem, 4vw, 3rem);
+}
+
+.page-template h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 5vw, 3.25rem);
+  overflow-wrap: anywhere;
+}
+
+.page-template-wide header {
+  border-block-end: 1px solid var(--line, #ddd);
+}
+
+.page-template-landing {
+  max-width: 940px;
+}
+
+.page-template-landing > header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: center;
+  gap: clamp(1.25rem, 4vw, 3rem);
+  background: var(--tint, #f5f2fa);
+}
+
+.page-template-intro p {
+  margin: 1rem 0 0;
+  color: var(--muted, #575366);
+  overflow-wrap: anywhere;
+}
+
+.page-template-cover {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.75rem;
+}
+
+.managed-page {
+  min-width: 0;
+}
+
+.managed-home-title {
+  margin: 0;
+  font-size: clamp(2rem, 4.4vw, 3.25rem);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.managed-page-intro {
+  max-width: var(--text, 680px);
+  margin: 0 auto 36px;
+}
+
+.managed-home-masthead .managed-page-intro {
+  margin: 20px 0 0;
+}
+
+.managed-about-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+
+.managed-about-banner.has-cover {
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 240px);
+}
+
+.managed-about-meta {
+  margin: 14px 0 0;
+  color: var(--ink-3, #6a6e77);
+  font-size: 13.5px;
+  letter-spacing: 0.05em;
+}
+
+.managed-about-media {
+  margin: 0;
+}
+
+.managed-about-media img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 18px;
+  border: 1px solid var(--line, #ddd);
+  box-shadow: var(--shadow, none);
+}
+
+.managed-section-cover {
+  max-width: var(--mid, 880px);
+  margin: 0 auto 36px;
+}
+
+@media (max-width: 720px) {
+  .managed-about-banner.has-cover {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .managed-about-media img {
+    max-width: 240px;
+    aspect-ratio: 4 / 3;
+  }
+}

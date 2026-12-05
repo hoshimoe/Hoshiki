@@ -1,0 +1,2179 @@
+// Hoshiki admin: 文章與頁面. Entry lists (posts, pages), the full-width editor
+// and the category manager. Views register with window.HoshikiAdmin (admin.js);
+// reads use api(), writes use mutate() or idempotent api() calls from site.js.
+(() => {
+  "use strict";
+
+  const A = window.HoshikiAdmin;
+  if (!A) return;
+
+  const { el } = A;
+  const one = (selector, root = document) => (root ? root.querySelector(selector) : null);
+  const all = (selector, root = document) => (root ? [...root.querySelectorAll(selector)] : []);
+  const INLINE_MIME = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  const STATUS_LABELS = { published: "已發佈", draft: "草稿", trash: "垃圾桶" };
+  const KIND_WORD = { post: "文章", page: "頁面" };
+  const BUILTIN_TEMPLATES = [
+    ["builtin-home", "首頁"],
+    ["builtin-archive", "歸檔"],
+    ["builtin-friends", "友鏈"],
+    ["builtin-about", "關於"],
+    ["builtin-section", "分類／板塊"],
+    ["wide", "寬版"],
+    ["landing", "封面頁"],
+  ];
+
+  function optional(name) {
+    const fn = globalThis[name];
+    return typeof fn === "function" ? fn : null;
+  }
+
+  function memberID() {
+    try {
+      return identity?.member_id || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function dispatchInput(field) {
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus({ preventScroll: true });
+  }
+
+  function slugify(value) {
+    return String(value || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "-")
+      .replace(/[^\p{L}\p{N}_-]+/gu, "")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "");
+  }
+
+  function publicURL(item) {
+    if (!item) return "";
+    if (item.kind === "page") return item.slug ? "/" + encodeURIComponent(item.slug) : "";
+    if (item.legacy_id) return "/archives/" + encodeURIComponent(item.legacy_id) + "/";
+    return item.slug ? "/posts/" + encodeURIComponent(item.slug) : "";
+  }
+
+  function isPublicPublished(item) {
+    return !!item && item.status === "published" && (item.visibility || "public") === "public" && !!publicURL(item);
+  }
+
+  function hasUnpublishedChanges(item) {
+    return !!item && item.status === "published" && !!item.working_revision_id && !!item.published_revision_id && item.working_revision_id !== item.published_revision_id;
+  }
+
+  function errorText(error, fallback = "目前無法完成操作，請稍後重試。") {
+    if (error?.status === 401) return "登入狀態已結束，請重新登入後再試。";
+    return error?.message || fallback;
+  }
+
+  function fillSelect(select, options, selected) {
+    if (!select) return;
+    const settingOptions = optional("settingOptions");
+    if (settingOptions) {
+      settingOptions(select, options, selected);
+      return;
+    }
+    select.replaceChildren(...options.map(([value, label]) => el("option", { value }, label)));
+    select.value = options.some(([value]) => value === selected) ? selected : options[0]?.[0] ?? "";
+  }
+
+  // ----- Shared caches ----------------------------------------------------------
+
+  const categories = {
+    items: new Map(),
+    loaded: false,
+    loading: null,
+    countsKnown: false,
+    listeners: new Set(),
+    key(item) {
+      return item?.id || item?.slug || item?.name || "";
+    },
+    list() {
+      return [...this.items.values()];
+    },
+    find(token) {
+      const clean = String(token || "").trim();
+      if (!clean) return null;
+      if (this.items.has(clean)) return this.items.get(clean);
+      for (const item of this.items.values()) {
+        if (item.slug === clean || item.name === clean) return item;
+      }
+      return null;
+    },
+    merge(items = [], { counts = false } = {}) {
+      let changed = false;
+      for (const item of items || []) {
+        if (!item || item.kind !== "category" || !item.name) continue;
+        const key = this.key(item);
+        if (!key) continue;
+        const existing = this.items.get(key);
+        const count = counts ? Number(item.count) || 0 : existing?.count;
+        if (!existing || (!existing.id && item.id) || existing.name !== item.name || existing.count !== count) {
+          this.items.set(key, {
+            id: item.id || existing?.id || "",
+            kind: "category",
+            name: item.name,
+            slug: item.slug || existing?.slug || item.name,
+            parent_id: item.parent_id || existing?.parent_id || "",
+            count,
+          });
+          changed = true;
+        }
+      }
+      if (changed) this.notify();
+      return changed;
+    },
+    notify() {
+      const list = this.list();
+      for (const listener of this.listeners) {
+        try {
+          listener(list);
+        } catch {}
+      }
+    },
+    subscribe(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    },
+    async load(force = false) {
+      if (this.loaded && !force) return this.list();
+      if (this.loading) return this.loading;
+      this.loading = (async () => {
+        try {
+          const result = await api("/api/v1/admin/categories");
+          if (Array.isArray(result?.items)) {
+            this.countsKnown = this.countsKnown || result.items.some((item) => item && item.count !== undefined);
+            this.merge(result.items, { counts: true });
+          }
+          this.loaded = true;
+          this.notify();
+          return this.list();
+        } finally {
+          this.loading = null;
+        }
+      })();
+      return this.loading;
+    },
+  };
+
+  const pageTemplates = {
+    items: BUILTIN_TEMPLATES.map(([id, name]) => ({ id, name })),
+    loaded: false,
+    loading: null,
+    listeners: new Set(),
+    name(id) {
+      if (!id) return "一般頁面";
+      return this.items.find((item) => item.id === id)?.name || id;
+    },
+    subscribe(listener) {
+      this.listeners.add(listener);
+    },
+    async load() {
+      if (this.loaded) return this.items;
+      if (this.loading) return this.loading;
+      this.loading = (async () => {
+        try {
+          const result = await api("/api/v1/admin/page-templates");
+          if (Array.isArray(result?.items)) {
+            this.items = result.items;
+            this.loaded = true;
+            for (const listener of this.listeners) {
+              try {
+                listener(this.items);
+              } catch {}
+            }
+          }
+        } catch {
+        } finally {
+          this.loading = null;
+        }
+        return this.items;
+      })();
+      return this.loading;
+    },
+  };
+
+  // ----- Lists --------------------------------------------------------------------
+
+  const listControllers = new Set();
+  let editorApi = null;
+
+  // Marks every list stale; visible lists reload now, hidden ones on next show.
+  function invalidateLists({ counts = true } = {}) {
+    const jobs = [];
+    for (const controller of listControllers) jobs.push(controller.invalidate({ counts }));
+    return Promise.all(jobs);
+  }
+
+  function notifyEditorState() {
+    for (const controller of listControllers) controller.syncEditorState();
+  }
+
+  function createList(root) {
+    const kind = root.dataset.entryList === "page" ? "page" : "post";
+    const word = KIND_WORD[kind];
+    const tabs = one("[data-entry-status-tabs]", root);
+    const scopeGroup = one("[data-entry-scope]", root);
+    const scopeNote = one("[data-entry-scope-note]", root);
+    const filters = one("[data-entry-filters]", root);
+    const rows = one("tbody[data-entry-rows]", root);
+    const table = one("[data-entry-table]", root);
+    const empty = one("[data-entry-empty]", root);
+    const pager = one("[data-entry-pager]", root);
+    const statusNode = one("[data-entry-status]", root);
+    const resume = one("[data-editor-resume]", root);
+    const resumeText = one("[data-editor-resume-text]", root);
+    const resumeLink = one("[data-editor-resume-link]", root);
+    const authorHead = one('th[data-col="author"]', root);
+    const authorFilterWrap = one("[data-entry-author-filter]", filters);
+    const authorFilter = filters?.elements.namedItem("author") || null;
+    const categoryFilter = kind === "post" ? filters?.elements.namedItem("category") : null;
+    const state = {
+      status: "active",
+      scope: "all",
+      page: 1,
+      generation: 0,
+      loaded: false,
+      stale: false,
+      countsStale: true,
+      visible: false,
+      supportsActive: true,
+      supportsScope: true,
+      items: [],
+    };
+    let searchTimer = null;
+
+    const canViewAll = () => A.can("entries.edit_all");
+    if (scopeNote) scopeNote.hidden = canViewAll();
+    if (!canViewAll()) state.scope = "mine";
+
+    function setPressed(group, attribute, value) {
+      for (const node of all(`[${attribute}]`, group)) node.setAttribute("aria-pressed", node.getAttribute(attribute) === value ? "true" : "false");
+      // The status chips scroll sideways on narrow screens.
+      A.revealPressed?.(group);
+    }
+
+    function filterValues() {
+      const values = {};
+      if (!filters) return values;
+      for (const name of ["q", "author", "category", "pinned", "sort", "limit"]) {
+        const control = filters.elements.namedItem(name);
+        if (control) values[name] = String(control.value || "").trim();
+      }
+      return values;
+    }
+
+    function hasActiveFilter() {
+      const values = filterValues();
+      return !!(values.q || values.author || values.category || values.pinned || values.sort);
+    }
+
+    function showAuthor() {
+      return canViewAll() && state.scope !== "mine" && state.serverScope !== "mine";
+    }
+
+    function mergeAuthors(items = [], serverAuthors = null) {
+      if (!state.authors) state.authors = new Map();
+      if (Array.isArray(serverAuthors)) {
+        state.authors.clear();
+        for (const item of serverAuthors) {
+          if (item?.id) state.authors.set(item.id, { id: item.id, display_name: item.display_name || item.id, count: item.count });
+        }
+      } else {
+        for (const item of items) {
+          if (item?.author_id && !state.authors.has(item.author_id)) {
+            state.authors.set(item.author_id, { id: item.author_id, display_name: item.author_name || item.author_id });
+          }
+        }
+      }
+      renderAuthorFilter([...state.authors.values()]);
+    }
+
+    function renderAuthorFilter(authors) {
+      if (!authorFilterWrap || !authorFilter) return;
+      const list = Array.isArray(authors) ? authors : state.authors ? [...state.authors.values()] : [];
+      const visible = showAuthor() && list.length > 0;
+      authorFilterWrap.hidden = !visible;
+      if (!visible) {
+        if (!showAuthor()) authorFilter.value = "";
+        return;
+      }
+      const selected = authorFilter.value;
+      const options = [["", "所有作者"], ...list.map((item) => [item.id, item.display_name + (item.count ? `（${item.count}）` : "")])];
+      if (selected && !options.some(([value]) => value === selected)) options.push([selected, selected]);
+      fillSelect(authorFilter, options, selected);
+    }
+
+    function renderCategoryFilter() {
+      if (!categoryFilter) return;
+      const selected = categoryFilter.value;
+      const options = [["", "所有分類"], ...categories.list().map((item) => [item.id || item.slug, item.name])];
+      if (selected && !options.some(([value]) => value === selected)) options.push([selected, selected]);
+      fillSelect(categoryFilter, options, selected);
+    }
+
+    function renderCounts(counts) {
+      for (const node of all(".hk-count[data-count]", tabs)) {
+        const value = counts ? counts[node.dataset.count] : undefined;
+        if (value === undefined || value === null) {
+          node.hidden = true;
+          node.textContent = "";
+        } else {
+          node.hidden = false;
+          node.textContent = String(value);
+        }
+      }
+    }
+
+    function markCurrent() {
+      const current = editorApi?.currentID?.() || "";
+      for (const row of all("tr[data-entry-id]", rows)) {
+        if (current && row.dataset.entryId === current) row.dataset.current = "true";
+        else delete row.dataset.current;
+      }
+    }
+
+    function syncEditorState() {
+      markCurrent();
+      if (!resume) return;
+      const info = editorApi?.active?.() ? editorApi.summary() : null;
+      const active = !!info && !info.pristine;
+      resume.hidden = !active;
+      if (!active) return;
+      const label = info.title || (info.kind === "page" ? "未命名頁面" : "未命名文章");
+      if (resumeText) resumeText.textContent = "正在編輯：〈" + label + "〉" + (info.dirty ? "（尚未保存）" : "");
+      if (resumeLink) resumeLink.setAttribute("href", "#/" + A.editor.route());
+    }
+
+    function categoryText(item) {
+      const names = (item.taxonomies || []).filter((term) => term.kind === "category").map((term) => term.name).filter(Boolean);
+      return names.length ? names.join("、") : "—";
+    }
+
+    function renderRows(items) {
+      const author = showAuthor();
+      if (authorHead) authorHead.hidden = !author;
+      rows.replaceChildren();
+      for (const item of items) {
+        const id = item.id;
+        const status = item.status || "draft";
+        const title = item.title || (kind === "page" ? "未命名頁面" : "未命名文章");
+        const editHref = "#/entries/edit/" + encodeURIComponent(id);
+        const sub = el("span", { class: "hk-cell-sub" }, el("span", { class: "hk-mono" }, "/" + (item.slug || "")));
+        if (Number(item.pinned) > 0) {
+          sub.append(" ", el("span", { class: "hk-badge hk-badge--pin" }, Number(item.pinned) > 1 ? "置頂 " + item.pinned : "置頂"));
+        }
+        if (Number(item.priority)) {
+          sub.append(" ", el("span", { class: "hk-badge hk-badge--priority" }, "優先級 " + item.priority));
+        }
+        if (item.visibility === "private") sub.append(" ", el("span", { class: "hk-badge hk-badge--muted" }, "私人"));
+        const actions = el("div", { class: "hk-row-actions" }, el("a", { class: "hk-btn hk-btn--sm", href: editHref }, "編輯"));
+        if (isPublicPublished(item)) {
+          actions.append(el("a", { class: "hk-btn hk-btn--sm hk-btn--ghost", href: publicURL(item), target: "_blank", rel: "noopener" }, "檢視"));
+        }
+        const updated = item.updated_at || item.published_at;
+        const statusCell = el("td", { class: "hk-col-status", "data-label": "狀態" }, el("span", { class: "hk-badge", dataset: { status } }, STATUS_LABELS[status] || status));
+        if (hasUnpublishedChanges(item)) {
+          statusCell.append(" ", el("span", { class: "hk-badge hk-badge--warn" }, "有未發佈修改"));
+        }
+        const authorCell = el("td", { class: "hk-col-author", "data-label": "作者", "data-col": "author", hidden: !author });
+        if (item.author_name && item.author_key && /^[a-zA-Z0-9_-]{8,64}$/.test(item.author_key)) {
+          authorCell.append(el("a", { class: "hk-link", href: "/people/" + encodeURIComponent(item.author_key), target: "_blank", rel: "noopener" }, item.author_name));
+        } else {
+          authorCell.textContent = item.author_name || "—";
+        }
+        const row = el(
+          "tr",
+          { dataset: { entryId: id, entryStatus: status } },
+          el("td", { class: "hk-col-title", "data-label": "標題" }, el("a", { class: "hk-cell-title", href: editHref }, title), sub),
+          statusCell,
+          authorCell,
+          el("td", { class: "hk-col-meta", "data-label": kind === "page" ? "樣板" : "分類" }, kind === "page" ? pageTemplates.name(item.page_template) : categoryText(item)),
+          el("td", { class: "hk-col-date", "data-label": "更新" }, el("time", { datetime: updated || "", title: A.formatDateTime(updated) }, A.formatRelative(updated))),
+          el("td", { class: "hk-col-actions", "data-label": "操作" }, actions),
+        );
+        row.addEventListener("click", (event) => {
+          if (event.defaultPrevented || event.button !== 0) return;
+          if (event.target.closest("a, button, input, select, textarea, label, summary")) return;
+          const selection = window.getSelection?.();
+          if (selection && String(selection).trim()) return;
+          A.navigate("entries/edit/" + id);
+        });
+        rows.append(row);
+      }
+      markCurrent();
+    }
+
+    function renderEmpty() {
+      if (!empty) return;
+      if (hasActiveFilter()) {
+        A.emptyState(empty, `找不到符合篩選條件的${word}。`, [A.button("清除篩選", clearFilters, { size: "sm" })]);
+        return;
+      }
+      const messages = {
+        active: `目前還沒有${word}。`,
+        published: `還沒有已發佈的${word}。`,
+        draft: `沒有${word}草稿。`,
+        trash: "垃圾桶是空的。",
+      };
+      const actions = [];
+      if (state.status !== "trash" && A.can("entries.create")) actions.push(el("a", { class: "hk-btn hk-btn--primary hk-btn--sm", href: "#/entries/new/" + kind }, "新增" + word));
+      A.emptyState(empty, messages[state.status] || messages.active, actions);
+    }
+
+    function clearFilters() {
+      filters?.reset();
+      if (state.status !== "active") {
+        state.status = "active";
+        setPressed(tabs, "data-status", "active");
+      }
+      load(1);
+    }
+
+    async function request(withCounts) {
+      const values = filterValues();
+      const params = new URLSearchParams({ kind });
+      if (state.status !== "active" || state.supportsActive) params.set("status", state.status);
+      if (canViewAll() && state.supportsScope && state.scope === "mine") params.set("scope", "mine");
+      if (values.q) params.set("q", values.q);
+      if (showAuthor() && values.author) params.set("author", values.author);
+      if (values.category) params.set("category", values.category);
+      if (values.pinned) params.set("pinned", values.pinned);
+      if (values.sort) params.set("sort", values.sort);
+      if (values.limit) params.set("limit", values.limit);
+      if (state.page > 1) params.set("page", String(state.page));
+      if (withCounts) params.set("counts", "1");
+      try {
+        return await api("/api/v1/admin/entries?" + params);
+      } catch (error) {
+        if ((error.status === 422 || error.status === 400) && (params.get("status") === "active" || params.has("scope"))) {
+          if (params.get("status") === "active") state.supportsActive = false;
+          if (params.has("scope")) {
+            // This server cannot narrow the list; the switch would only mislead.
+            state.supportsScope = false;
+            state.scope = "all";
+            if (scopeGroup) {
+              setPressed(scopeGroup, "data-scope", "all");
+              scopeGroup.hidden = true;
+            }
+          }
+          params.delete("scope");
+          if (params.get("status") === "active") params.delete("status");
+          return api("/api/v1/admin/entries?" + params);
+        }
+        throw error;
+      }
+    }
+
+    async function load(page = state.page, { counts = false } = {}) {
+      clearTimeout(searchTimer);
+      state.page = Math.max(1, page || 1);
+      const generation = ++state.generation;
+      const withCounts = counts || state.countsStale || !state.loaded;
+      root.setAttribute("aria-busy", "true");
+      table?.setAttribute("aria-busy", "true");
+      A.setStatus(statusNode, "正在載入" + word + "…", "loading");
+      let data;
+      try {
+        data = await request(withCounts);
+      } catch (error) {
+        if (generation !== state.generation) return;
+        root.removeAttribute("aria-busy");
+        table?.removeAttribute("aria-busy");
+        A.setStatus(statusNode, "無法載入" + word + "列表：" + errorText(error), "error");
+        statusNode?.append(" ", A.button("重試", () => load(state.page, { counts: withCounts }), { size: "sm" }));
+        if (!state.loaded) {
+          rows.replaceChildren();
+          if (empty) empty.hidden = true;
+          if (pager) pager.hidden = true;
+        }
+        return;
+      }
+      if (generation !== state.generation) return;
+      if (data?.taxonomies) categories.merge(data.taxonomies);
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const total = data?.total ?? items.length;
+      const pageSize = data?.page_size || Number(filterValues().limit) || 20;
+      const lastPage = Math.max(1, Math.ceil(total / pageSize));
+      if (state.page > lastPage) {
+        state.page = lastPage;
+        return load(lastPage, { counts: withCounts });
+      }
+      state.serverScope = data?.scope === "mine" || data?.scope === "all" ? data.scope : "";
+      state.hasMoreAuthors = total > items.length;
+      mergeAuthors(items, data?.authors);
+      state.loaded = true;
+      state.stale = false;
+      if (withCounts) state.countsStale = false;
+      state.items = items;
+      if (data?.counts) renderCounts(data.counts);
+      else if (withCounts) renderCounts(null);
+      root.removeAttribute("aria-busy");
+      table?.removeAttribute("aria-busy");
+      renderRows(items);
+      if (table) table.hidden = !items.length;
+      if (items.length) {
+        if (empty) empty.hidden = true;
+      } else renderEmpty();
+      A.renderPager(pager, { page: state.page, pageSize, total, unit: kind === "page" ? "個頁面" : "篇", onPage: (next) => load(next) });
+      for (const node of all(".hk-pager__buttons button", pager)) node.hidden = lastPage <= 1;
+      A.setStatus(statusNode, "");
+    }
+
+    tabs?.addEventListener("click", (event) => {
+      const chip = event.target.closest("[data-status]");
+      if (!chip || !tabs.contains(chip)) return;
+      state.status = chip.dataset.status;
+      setPressed(tabs, "data-status", state.status);
+      load(1);
+    });
+    scopeGroup?.addEventListener("click", (event) => {
+      const choice = event.target.closest("[data-scope]");
+      if (!choice || !scopeGroup.contains(choice) || !canViewAll()) return;
+      if (state.scope === choice.dataset.scope) return;
+      state.scope = choice.dataset.scope;
+      if (state.scope === "mine" && authorFilter) authorFilter.value = "";
+      renderAuthorFilter(state.authors);
+      setPressed(scopeGroup, "data-scope", state.scope);
+      load(1, { counts: true });
+    });
+    if (filters) {
+      filters.addEventListener("submit", (event) => {
+        event.preventDefault();
+        load(1);
+      });
+      filters.addEventListener("input", (event) => {
+        if (event.target.name !== "q") return;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => load(1), 250);
+      });
+      filters.addEventListener("change", (event) => {
+        if (event.target.matches("select")) load(1);
+      });
+      authorFilter?.addEventListener("focus", async () => {
+        if (!showAuthor() || !state.hasMoreAuthors || state.allAuthorsLoaded) return;
+        state.allAuthorsLoaded = true;
+        try {
+          const extra = await api("/api/v1/admin/entries?" + new URLSearchParams({ kind, authors: "1", limit: "1" }));
+          if (Array.isArray(extra?.authors)) mergeAuthors([], extra.authors);
+        } catch {}
+      });
+    }
+    setPressed(tabs, "data-status", state.status);
+    if (scopeGroup) setPressed(scopeGroup, "data-scope", state.scope);
+    renderCounts(null);
+    categories.subscribe(renderCategoryFilter);
+    pageTemplates.subscribe(() => {
+      if (kind === "page" && state.loaded) renderRows(state.items);
+    });
+    renderCategoryFilter();
+
+    const controller = {
+      root,
+      kind,
+      show() {
+        const repeat = state.visible;
+        state.visible = true;
+        syncEditorState();
+        A.revealPressed?.(tabs);
+        if (kind === "page") pageTemplates.load();
+        if (!state.loaded || state.stale || repeat) return load(state.page, { counts: !state.loaded || state.countsStale });
+        return Promise.resolve();
+      },
+      hide() {
+        state.visible = false;
+      },
+      invalidate({ counts = true } = {}) {
+        state.stale = true;
+        if (counts) state.countsStale = true;
+        if (state.visible && state.loaded) return load(state.page, { counts }).catch(() => {});
+        return Promise.resolve();
+      },
+      syncEditorState,
+    };
+    listControllers.add(controller);
+    return controller;
+  }
+
+  function registerList(route) {
+    let controller = null;
+    A.registerView(route, {
+      init(ctx) {
+        const root = ctx.root?.matches?.("[data-entry-list]") ? ctx.root : one("[data-entry-list]", ctx.root);
+        if (!root) throw new Error("列表畫面暫時無法載入。");
+        controller = createList(root);
+        categories.load().catch(() => {});
+      },
+      show() {
+        return controller?.show();
+      },
+      hide() {
+        controller?.hide();
+      },
+    });
+  }
+
+  registerList("entries/posts");
+  registerList("entries/pages");
+
+  // ----- Editor -------------------------------------------------------------------
+
+  function createEditor(root, ownerID) {
+    const form = one("#editor", root) || one("#editor");
+    if (!form) throw new Error("編輯器暫時無法載入。");
+    form.noValidate = true;
+    const field = (name) => form.elements.namedItem(name);
+    const owner = ownerID || memberID();
+    const previewPanel = one("#editor-preview-panel", form);
+    const previewContent = one("#preview-content", form);
+    const previewButton = one("#preview", form);
+    const previewStatus = one("#editor-preview-status", form);
+    const panes = one("[data-editor-panes]", form);
+    const sourcePane = one("[data-editor-source]", form);
+    const modeGroup = one("[data-editor-modes]", form);
+    const splitButton = one('[data-editor-mode="split"]', form);
+    const templateSelect = field("page_template");
+    const templateHint = one("#page-template-hint", form);
+    const pageCategorySelect = one("#editor-page-category", form);
+    const pageCategoryWrap = one("[data-page-category-wrap]", form);
+    const freeformCategoryWrap = one("[data-categories-freeform]", form);
+    const categoryDialog = one("#editor-category-dialog", form);
+    const categoryNameInput = categoryDialog ? one('[name="new_category_name"]', categoryDialog) : null;
+    const categorySlugInput = categoryDialog ? one('[name="new_category_slug"]', categoryDialog) : null;
+    const categoryStatus = categoryDialog ? one("[data-editor-category-status]", categoryDialog) : null;
+    const categoryCreateButton = categoryDialog ? one("[data-editor-category-create]", categoryDialog) : null;
+    const reload = one("#editor-reload", form);
+    const missingPanel = one("[data-editor-missing]", root);
+    const missingTitle = missingPanel ? one(".hk-page__title", missingPanel) : null;
+    const missingBody = missingPanel ? one(".hk-empty__text", missingPanel) : null;
+    const splitQuery = window.matchMedia ? window.matchMedia("(min-width: 1200px)") : null;
+
+    let entry = null;
+    let opened = false;
+    let newDraftKind = "post";
+    let dirty = false;
+    let saving = null;
+    let pending = null;
+    let timer = null;
+    let previewTimer = null;
+    let actionBusy = false;
+    let actionRequested = false;
+    let editorGeneration = 0;
+    let revisionGeneration = 0;
+    let loadGeneration = 0;
+    let previewGeneration = 0;
+    let editGeneration = 0;
+    let loadingID = "";
+    let mode = "write";
+    let defaultPublishedAt = new Date().toISOString();
+    let assignCreatedCategory = false;
+    let categorySlugEdited = false;
+    const mediaByID = new Map();
+
+    function setDirtyFlag(value) {
+      dirty = !!value;
+      A.setDirty(form, dirty);
+      notifyEditorState();
+    }
+
+    // An address that names an entry which is gone (deleted, or not the member's
+    // to edit) shows this panel instead of the editor, so a blank form labelled as
+    // a new draft never stands in for it. Anything that fills the editor ends it.
+    function showMissing(on, { title = "找不到內容", body = "找不到這篇內容，可能已被刪除或沒有權限。" } = {}) {
+      form.hidden = on;
+      if (missingPanel) missingPanel.hidden = !on;
+      if (on) {
+        if (missingTitle) missingTitle.textContent = title;
+        if (missingBody) missingBody.textContent = body;
+      }
+    }
+
+    // ----- Status -----
+
+    function inferSaveState(message, explicitState) {
+      if (explicitState) return explicitState;
+      if (!message) return "idle";
+      if (/保存中|處理/.test(message)) return "saving";
+      if (/尚未保存/.test(message)) return "dirty";
+      if (/保存失敗|衝突|無法|失敗|必須|補上|請先|錯誤/.test(message)) return "error";
+      if (/已保存|完成/.test(message)) return "saved";
+      return "idle";
+    }
+
+    function status(message, explicitState) {
+      const node = one("#save-status", form);
+      const state = inferSaveState(message, explicitState);
+      if (node) {
+        A.setStatus(node, message, state);
+        node.dataset.saveState = state;
+      }
+      const pill = one("#editor-save-pill", form);
+      if (pill) {
+        pill.dataset.saveState = state;
+        const labels = {
+          saving: "保存中…",
+          loading: "載入中…",
+          dirty: "尚未保存",
+          saved: hasUnpublishedChanges(entry) ? "工作稿已保存" : "已保存",
+          error: "需要注意",
+          idle: entry ? "已同步" : "新草稿",
+        };
+        pill.textContent = labels[state] || "已同步";
+      }
+    }
+
+    // ----- Categories and page templates -----
+
+    function renderCategoryControls() {
+      const list = categories.list();
+      const suggestions = one("#editor-category-suggestions", form);
+      if (suggestions) suggestions.replaceChildren(...list.map((item) => el("option", { value: item.name })));
+      if (pageCategorySelect) {
+        const selected = pageCategorySelect.value;
+        const emptyLabel = templateSelect?.value === "builtin-section" ? "請選擇分類（發佈前必選）" : "全部已發佈文章（不篩選分類）";
+        const options = [["", emptyLabel], ...list.map((item) => [categories.key(item), item.name])];
+        fillSelect(pageCategorySelect, options, selected);
+      }
+      syncEditorUI();
+    }
+
+    function isSingleCategoryPage(kind = field("kind").value, templateID = templateSelect?.value || "") {
+      return kind === "page" && ["builtin-home", "builtin-archive", "builtin-section"].includes(templateID);
+    }
+
+    function syncPageTemplateUI() {
+      const isPage = field("kind").value === "page";
+      const selectedID = isPage ? templateSelect?.value || "" : "";
+      const templateLabel = templateSelect?.closest("label");
+      if (templateLabel) templateLabel.hidden = !isPage;
+      if (templateHint) {
+        const meta = pageTemplates.items.find((layout) => layout.id === selectedID);
+        templateHint.hidden = !(isPage && meta?.description);
+        templateHint.textContent = meta?.description || "";
+      }
+      const single = isSingleCategoryPage(field("kind").value, selectedID) && !!pageCategorySelect;
+      if (pageCategoryWrap) pageCategoryWrap.hidden = !single;
+      if (freeformCategoryWrap) freeformCategoryWrap.hidden = single;
+      if (pageCategorySelect && pageCategorySelect.options.length > 0) {
+        pageCategorySelect.options[0].textContent = selectedID === "builtin-section" ? "請選擇分類（發佈前必選）" : "全部已發佈文章（不篩選分類）";
+      }
+    }
+
+    function selectPageTemplate(value = "") {
+      if (!templateSelect) return;
+      const options = [["", "一般頁面（主題預設）"], ...pageTemplates.items.map((layout) => [layout.id, layout.name])];
+      if (value && !options.some(([id]) => id === value)) options.push([value, value + "（目前主題未提供）"]);
+      fillSelect(templateSelect, options, value || "");
+      syncPageTemplateUI();
+    }
+
+    // ----- Values -----
+
+    function draftKey(id = entry?.id) {
+      return "hoshiki:" + location.origin + ":editor:" + owner + ":" + (id || (newDraftKind === "page" ? "new:page" : "new"));
+    }
+
+    function bodyFormat() {
+      return field("format")?.value || entry?.format || "markdown";
+    }
+
+    function syncFormatTools() {
+      for (const action of all("[data-markdown-action]", form)) action.hidden = bodyFormat() === "html";
+    }
+
+    function downloadDraft() {
+      const suffix = bodyFormat() === "html" ? ".html" : ".md";
+      const download = optional("download");
+      if (download) download((field("slug").value || "draft") + suffix, field("body").value);
+    }
+
+    function values() {
+      const terms = (fieldName, kind) => {
+        const names = [...new Set(field(fieldName).value.split(",").map((value) => value.trim()).filter(Boolean))];
+        return names.map((name) => {
+          const existing = entry?.taxonomies?.find((term) => term.kind === kind && term.name === name) || (kind === "category" ? categories.find(name) : null);
+          return existing ? stripTerm(existing) : { kind, name, slug: name };
+        });
+      };
+      const kind = field("kind").value;
+      const pageTemplate = kind === "page" ? templateSelect?.value : "";
+      let categoryTaxonomies;
+      if (isSingleCategoryPage(kind, pageTemplate) && pageCategorySelect) {
+        const selected = categories.find(pageCategorySelect.value) || entry?.taxonomies?.find((term) => term.kind === "category" && categories.key(term) === pageCategorySelect.value);
+        categoryTaxonomies = selected ? [stripTerm(selected)] : [];
+      } else {
+        categoryTaxonomies = terms("categories", "category");
+      }
+      return {
+        kind,
+        title: field("title").value,
+        slug: field("slug").value,
+        body: field("body").value,
+        excerpt: field("excerpt").value,
+        format: bodyFormat(),
+        visibility: field("visibility").value,
+        published_at: field("published_at").value ? new Date(field("published_at").value).toISOString() : defaultPublishedAt,
+        allow_comments: field("allow_comments").checked,
+        allow_feed: field("allow_feed").checked,
+        pinned: Number(field("pinned").value) || 0,
+        priority: Number(field("priority")?.value) || 0,
+        taxonomies: [...categoryTaxonomies, ...terms("tags", "tag")],
+        cover_media_id: field("cover_media_id")?.value ?? entry?.cover_media_id ?? "",
+        ...(pageTemplate ? { page_template: pageTemplate } : {}),
+        revision: entry?.revision || 0,
+      };
+    }
+
+    // Cached category records carry a UI-only count; the API never needs it.
+    function stripTerm(term) {
+      const copy = { ...term };
+      if (categories.items.get(categories.key(term)) === term) delete copy.count;
+      return copy;
+    }
+
+    function sameContent(left, right) {
+      return JSON.stringify({ ...left, revision: 0 }) === JSON.stringify({ ...right, revision: 0 });
+    }
+
+    function remember() {
+      return writeDraft(draftKey(), { owner, values: values(), baseRevision: entry?.revision || 0, pending });
+    }
+
+    function fillFields(data, defaultKind = "post") {
+      form.reset();
+      for (const name of ["title", "slug", "body", "excerpt", "kind", "format", "visibility", "pinned", "priority", "cover_media_id"]) {
+        if (data?.[name] !== undefined && field(name)) field(name).value = data[name];
+      }
+      if (field("is_pinned")) field("is_pinned").checked = (Number(field("pinned")?.value) || 0) > 0;
+      if (!data && field("kind")) field("kind").value = defaultKind;
+      if (data && data.cover_media_id === undefined && field("cover_media_id")) field("cover_media_id").value = "";
+      for (const name of ["allow_comments", "allow_feed"]) field(name).checked = data ? !!data[name] : true;
+      categories.merge(data?.taxonomies || []);
+      const categoryItems = (data?.taxonomies || []).filter((item) => item.kind === "category");
+      field("categories").value = categoryItems.map((item) => item.name).join(", ");
+      if (pageCategorySelect) pageCategorySelect.value = categoryItems[0] ? categories.key(categoryItems[0]) : "";
+      field("tags").value = (data?.taxonomies || []).filter((item) => item.kind === "tag").map((item) => item.name).join(", ");
+      updateCoverPreview();
+      syncFormatTools();
+      selectPageTemplate(data?.page_template);
+      const time = data?.published_at ? new Date(data.published_at) : new Date();
+      if (!Number.isNaN(time.getTime())) {
+        defaultPublishedAt = time.toISOString();
+        field("published_at").value = new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      }
+    }
+
+    function openAncestorDetails(node) {
+      let cursor = node?.parentElement;
+      while (cursor && cursor !== form) {
+        if (cursor.tagName === "DETAILS") cursor.open = true;
+        cursor = cursor.parentElement;
+      }
+    }
+
+    function validateEditorForm() {
+      if (form.checkValidity()) return true;
+      const invalid = form.querySelector(":invalid");
+      if (invalid) openAncestorDetails(invalid);
+      form.reportValidity?.();
+      invalid?.focus();
+      return false;
+    }
+
+    // ----- Header, buttons and card summaries -----
+
+    function syncEditorUI() {
+      const isPage = field("kind")?.value === "page";
+      const titleValue = field("title")?.value.trim() || "";
+      const slugValue = field("slug")?.value.trim() || "";
+      const statusValue = entry ? entry.status || "draft" : "new";
+      const listKind = entry?.kind || (opened ? (isPage ? "page" : "post") : newDraftKind);
+      const back = one("[data-editor-back]", form);
+      if (back) {
+        back.setAttribute("href", listKind === "page" ? "#/entries/pages" : "#/entries/posts");
+        const backLabel = one("[data-editor-back-label]", back);
+        if (backLabel) backLabel.textContent = listKind === "page" ? "頁面列表" : "文章列表";
+      }
+      const kindBadge = one("#editor-kind-badge", form);
+      if (kindBadge) kindBadge.textContent = isPage ? "頁面" : "文章";
+      const unpublished = statusValue === "published" && hasUnpublishedChanges(entry);
+      const stateBadge = one("#editor-state-badge", form);
+      if (stateBadge) {
+        const labels = { new: "未保存新稿", draft: "草稿", published: "已發佈", trash: "垃圾桶" };
+        stateBadge.dataset.entryState = statusValue;
+        if (unpublished) stateBadge.dataset.unpublished = "true";
+        else delete stateBadge.dataset.unpublished;
+        stateBadge.textContent = unpublished ? "已發佈 · 有未發佈修改" : (labels[statusValue] || statusValue);
+      }
+      const heading = one("#editor-current-title", form);
+      if (heading) heading.textContent = titleValue || (isPage ? "未命名頁面" : "未命名文章");
+
+      const canPublish = A.can("entries.publish");
+      const publishButton = one("#publish", form);
+      if (publishButton) {
+        if (!canPublish) {
+          publishButton.hidden = true;
+          publishButton.disabled = true;
+        } else if (statusValue === "trash") {
+          publishButton.hidden = true;
+          publishButton.disabled = false;
+        } else {
+          publishButton.hidden = false;
+          publishButton.disabled = false;
+          publishButton.textContent = statusValue === "published" ? "更新公開版本" : isPage ? "發佈頁面" : "發佈文章";
+        }
+      }
+      const withdrawButton = one("#withdraw", form);
+      if (withdrawButton) {
+        withdrawButton.hidden = !(canPublish && statusValue === "published");
+        withdrawButton.disabled = !canPublish;
+      }
+      const trashButton = one("#trash", form);
+      if (trashButton) {
+        trashButton.hidden = !(canPublish && !!entry && statusValue !== "trash");
+        trashButton.disabled = !canPublish;
+      }
+      const restoreButton = one("#restore", form);
+      if (restoreButton) {
+        restoreButton.hidden = !(canPublish && statusValue === "trash");
+        restoreButton.disabled = !canPublish;
+      }
+      if (reload) reload.hidden = !entry;
+      const viewPublic = one("#editor-view-public", form);
+      if (viewPublic) {
+        const visible = isPublicPublished(entry);
+        viewPublic.hidden = !visible;
+        if (visible) viewPublic.setAttribute("href", publicURL(entry));
+      }
+      const exportButton = one("#export-draft", form);
+      if (exportButton) exportButton.hidden = false;
+
+      const saveButton = one("#editor-save", form);
+      if (saveButton) {
+        saveButton.textContent = statusValue === "published" ? "保存工作稿" : "保存草稿";
+        saveButton.dataset.saving = saving ? "true" : "false";
+        if (saving) saveButton.setAttribute("aria-busy", "true");
+        else saveButton.removeAttribute("aria-busy");
+      }
+
+      const publishing = one('[data-editor-summary="publishing"]', form);
+      if (publishing) {
+        const parts = [field("visibility")?.value === "private" ? "私人" : "公開"];
+        const pinned = Number(field("pinned")?.value) || 0;
+        const priority = Number(field("priority")?.value) || 0;
+        if (pinned > 0) parts.push(pinned > 1 ? "置頂 " + pinned : "置頂");
+        if (priority) parts.push("優先級 " + priority);
+        if (field("allow_comments") && !field("allow_comments").checked) parts.push("關閉留言");
+        if (field("allow_feed") && !field("allow_feed").checked) parts.push("不列入 RSS");
+        publishing.textContent = parts.join(" · ");
+      }
+      const slugHint = one("[data-editor-slug-hint]", form);
+      if (slugHint) {
+        const path = !slugValue ? "" : isPage ? "/" + slugValue : entry?.legacy_id ? "/archives/" + entry.legacy_id + "/" : "/posts/" + slugValue;
+        slugHint.textContent = path ? "公開網址：" + path : "公開網址的最後一段，必填。";
+      }
+      const url = one('[data-editor-summary="url"]', form);
+      if (url) {
+        const parts = [slugValue ? "/" + slugValue : "尚未填寫網址 slug", isPage ? "頁面" : "文章", bodyFormat() === "html" ? "HTML" : "Markdown"];
+        if (isPage && templateSelect?.selectedOptions?.[0]?.textContent) parts.push(templateSelect.selectedOptions[0].textContent);
+        url.dataset.missingSlug = slugValue ? "false" : "true";
+        url.textContent = parts.join(" · ");
+      }
+      const taxonomy = one('[data-editor-summary="taxonomy"]', form);
+      if (taxonomy) {
+        const parts = [];
+        if (field("excerpt")?.value.trim()) parts.push("已填摘要");
+        const categoryText =
+          isSingleCategoryPage() && pageCategorySelect
+            ? pageCategorySelect.value
+              ? pageCategorySelect.selectedOptions?.[0]?.textContent || "已選分類"
+              : ""
+            : field("categories")?.value.trim() || "";
+        if (categoryText) parts.push("分類：" + categoryText);
+        const tagCount = (field("tags")?.value || "").split(",").map((value) => value.trim()).filter(Boolean).length;
+        if (tagCount) parts.push(tagCount + " 個標籤");
+        taxonomy.textContent = parts.length ? parts.join(" · ") : "未設定";
+      }
+      const media = one('[data-editor-summary="media"]', form);
+      if (media) media.textContent = field("cover_media_id")?.value ? "已設定封面" : "未設封面";
+    }
+
+    // ----- Filling and switching -----
+
+    function fill(data, offerRecovery = true, defaultKind = "post") {
+      showMissing(false);
+      clearTimeout(timer);
+      clearTimeout(previewTimer);
+      editorGeneration++;
+      revisionGeneration++;
+      one("#revisions", form)?.removeAttribute("aria-busy");
+      loadGeneration++;
+      loadingID = "";
+      if (!data) newDraftKind = defaultKind === "page" ? "page" : "post";
+      assignCreatedCategory = false;
+      categorySlugEdited = false;
+      entry = data;
+      opened = true;
+      pending = null;
+      dirty = false;
+      fillFields(data, newDraftKind);
+      resetPreview();
+      const library = document.querySelector("#media-library");
+      if (library?.open) library.close();
+      if (categoryDialog?.open) categoryDialog.close();
+      const recovery = offerRecovery ? readDraft(draftKey()) : null;
+      if (recovery?.owner === owner && recovery.values && confirm("這個分頁有尚未保存的恢復稿，要載入嗎？")) {
+        fillFields(recovery.values, newDraftKind);
+        if (entry) entry = { ...entry, revision: recovery.baseRevision };
+        pending = recovery.pending || null;
+        dirty = true;
+        status("恢復稿已載入，請核對後保存。", "dirty");
+      } else {
+        status(
+          hasUnpublishedChanges(data)
+            ? "已載入工作稿（有未發佈修改，站前仍顯示上次公開版本）。"
+            : data
+              ? "已載入工作稿"
+              : newDraftKind === "page"
+                ? "新頁面"
+                : "新文章",
+          "idle",
+        );
+      }
+      A.setDirty(form, dirty);
+      syncEditorUI();
+      notifyEditorState();
+      if (mode !== "write") {
+        if (!data) setMode("write");
+        else renderPreview();
+      }
+    }
+
+    function canSwitch() {
+      if (saving || actionBusy || actionRequested) {
+        status("正在處理目前文章，請稍候。", "saving");
+        return false;
+      }
+      if (dirty && !confirm("目前有未保存文字，將保留此分頁的恢復稿。仍要切換文章嗎？")) return false;
+      if (dirty) remember();
+      return true;
+    }
+
+    function entryDetailURL(id) {
+      return "/api/v1/admin/entries/" + encodeURIComponent(id) + "?revision_history=paged";
+    }
+
+    function refuse(ctx) {
+      ctx?.revert?.();
+      // The runtime keeps showing this view after revert; when the previous
+      // address belongs to another screen, render that screen again.
+      if (!/^#\/entries\/(edit|new|editor)(\/|\?|$)/.test(location.hash)) A.render();
+      else if (opened) A.replaceRoute(route());
+    }
+
+    async function openEntry(id, ctx) {
+      if (!canSwitch()) {
+        refuse(ctx);
+        return;
+      }
+      // The switch is approved and the text is in the recovery draft; do not
+      // start an autosave that would block the switch once the entry arrives.
+      clearTimeout(timer);
+      const approvedEdits = editGeneration;
+      const resumeAutosave = () => {
+        if (!dirty || saving) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => save(true), 2000);
+      };
+      const loading = ++loadGeneration;
+      loadingID = id;
+      showMissing(false);
+      form.setAttribute("aria-busy", "true");
+      status("正在載入…", "loading");
+      try {
+        const result = await api(entryDetailURL(id));
+        if (loading !== loadGeneration) return;
+        form.removeAttribute("aria-busy");
+        loadingID = "";
+        // Ask again only when something happened during the request.
+        let allowed = true;
+        if (editGeneration !== approvedEdits || saving || actionBusy || actionRequested) allowed = canSwitch();
+        else if (dirty) remember();
+        if (!allowed) {
+          if (!saving && !actionBusy && !actionRequested) status(dirty ? "尚未保存" : entry ? "已載入工作稿" : "", dirty ? "dirty" : "idle");
+          resumeAutosave();
+          if (A.currentRoute()?.route === "entries/editor") refuse(ctx);
+          return;
+        }
+        fill(result.entry);
+        revisions(result.revisions, result.revision_history);
+        if (A.currentRoute()?.route === "entries/editor" && !form.contains(document.activeElement)) one("#editor-status-bar", form)?.focus({ preventScroll: true });
+      } catch (error) {
+        if (loading !== loadGeneration) return;
+        form.removeAttribute("aria-busy");
+        loadingID = "";
+        status("無法載入內容：" + errorText(error), "error");
+        resumeAutosave();
+        if ((error.status === 404 || error.status === 403)) {
+          const forbidden = error.status === 403;
+          A.toast(forbidden ? "你沒有權限檢視或編輯這篇內容。" : "找不到這篇內容，可能已被刪除或沒有權限。", "error");
+          // Nothing is open: say so, with a way out, instead of a blank editor.
+          if (!opened) {
+            showMissing(
+              true,
+              forbidden
+                ? {
+                    title: "沒有編輯權限",
+                    body: "你沒有權限檢視或編輯這篇內容，請回到列表或聯繫站主確認權限。",
+                  }
+                : undefined,
+            );
+            if (A.currentRoute()?.route === "entries/editor") missingTitle?.focus({ preventScroll: true });
+            return;
+          }
+        }
+        if (!opened || entry?.id !== id) one("#save-status", form)?.append(" ", A.button("重試", () => openEntry(id, null), { size: "sm" }));
+        // Keep the address on what the editor still shows.
+        if (opened && entry?.id !== id && A.currentRoute()?.route === "entries/editor") A.replaceRoute(route());
+      }
+    }
+
+    function cancelLoading() {
+      if (!loadingID) return;
+      loadGeneration++;
+      loadingID = "";
+      form.removeAttribute("aria-busy");
+      status(dirty ? "尚未保存" : entry ? "已載入工作稿" : newDraftKind === "page" ? "新頁面" : "新文章", dirty ? "dirty" : "idle");
+      if (dirty && !saving) {
+        clearTimeout(timer);
+        timer = setTimeout(() => save(true), 2000);
+      }
+    }
+
+    function newDraft(kind) {
+      cancelLoading();
+      form.removeAttribute("aria-busy");
+      fill(null, true, kind);
+      revisions([]);
+      field("title")?.focus();
+    }
+
+    function route() {
+      if (entry?.id) return "entries/edit/" + entry.id;
+      return "entries/new/" + (newDraftKind === "page" ? "page" : "post") + "?resume=1";
+    }
+
+    // ----- Revisions -----
+
+    function revisions(items = [], history = null) {
+      revisionGeneration++;
+      items = Array.isArray(items) ? items : [];
+      const container = one("#revisions", form);
+      if (container) {
+        container.replaceChildren();
+        container.removeAttribute("aria-busy");
+      }
+      const summary = one('[data-editor-summary="revisions"]', form);
+      const total = history?.total ?? items.length;
+      if (summary) summary.textContent = total ? `${total} 筆修訂` : "尚無修訂紀錄";
+      if (!container) return;
+      if (!items.length) {
+        container.append(el("p", { class: "hk-muted" }, "目前還沒有修訂歷史。"));
+        return;
+      }
+      const list = el("div", { class: "hk-stack" });
+      for (const revision of items) {
+        const label = A.formatDateTime(revision.created_at) + " · " + (revision.title || "未命名");
+        list.append(A.button(label, () => action("restore-revision", { revision_id: revision.id }), { size: "sm", variant: "ghost", title: "還原這個修訂" }));
+      }
+      container.append(list);
+      if (history?.complete === false) container.append(el("p", { class: "hk-muted" }, "目前儲存服務只提供部分修訂歷史。"));
+      if (!history) return;
+      const pages = Math.max(1, Math.ceil(total / (history.page_size || 20)));
+      if (pages <= 1) return;
+      const previous = A.button("較新修訂", () => loadRevisionPage(history.page - 1), { size: "sm" });
+      previous.disabled = history.page <= 1;
+      const next = A.button("較早修訂", () => loadRevisionPage(history.page + 1), { size: "sm" });
+      next.disabled = history.page >= pages;
+      container.append(el("nav", { class: "hk-pager", "aria-label": "修訂歷史分頁" }, el("span", { class: "hk-pager__info", "aria-current": "page" }, `第 ${history.page} / ${pages} 頁`), el("div", { class: "hk-pager__buttons" }, previous, next)));
+    }
+
+    async function loadRevisionPage(page) {
+      if (!entry || actionBusy || actionRequested) return;
+      const id = entry.id;
+      const generation = editorGeneration;
+      const loading = ++revisionGeneration;
+      const container = one("#revisions", form);
+      container.setAttribute("aria-busy", "true");
+      container.querySelector("[data-revision-error]")?.remove();
+      try {
+        const history = await api(`/api/v1/admin/entries/${encodeURIComponent(id)}/revisions?page=${page}&limit=20`);
+        if (loading !== revisionGeneration || generation !== editorGeneration || entry?.id !== id) return;
+        revisions(history.items, history);
+      } catch (error) {
+        if (loading !== revisionGeneration || generation !== editorGeneration || entry?.id !== id) return;
+        container.append(el("p", { class: "hk-status", role: "status", dataset: { revisionError: "true", state: "error" } }, errorText(error) + " 請再按分頁重試。"));
+      } finally {
+        if (loading === revisionGeneration && generation === editorGeneration) container.removeAttribute("aria-busy");
+      }
+    }
+
+    // ----- Saving -----
+
+    function appendReloginLink(target) {
+      if (!target) return;
+      const loginURL = "/login?" + new URLSearchParams({ return: "/admin" + (location.hash || "") });
+      target.append(" ", el("a", { class: "hk-btn hk-btn--sm hk-btn--primary", href: loginURL, target: "_blank", rel: "noopener" }, "在新分頁重新登入"));
+    }
+
+    async function save(automatic = false) {
+      clearTimeout(timer);
+      if (actionBusy) return false;
+      if (saving) {
+        const ok = await saving;
+        if (!ok) return false;
+        return dirty ? save(automatic) : true;
+      }
+      if (!dirty) {
+        if (!automatic && !entry && !form.checkValidity()) {
+          validateEditorForm();
+          status("恢復稿已保留，補上標題與網址後即可保存。", "error");
+          return false;
+        }
+        return true;
+      }
+      if (automatic ? !form.checkValidity() : !validateEditorForm()) {
+        status("恢復稿已保留，補上標題與網址後即可保存。", "error");
+        return false;
+      }
+      // Keep the exact failed request until its outcome is resolved, even if typing continues.
+      pending ||= { id: entry?.id || null, payload: values(), key: crypto.randomUUID() };
+      const request = pending;
+      const originalKey = draftKey(request.id);
+      const generation = editorGeneration;
+      remember();
+      status("保存中…", "saving");
+      saving = (async () => {
+        try {
+          const saved = await api("/api/v1/admin/entries" + (request.id ? "/" + encodeURIComponent(request.id) : ""), {
+            method: request.id ? "PUT" : "POST",
+            body: request.payload,
+            key: request.key,
+          });
+          if (generation !== editorGeneration) {
+            invalidateLists();
+            return true;
+          }
+          const latest = values();
+          const wasNew = !request.id;
+          entry = saved;
+          pending = null;
+          setDirtyFlag(!sameContent(latest, request.payload));
+          if (dirty) {
+            if (remember() && originalKey !== draftKey()) removeDraft(originalKey);
+            status("先前變更已保存，正在保存後續輸入…", "saving");
+          } else {
+            removeDraft(originalKey);
+            removeDraft(draftKey());
+            const time = new Date().toLocaleTimeString();
+            const isPage = saved?.kind === "page" || field("kind")?.value === "page";
+            const publishName = isPage ? "發佈頁面" : "發佈文章";
+            const canPublish = A.can("entries.publish");
+            if (saved?.status === "published") {
+              status(
+                "已保存工作稿 · " +
+                  time +
+                  (canPublish
+                    ? "（站前仍顯示上次公開版本，按「更新公開版本」才會公開）"
+                    : "（目前帳號無發佈權限，站前仍顯示上次公開版本）"),
+                "saved",
+              );
+            } else {
+              status(
+                "草稿已保存 · " +
+                  time +
+                  (canPublish
+                    ? `（尚未公開，按「${publishName}」才會公開）`
+                    : "（尚未公開，需由具備發佈權限者發佈）"),
+                "saved",
+              );
+            }
+          }
+          if (wasNew && saved?.id && A.currentRoute()?.route === "entries/editor") A.replaceRoute("entries/edit/" + saved.id);
+          invalidateLists();
+          return true;
+        } catch (error) {
+          if (generation !== editorGeneration) return false;
+          if (error.status >= 400 && error.status < 500 && error.status !== 429) pending = null;
+          remember();
+          const saveStatus = one("#save-status", form);
+          status(
+            (error.status === 409
+              ? "發生版本衝突，恢復稿已保留。請下載原稿，再載入伺服器版本比較。 "
+              : error.status === 401
+                ? "登入狀態已結束，恢復稿已保留。重新登入後再按保存。 "
+                : "保存失敗，恢復稿已保留。 ") + (error.status === 401 ? "" : error.message),
+            "error",
+          );
+          if (saveStatus) {
+            if (error.status === 409) {
+              saveStatus.append(
+                " ",
+                A.button("下載原稿", downloadDraft, { size: "sm" }),
+                " ",
+                A.button("載入伺服器版本", () => reload?.click(), { size: "sm" }),
+              );
+            } else if (error.status === 401) {
+              appendReloginLink(saveStatus);
+            } else if (!error.status || error.status >= 500 || error.status === 429) {
+              saveStatus.append(" ", A.button("重試保存", () => save(false), { size: "sm" }));
+            }
+          }
+          return false;
+        }
+      })();
+      syncEditorUI();
+      notifyEditorState();
+      const ok = await saving;
+      saving = null;
+      syncEditorUI();
+      notifyEditorState();
+      if (ok && dirty && generation === editorGeneration) return save(automatic);
+      return ok;
+    }
+
+    function changed() {
+      editGeneration++;
+      if (isSingleCategoryPage() && pageCategorySelect && !pageCategorySelect.value) {
+        const first = field("categories").value.split(",").map((value) => value.trim()).find(Boolean);
+        const matched = categories.find(first);
+        if (matched) pageCategorySelect.value = categories.key(matched);
+      }
+      syncPageTemplateUI();
+      syncEditorUI();
+      if (mode === "preview") A.setStatus(previewStatus, "內容已變更，可更新預覽。", "dirty");
+      else if (mode === "split") {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => renderPreview(), 900);
+      }
+      const wasDirty = dirty;
+      dirty = true;
+      if (!wasDirty) A.setDirty(form, true);
+      status(remember() ? "尚未保存" : "尚未保存，瀏覽器無法保存恢復稿，關閉前請下載原稿。", "dirty");
+      notifyEditorState();
+      clearTimeout(timer);
+      timer = setTimeout(() => save(true), 2000);
+    }
+
+    async function action(name, extra = {}) {
+      if (actionBusy || actionRequested) {
+        status("正在處理目前文章，請稍候。", "saving");
+        return;
+      }
+      if (saving) {
+        status("草稿正在保存，完成後請再執行此操作。", "saving");
+        return;
+      }
+      if (!entry && name !== "publish") {
+        status("請先保存文章。", "error");
+        return;
+      }
+      const isPage = field("kind")?.value === "page";
+      if (name === "publish" && isPage && templateSelect?.value === "builtin-section") {
+        const hasCategory = pageCategorySelect ? !!pageCategorySelect.value : values().taxonomies.some((term) => term.kind === "category");
+        if (!hasCategory) {
+          openAncestorDetails(pageCategorySelect);
+          status("「分類／板塊」頁面在發佈前必須選擇一個分類。", "error");
+          pageCategorySelect?.focus();
+          return;
+        }
+      }
+      const label = {
+        publish: entry?.status === "published" ? "更新公開版本" : isPage ? "發佈頁面" : "發佈文章",
+        withdraw: isPage ? "撤下頁面" : "撤下文章",
+        trash: "移至垃圾桶",
+        restore: isPage ? "還原頁面" : "還原文章",
+        "restore-revision": "還原選取的修訂",
+      }[name];
+      // Taking an entry out of the trash only brings it back as a draft, so it
+      // runs at once; every other action changes what readers see or replaces
+      // the working copy.
+      if (name !== "restore" && !confirm("確認" + label + "？")) return;
+      actionRequested = true;
+      syncEditorUI();
+      try {
+        if (!(await save())) return;
+        if (!entry) {
+          status("請先填寫並保存文章。", "error");
+          return;
+        }
+        actionBusy = true;
+        form.inert = true;
+        form.setAttribute("aria-busy", "true");
+        status("正在處理…", "saving");
+        const request = { revision: entry.revision, ...extra };
+        const saved = await mutate("/api/v1/admin/entries/" + encodeURIComponent(entry.id) + "/" + name, {
+          method: "POST",
+          body: request,
+          key: crypto.randomUUID(),
+        });
+        fill(saved, false);
+        if (saved?.id && A.currentRoute()?.route === "entries/editor") A.replaceRoute("entries/edit/" + saved.id);
+        status(label + "完成。", "saved");
+        A.toast(label + "完成。", "success");
+        const refreshed = await Promise.allSettled([invalidateLists({ counts: true }), api(entryDetailURL(saved.id))]);
+        if (refreshed[1].status === "fulfilled") revisions(refreshed[1].value.revisions, refreshed[1].value.revision_history);
+        if (refreshed.some((result) => result.status === "rejected")) status(label + "完成。列表或修訂紀錄暫時無法更新，可重新載入查看。", "saved");
+      } catch (error) {
+        if (error.status === 403) {
+          status("你沒有執行這項操作的權限，工作稿已保留。", "error");
+        } else {
+          status(errorText(error), "error");
+          const saveStatus = one("#save-status", form);
+          if (saveStatus) {
+            if (error.status === 401) {
+              appendReloginLink(saveStatus);
+            } else if (!error.status || error.status >= 500 || error.status === 429) {
+              saveStatus.append(" ", A.button("重試", () => action(name, extra), { size: "sm" }));
+            }
+          }
+        }
+      } finally {
+        actionBusy = false;
+        actionRequested = false;
+        form.inert = false;
+        form.removeAttribute("aria-busy");
+        syncEditorUI();
+        notifyEditorState();
+      }
+    }
+
+    // ----- Markdown toolbar and plugin shortcodes -----
+
+    function formatLines(target, prefix, existingPattern) {
+      const collapsed = target.selectionStart === target.selectionEnd;
+      const start = target.selectionStart === 0 ? 0 : target.value.lastIndexOf("\n", target.selectionStart - 1) + 1;
+      const offset = target.selectionStart - start;
+      let end = target.selectionEnd > start && target.value[target.selectionEnd - 1] === "\n" ? target.selectionEnd - 1 : target.value.indexOf("\n", target.selectionEnd);
+      if (end < 0) end = target.value.length;
+      const lines = target.value.slice(start, end).split("\n");
+      const nonempty = lines.filter((line) => line.trim());
+      const remove = nonempty.length > 0 && nonempty.every((line) => line.startsWith(prefix));
+      const transformed = lines.map((line) => (line.trim() || lines.length === 1 ? (remove ? line.slice(prefix.length) : prefix + line.replace(existingPattern, "")) : line));
+      const value = transformed.join("\n");
+      target.setRangeText(value, start, end, "select");
+      if (collapsed) {
+        const caret = start + Math.max(0, Math.min(value.length, offset + transformed[0].length - lines[0].length));
+        target.setSelectionRange(caret, caret);
+      }
+      dispatchInput(target);
+    }
+
+    function insertCodeBlock(target) {
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const selected = target.value.slice(start, end);
+      const runs = selected.match(/`+/g) || [];
+      const fence = "`".repeat(Math.max(3, ...runs.map((run) => run.length + 1)));
+      const before = start > 0 && target.value[start - 1] !== "\n" ? "\n" : "";
+      const after = end < target.value.length && target.value[end] !== "\n" ? "\n" : "";
+      const value = before + fence + "\n" + selected + "\n" + fence + after;
+      target.setRangeText(value, start, end, "select");
+      target.selectionStart = start + before.length + fence.length + 1;
+      target.selectionEnd = target.selectionStart + selected.length;
+      dispatchInput(target);
+    }
+
+    function attachMarkdownToolbar(target) {
+      if (!target || target.dataset.markdownToolbar) return;
+      target.dataset.markdownToolbar = "ready";
+      const toolbar = el("div", { class: "markdown-toolbar hk-md-toolbar", role: "toolbar", "aria-label": "文字格式" });
+      const actions = [
+        ["標題", () => formatLines(target, "# ", /^#{1,6}\s+/)],
+        ["副標題", () => formatLines(target, "## ", /^#{1,6}\s+/)],
+        ["清單", () => formatLines(target, "- ", /^[-*+]\s+/)],
+        ["程式碼", () => insertCodeBlock(target)],
+      ];
+      for (const [label, run] of actions) {
+        const node = A.button(label, run, { size: "sm" });
+        node.dataset.markdownAction = "";
+        toolbar.append(node);
+      }
+      const label = target.parentElement?.tagName === "LABEL" ? target.parentElement : target;
+      label.before(toolbar);
+      const attachEmojiButton = optional("attachEmojiButton");
+      if (attachEmojiButton) {
+        try {
+          attachEmojiButton(target, toolbar);
+          // The shared emoji trigger uses public button styling; restyle it here.
+          for (const trigger of all(".emoji-picker-trigger", toolbar)) {
+            trigger.classList.remove("secondary");
+            trigger.classList.add("hk-btn", "hk-btn--sm");
+          }
+        } catch {}
+      }
+    }
+
+    function attachPluginShortcodes(target) {
+      const panel = one("#editor-plugins", form);
+      if (!panel) return;
+      const list = one("#editor-plugin-list", form);
+      const pluginStatus = one("#editor-plugin-status", form);
+      let loading = false;
+      let loaded = false;
+      panel.addEventListener("toggle", async () => {
+        if (!panel.open || loaded || loading) return;
+        loading = true;
+        A.setStatus(pluginStatus, "載入中…", "loading");
+        try {
+          const { items = [] } = (await api("/api/v1/admin/plugins")) || {};
+          list.replaceChildren();
+          for (const plugin of items) {
+            list.append(el("h3", { class: "hk-section-title" }, plugin.name + " · " + plugin.version));
+            for (const { id, label } of plugin.shortcodes || []) {
+              list.append(
+                A.button(
+                  label,
+                  () => {
+                    const start = target.selectionStart;
+                    const end = target.selectionEnd;
+                    const selection = target.value.slice(start, end);
+                    const prefix = (start ? "\n\n" : "") + "[" + id + "]\n";
+                    const suffix = "\n[/" + id + "]" + (end < target.value.length ? "\n\n" : "");
+                    target.setRangeText(prefix + selection + suffix, start, end);
+                    target.setSelectionRange(start + prefix.length, start + prefix.length + selection.length);
+                    dispatchInput(target);
+                  },
+                  { size: "sm" },
+                ),
+              );
+            }
+          }
+          loaded = true;
+          A.setStatus(pluginStatus, items.length ? "" : "尚未安裝內容外掛。", items.length ? "" : "empty");
+        } catch (error) {
+          A.setStatus(pluginStatus, errorText(error) + "。可關閉再展開重試。", "error");
+        } finally {
+          loading = false;
+        }
+      });
+    }
+
+    // ----- Preview -----
+
+    function resetPreview() {
+      previewGeneration++;
+      clearTimeout(previewTimer);
+      if (previewContent) {
+        previewContent.hidden = true;
+        previewContent.replaceChildren();
+      }
+      if (previewButton) previewButton.disabled = false;
+      A.setStatus(previewStatus, "");
+    }
+
+    function splitAvailable() {
+      return !splitQuery || splitQuery.matches;
+    }
+
+    function setMode(next) {
+      if (next === "split" && !splitAvailable()) next = "preview";
+      if (!["write", "preview", "split"].includes(next)) next = "write";
+      const previous = mode;
+      mode = next;
+      if (panes) panes.dataset.mode = mode;
+      if (previewPanel) previewPanel.hidden = mode === "write";
+      if (sourcePane) sourcePane.hidden = mode === "preview";
+      for (const button of all("[data-editor-mode]", modeGroup)) button.setAttribute("aria-pressed", button.dataset.editorMode === mode ? "true" : "false");
+      if (splitButton) splitButton.hidden = !splitAvailable();
+      clearTimeout(previewTimer);
+      if (mode === "write") {
+        previewGeneration++;
+        if (previewButton) previewButton.disabled = false;
+      } else if (previous === "write" || previewContent?.hidden) renderPreview();
+    }
+
+    function readOnlyPreview(html) {
+      const template = document.createElement("template");
+      template.innerHTML = html || "";
+      for (const nested of template.content.querySelectorAll("form")) {
+        const group = document.createElement("div");
+        for (const name of ["class", "role", "aria-label"]) {
+          if (nested.hasAttribute(name)) group.setAttribute(name, nested.getAttribute(name));
+        }
+        group.dataset.previewForm = "";
+        for (const control of nested.querySelectorAll("input, select, textarea, button")) control.disabled = true;
+        group.append(...nested.childNodes);
+        nested.replaceWith(group);
+      }
+      return template.content;
+    }
+
+    async function renderPreview() {
+      if (!previewContent) return;
+      clearTimeout(previewTimer);
+      const generation = ++previewGeneration;
+      const edit = editGeneration;
+      if (previewButton) previewButton.disabled = true;
+      A.setStatus(previewStatus, "正在產生預覽…", "loading");
+      try {
+        const current = values();
+        const result = await api("/api/v1/admin/preview", {
+          method: "POST",
+          body: {
+            body: current.body,
+            format: current.format,
+            kind: current.kind,
+            title: current.title,
+            excerpt: current.excerpt,
+            slug: current.slug,
+            taxonomies: current.taxonomies,
+            page_template: current.kind === "page" ? current.page_template || "" : "",
+            cover_media_id: current.cover_media_id || "",
+          },
+        });
+        if (generation !== previewGeneration) return;
+        previewContent.replaceChildren(readOnlyPreview(result?.html));
+        previewContent.classList.toggle("prose", !previewContent.querySelector("[data-page-template]"));
+        previewContent.hidden = false;
+        try {
+          optional("initializeCodeCopy")?.(previewContent);
+          optional("handleFriendImageErrors")?.();
+        } catch {}
+        A.setStatus(previewStatus, edit === editGeneration ? "" : "內容已變更，可更新預覽。", edit === editGeneration ? "" : "dirty");
+        try {
+          optional("enhanceImages")?.();
+        } catch {}
+      } catch (error) {
+        if (generation === previewGeneration) A.setStatus(previewStatus, errorText(error), "error");
+      } finally {
+        if (generation === previewGeneration && previewButton) previewButton.disabled = false;
+      }
+    }
+
+    // ----- Media -----
+
+    function updateCoverPreview() {
+      const preview = one("#cover-preview", form);
+      const remove = one("#cover-remove", form);
+      const id = field("cover_media_id")?.value || "";
+      if (remove && !remove.dataset.permissionHidden) remove.hidden = !id;
+      if (!preview) return;
+      preview.replaceChildren();
+      preview.hidden = !id;
+      if (!id) return;
+      const media = mediaByID.get(id);
+      preview.append(el("img", { src: media?.variants?.["320"] || media?.url || "/media/" + encodeURIComponent(id) + "/cover?width=320", alt: "文章封面預覽" }));
+    }
+
+    function canApplyEditorMedia() {
+      if (!actionBusy && !actionRequested) return true;
+      status("正在處理目前文章，請完成後再插入媒體。", "saving");
+      return false;
+    }
+
+    function chooseCover(media) {
+      if (!opened || !canApplyEditorMedia()) return false;
+      if (!field("cover_media_id")) return;
+      mediaByID.set(media.id, media);
+      field("cover_media_id").value = media.id;
+      updateCoverPreview();
+      changed();
+    }
+
+    function insertMedia(media) {
+      if (!opened || !canApplyEditorMedia()) return false;
+      const alt = prompt("圖片替代文字", media.name) ?? "";
+      const inline = !media.mime || INLINE_MIME.includes(media.mime);
+      let markup;
+      if (bodyFormat() === "html") {
+        const tag = document.createElement(inline ? "img" : "a");
+        tag.setAttribute(inline ? "src" : "href", media.url);
+        if (inline) tag.alt = alt;
+        else tag.textContent = alt;
+        markup = tag.outerHTML;
+      } else {
+        markup = (inline ? "!" : "") + "[" + alt.replace(/[\\\[\]\r\n]/g, "") + "](" + media.url + ")";
+      }
+      const body = field("body");
+      body.setRangeText(markup, body.selectionStart, body.selectionEnd, "end");
+      changed();
+    }
+
+    // ----- Category dialog -----
+
+    function closeCategoryDialog() {
+      if (categoryDialog?.open) categoryDialog.close();
+    }
+
+    async function createCategoryFromDialog() {
+      if (!categoryNameInput || !categorySlugInput) return;
+      const name = categoryNameInput.value.trim();
+      const slug = categorySlugInput.value.trim();
+      if (!name) {
+        A.setStatus(categoryStatus, "請輸入分類名稱。", "error");
+        categoryNameInput.focus();
+        return;
+      }
+      if (!slug || !/^[\p{L}\p{N}_-]+$/u.test(slug)) {
+        A.setStatus(categoryStatus, "分類 slug 僅可使用字母、數字、連字號與底線。", "error");
+        categorySlugInput.focus();
+        return;
+      }
+      if (categoryCreateButton) categoryCreateButton.disabled = true;
+      const categoryGeneration = editorGeneration;
+      const originalCategory = pageCategorySelect?.value || "";
+      const shouldAssignCategory = assignCreatedCategory || !originalCategory;
+      assignCreatedCategory = false;
+      A.setStatus(categoryStatus, "正在建立分類…", "saving");
+      try {
+        const created = await mutate("/api/v1/admin/categories", { method: "POST", body: { name, slug } });
+        categories.merge([{ ...created, kind: created?.kind || "category" }]);
+        if (categoryGeneration === editorGeneration && pageCategorySelect && isSingleCategoryPage() && shouldAssignCategory && pageCategorySelect.value === originalCategory) {
+          pageCategorySelect.value = categories.key(created);
+          field("categories").value = created.name;
+          changed();
+        }
+        if (categoryNameInput.value.trim() === name && categorySlugInput.value.trim() === slug) {
+          categoryNameInput.value = "";
+          categorySlugInput.value = "";
+          categorySlugEdited = false;
+        }
+        A.setStatus(categoryStatus, "已建立分類「" + created.name + "」。", "saved");
+        A.toast("已建立分類「" + created.name + "」。", "success");
+        closeCategoryDialog();
+        categories.load(true).catch(() => {});
+      } catch (error) {
+        if (categoryGeneration === editorGeneration && shouldAssignCategory) assignCreatedCategory = true;
+        A.setStatus(categoryStatus, errorText(error), "error");
+      } finally {
+        if (categoryCreateButton) categoryCreateButton.disabled = false;
+      }
+    }
+
+    // ----- Wiring -----
+
+    attachMarkdownToolbar(field("body"));
+    attachPluginShortcodes(field("body"));
+
+    form.addEventListener("input", (event) => {
+      if (previewContent?.contains(event.target)) return;
+      if (categoryDialog?.contains(event.target)) return;
+      if (!opened) return;
+      if (event.target.name === "is_pinned" && field("pinned")) {
+        const current = Number(field("pinned").value) || 0;
+        if (event.target.checked && current <= 0) field("pinned").value = "1";
+        if (!event.target.checked && current > 0) field("pinned").value = "0";
+      } else if (event.target.name === "pinned" && field("is_pinned")) {
+        field("is_pinned").checked = (Number(event.target.value) || 0) > 0;
+      }
+      if (event.target.name === "format") syncFormatTools();
+      if (event.target === templateSelect && templateSelect.value === "builtin-section") openAncestorDetails(pageCategorySelect);
+      changed();
+    });
+    form.addEventListener("change", (event) => {
+      // Selects and checkboxes already fire input; this keeps older engines covered.
+      if (previewContent?.contains(event.target) || categoryDialog?.contains(event.target) || !opened) return;
+      if (event.target.name === "is_pinned" && field("pinned")) {
+        const current = Number(field("pinned").value) || 0;
+        if (event.target.checked && current <= 0) field("pinned").value = "1";
+        if (!event.target.checked && current > 0) field("pinned").value = "0";
+      } else if (event.target.name === "pinned" && field("is_pinned")) {
+        field("is_pinned").checked = (Number(event.target.value) || 0) > 0;
+      }
+      if (event.target.name === "format") syncFormatTools();
+      syncEditorUI();
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!opened) return;
+      save();
+    });
+    form.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && String(event.key).toLowerCase() === "s") {
+        event.preventDefault();
+        if (opened) save();
+      }
+    });
+    previewContent?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    window.addEventListener("beforeunload", (event) => {
+      if (dirty || saving) {
+        remember();
+        if (A.isLeaving()) return;
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
+    window.addEventListener("pagehide", () => {
+      if (dirty || saving) remember();
+    });
+    window.addEventListener("online", () => {
+      if (dirty) save(true);
+    });
+
+    one("#publish", form)?.addEventListener("click", () => action("publish"));
+    for (const name of ["withdraw", "trash", "restore"]) one("#" + name, form)?.addEventListener("click", () => action(name));
+    one("#export-draft", form)?.addEventListener("click", downloadDraft);
+    reload?.addEventListener("click", async () => {
+      if (!entry || saving || actionBusy) return;
+      if (dirty && !confirm("目前文字將先下載為原稿，再載入伺服器版本。繼續嗎？")) return;
+      if (dirty) downloadDraft();
+      const loading = ++loadGeneration;
+      const generation = editorGeneration;
+      const edits = editGeneration;
+      const originalKey = draftKey();
+      try {
+        const result = await api(entryDetailURL(entry.id));
+        if (loading !== loadGeneration || generation !== editorGeneration || edits !== editGeneration) return;
+        removeDraft(originalKey);
+        fill(result.entry, false);
+        revisions(result.revisions, result.revision_history);
+        invalidateLists({ counts: false });
+      } catch (error) {
+        if (loading === loadGeneration && generation === editorGeneration) status(errorText(error), "error");
+      }
+    });
+
+    one("[data-editor-slug-from-title]", form)?.addEventListener("click", () => {
+      const title = field("title");
+      const slug = slugify(title.value);
+      if (!slug) {
+        status("請先輸入標題，再由標題產生網址。", "error");
+        title.focus();
+        return;
+      }
+      field("slug").value = slug;
+      dispatchInput(field("slug"));
+    });
+
+    modeGroup?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-editor-mode]");
+      if (!button || !modeGroup.contains(button)) return;
+      setMode(button.dataset.editorMode);
+    });
+    previewButton?.addEventListener("click", () => {
+      if (mode === "write") setMode("preview");
+      else renderPreview();
+    });
+    const onSplitChange = () => {
+      if (splitButton) splitButton.hidden = !splitAvailable();
+      if (mode === "split" && !splitAvailable()) setMode("preview");
+    };
+    if (splitQuery?.addEventListener) splitQuery.addEventListener("change", onSplitChange);
+    else splitQuery?.addListener?.(onSplitChange);
+
+    one("#cover-remove", form)?.addEventListener("click", () => {
+      if (!canApplyEditorMedia()) return;
+      field("cover_media_id").value = "";
+      updateCoverPreview();
+      changed();
+    });
+    one("#media-library-open", form)?.addEventListener("click", () => {
+      A.openMediaPicker({
+        title: "圖片庫",
+        generation: () => editorGeneration,
+        actions: [
+          { label: (media, inline) => (inline ? "插入正文" : "插入下載連結"), handler: insertMedia, primary: true },
+          { label: "設為封面", inlineOnly: true, handler: chooseCover },
+        ],
+      });
+    });
+    const upload = one("#upload", form);
+    upload?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) {
+        status("圖片需小於 10 MB。", "error");
+        event.target.value = "";
+        return;
+      }
+      const currentGeneration = editorGeneration;
+      const body = new FormData();
+      body.append("file", file);
+      status("正在上傳圖片…", "saving");
+      try {
+        const result = await mutate("/api/v1/admin/media", { method: "POST", body });
+        mediaByID.set(result.id, result);
+        if (editorGeneration !== currentGeneration) {
+          status("圖片已上傳，可在圖片庫中選取。", "idle");
+          return;
+        }
+        if (actionBusy || actionRequested) {
+          status("圖片已上傳，文章處理完成後可在圖片庫中選取。", "saving");
+          return;
+        }
+        insertMedia(result);
+      } catch (error) {
+        status(errorText(error), "error");
+      } finally {
+        event.target.value = "";
+      }
+    });
+
+    const syncSelectedCategory = () => {
+      const selected = categories.find(pageCategorySelect.value);
+      field("categories").value = selected ? selected.name : "";
+    };
+    pageCategorySelect?.addEventListener("input", syncSelectedCategory);
+    pageCategorySelect?.addEventListener("change", syncSelectedCategory);
+
+    one("#editor-new-category", form)?.addEventListener("click", () => {
+      if (!categoryDialog || typeof categoryDialog.showModal !== "function") return;
+      assignCreatedCategory = true;
+      A.setStatus(categoryStatus, "");
+      if (!categoryDialog.open) categoryDialog.showModal();
+      categoryNameInput?.focus();
+    });
+    if (categoryDialog) {
+      for (const close of all("[data-dialog-close]", categoryDialog)) close.addEventListener("click", closeCategoryDialog);
+      categoryDialog.addEventListener("close", () => {
+        const opener = one("#editor-new-category", form);
+        if (opener && !opener.hidden) opener.focus({ preventScroll: true });
+      });
+      categoryCreateButton?.addEventListener("click", createCategoryFromDialog);
+      categoryDialog.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && event.target.matches?.("input")) {
+          event.preventDefault();
+          createCategoryFromDialog();
+        }
+      });
+      categorySlugInput?.addEventListener("input", () => {
+        categorySlugEdited = categorySlugInput.value.trim() !== "";
+      });
+      categoryNameInput?.addEventListener("input", () => {
+        if (categorySlugEdited || !categorySlugInput) return;
+        categorySlugInput.value = slugify(categoryNameInput.value);
+      });
+    }
+
+    categories.subscribe(renderCategoryControls);
+    pageTemplates.subscribe(() => selectPageTemplate(templateSelect?.value || entry?.page_template || ""));
+    renderCategoryControls();
+    pageTemplates.load();
+    categories.load().catch(() => {});
+    if (splitButton) splitButton.hidden = !splitAvailable();
+    setMode("write");
+    syncFormatTools();
+    syncEditorUI();
+    status("尚未編輯", "idle");
+
+    A.onRelogin(() => {
+      if (dirty || saving) remember();
+    });
+    A.onLogout(() => {
+      if (saving || actionBusy || actionRequested) {
+        status("正在處理目前文章，請稍候。", "saving");
+        A.toast("正在處理目前文章，請稍候再登出。", "info");
+        return false;
+      }
+      if (dirty && !confirm("未保存文字會保留在此帳號的恢復稿。確定登出？")) return false;
+      if (dirty) {
+        remember();
+        // The draft is preserved, so the runtime's generic unsaved prompt
+        // does not apply to the editor; restore the marker if logout fails.
+        A.setDirty(form, false);
+        setTimeout(() => {
+          if (dirty && !A.isLeaving()) A.setDirty(form, true);
+        }, 0);
+      }
+      return true;
+    });
+    A.onLeave(() => {
+      clearTimeout(timer);
+      clearTimeout(previewTimer);
+      dirty = false;
+      A.setDirty(form, false);
+    });
+
+    return {
+      async show(ctx) {
+        const params = ctx.params || {};
+        if (params.id) {
+          if (loadingID === params.id) return;
+          if (entry?.id === params.id && opened) {
+            cancelLoading();
+            syncEditorUI();
+            return;
+          }
+          await openEntry(params.id, ctx);
+          return;
+        }
+        if (params.kind) {
+          const kind = params.kind === "page" ? "page" : "post";
+          if (ctx.query?.get("resume") === "1" && opened && !entry && newDraftKind === kind) {
+            syncEditorUI();
+            return;
+          }
+          if (!canSwitch()) {
+            refuse(ctx);
+            return;
+          }
+          newDraft(kind);
+          return;
+        }
+        // Bare #/entries/editor: resume whatever is open, otherwise a new post.
+        if (opened) {
+          A.replaceRoute(route());
+          syncEditorUI();
+          return;
+        }
+        newDraft("post");
+        A.replaceRoute(route());
+      },
+      active: () => opened,
+      currentID: () => (opened ? entry?.id || "" : ""),
+      summary: () => {
+        const title = field("title")?.value.trim() || "";
+        return {
+          title,
+          kind: entry?.kind || field("kind")?.value || newDraftKind,
+          dirty: dirty || !!saving,
+          id: entry?.id || "",
+          // An untouched new draft is not worth a resume banner.
+          pristine: !entry && !dirty && !saving && !title && !field("body")?.value.trim(),
+        };
+      },
+      insertMedia,
+      chooseCover,
+      route,
+      refreshCategories: renderCategoryControls,
+    };
+  }
+
+  A.editor = {
+    active: () => !!editorApi?.active(),
+    insertMedia: (media) => (editorApi ? editorApi.insertMedia(media) : false),
+    chooseCover: (media) => (editorApi ? editorApi.chooseCover(media) : false),
+    route: () => (editorApi ? editorApi.route() : "entries/new/post"),
+  };
+
+  A.registerAlias("entries/edit", (parsed) => (parsed.rest[0] ? { route: "entries/editor", params: { id: parsed.rest[0] } } : null));
+  A.registerAlias("entries/new", (parsed) => ({ route: "entries/editor", params: { kind: parsed.rest[0] === "page" ? "page" : "post" } }));
+  A.registerAlias("entries/editor", () => ({ route: "entries/editor", params: { resume: true } }));
+
+  A.registerView("entries/editor", {
+    async init(ctx) {
+      if (editorApi) return;
+      // Recovery drafts are keyed by member; the runtime already loaded the identity.
+      const current = typeof loadIdentity === "function" ? await loadIdentity().catch(() => null) : null;
+      if (!editorApi) editorApi = createEditor(ctx.root, current?.member_id || "");
+    },
+    show(ctx) {
+      return editorApi?.show(ctx);
+    },
+  });
+
+  // ----- Categories view ----------------------------------------------------------
+
+  let refreshCategoryView = null;
+  A.registerView("entries/categories", {
+    init(ctx) {
+      const root = ctx.root;
+      const tbody = one("#admin-category-list", root);
+      const total = one("[data-category-total]", root);
+      const empty = one("[data-category-empty]", root);
+      const listStatus = one("[data-category-status]", root);
+      const form = one("#category-create-form", root);
+      const nameInput = form?.elements.namedItem("name");
+      const slugInput = form?.elements.namedItem("slug");
+      const submit = one("#category-create-submit", root);
+      const createStatus = one("#category-create-status", root);
+      let slugEdited = false;
+      let loadSerial = 0;
+
+      function render() {
+        if (!tbody) return;
+        const list = categories.list();
+        tbody.replaceChildren(
+          ...list.map((item) =>
+            el(
+              "tr",
+              { dataset: { categoryId: item.id || item.slug } },
+              el("td", { "data-label": "名稱" }, item.name),
+              el("td", { "data-label": "網址 slug" }, el("span", { class: "hk-mono" }, item.slug || "")),
+              el("td", { "data-label": "文章數" }, categories.countsKnown ? String(item.count || 0) : "—"),
+            ),
+          ),
+        );
+        if (total) {
+          total.textContent = list.length ? list.length + " 個分類" : "";
+          total.hidden = !list.length;
+        }
+        if (empty) empty.hidden = !!list.length || !categories.loaded;
+      }
+
+      refreshCategoryView = async (force = true) => {
+        const serial = ++loadSerial;
+        root.setAttribute("aria-busy", "true");
+        A.setStatus(listStatus, "正在載入分類…", "loading");
+        try {
+          await categories.load(force);
+          if (serial !== loadSerial) return;
+          A.setStatus(listStatus, "");
+          render();
+        } catch (error) {
+          if (serial !== loadSerial) return;
+          A.setStatus(listStatus, "無法載入分類：" + errorText(error), "error");
+          listStatus?.append(" ", A.button("重試", () => refreshCategoryView(true), { size: "sm" }));
+        } finally {
+          if (serial === loadSerial) root.removeAttribute("aria-busy");
+        }
+      };
+
+      categories.subscribe(render);
+      slugInput?.addEventListener("input", () => {
+        slugEdited = slugInput.value.trim() !== "";
+      });
+      nameInput?.addEventListener("input", () => {
+        if (slugEdited || !slugInput) return;
+        slugInput.value = slugify(nameInput.value);
+      });
+      form?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!nameInput || !slugInput) return;
+        const name = nameInput.value.trim();
+        const slug = slugInput.value.trim();
+        if (!name) {
+          A.setStatus(createStatus, "請輸入分類名稱。", "error");
+          nameInput.focus();
+          return;
+        }
+        if (!slug || !/^[\p{L}\p{N}_-]+$/u.test(slug)) {
+          A.setStatus(createStatus, "分類 slug 僅可使用字母、數字、連字號與底線。", "error");
+          slugInput.focus();
+          return;
+        }
+        if (submit) submit.disabled = true;
+        A.setStatus(createStatus, "正在建立分類…", "saving");
+        try {
+          const created = await mutate("/api/v1/admin/categories", { method: "POST", body: { name, slug } });
+          categories.merge([{ ...created, kind: created?.kind || "category" }]);
+          if (nameInput.value.trim() === name && slugInput.value.trim() === slug) {
+            form.reset();
+            slugEdited = false;
+          }
+          A.setStatus(createStatus, "已建立分類「" + created.name + "」。", "saved");
+          A.toast("已建立分類「" + created.name + "」。", "success");
+          render();
+          refreshCategoryView(true);
+        } catch (error) {
+          A.setStatus(createStatus, errorText(error), "error");
+        } finally {
+          if (submit) submit.disabled = false;
+        }
+      });
+      render();
+    },
+    show() {
+      return refreshCategoryView?.(true);
+    },
+  });
+})();

@@ -1,0 +1,88 @@
+{{define "module.friends.list"}}
+<div class="hk-page" data-links-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">友情鏈接</h1>
+      <p class="hk-page__desc">友人帳的鏈接卡片。隱藏的鏈接保留資料但不在站前顯示。</p>
+    </div>
+    <div class="hk-page__actions"><button type="button" id="admin-links-refresh" class="hk-btn">重新載入</button><button type="button" id="admin-link-new" class="hk-btn hk-btn--primary">新增鏈接</button></div>
+  </header>
+  <div class="hk-table-wrap"><table class="hk-table hk-table--links"><thead><tr><th scope="col">鏈接</th><th scope="col">分類</th><th scope="col">狀態</th><th scope="col">排序</th><th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th></tr></thead><tbody id="admin-links-list"></tbody></table></div>
+  <div class="hk-empty" data-links-empty hidden><p class="hk-empty__text">目前沒有友情鏈接。</p></div>
+  <nav class="hk-pager" aria-label="友鏈分頁">
+    <span id="admin-links-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons"><button type="button" id="admin-links-previous" class="hk-btn hk-btn--sm">上一頁</button><button type="button" id="admin-links-next" class="hk-btn hk-btn--sm">下一頁</button></div>
+  </nav>
+  <p id="admin-links-status" class="hk-status" role="status"></p>
+  <dialog id="admin-link-dialog" class="hk-dialog hk-dialog--form" aria-labelledby="admin-link-editor-title">
+    <form id="admin-link-form" class="hk-dialog__form">
+      <header class="hk-dialog__head"><h2 id="admin-link-editor-title">新增鏈接</h2><button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-link-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button></header>
+      <div class="hk-dialog__body hk-stack">
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">名稱</span><input class="hk-input" name="name" required maxlength="400" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">網站網址</span><input class="hk-input" name="url" type="url" required maxlength="4096" placeholder="https://example.com"></label>
+          <label class="hk-field"><span class="hk-field__label">分類</span><input class="hk-input" name="category" maxlength="400" list="admin-link-categories" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">排序權重</span><input class="hk-input" name="sort_order" type="number" step="1" value="0"></label>
+        </div>
+        <datalist id="admin-link-categories"></datalist>
+        <label class="hk-field"><span class="hk-field__label">介紹</span><textarea class="hk-textarea" name="description" rows="3" maxlength="16000"></textarea></label>
+        <details class="hk-disclosure" data-link-images>
+          <summary>圖片與訂閱</summary>
+          <div class="hk-form-grid">
+            <label class="hk-field"><span class="hk-field__label">頭像網址</span><input class="hk-input" name="avatar_url" type="url" maxlength="4096"></label>
+            <label class="hk-field"><span class="hk-field__label">圖示網址</span><input class="hk-input" name="icon_url" type="url" maxlength="4096"></label>
+            <label class="hk-field"><span class="hk-field__label">預覽圖片網址</span><input class="hk-input" name="preview_url" type="url" maxlength="4096"></label>
+            <label class="hk-field"><span class="hk-field__label">RSS 網址</span><input class="hk-input" name="rss_url" type="url" maxlength="4096"></label>
+          </div>
+        </details>
+        <label class="hk-field"><span class="hk-field__label">卡片動畫模板</span><select class="hk-select" name="card_template">
+          <option value="">預設樣式</option>
+          <option value="hoshivel">星帆 Hoshivel（雙軌星環）</option>
+          <option value="shattered-realms">碎界 Shattered Realms（稜晶菱形）</option>
+          <option value="celestial-star">星芒軌跡（通用頭像星環）</option>
+          <option value="aurora-prism">極光稜鏡（通用流光掃描）</option>
+        </select></label>
+        <label class="hk-check"><input name="visible" type="checkbox" checked><span>顯示在友人帳</span></label>
+        <p id="admin-link-status" class="hk-form-status" role="status"></p>
+      </div>
+      <footer class="hk-dialog__foot">
+        <button type="button" id="admin-link-delete" class="hk-btn hk-btn--danger hk-dialog__foot-start" hidden>刪除鏈接</button>
+        <button type="button" id="admin-link-reload" class="hk-btn" hidden>重新載入這筆</button>
+        <button type="button" class="hk-btn" data-link-dialog-close>取消</button>
+        <button type="submit" id="admin-link-save" class="hk-btn hk-btn--primary">保存鏈接</button>
+      </footer>
+    </form>
+  </dialog>
+</div>
+{{end}}
+
+{{define "module.friends.settings"}}
+<div class="hk-page">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">友人帳設定</h1>
+      <p class="hk-page__desc">友人帳頁面的預設排序與訪客可用的選項。頁面本身是使用「友鏈」樣板的獨立頁面。</p>
+    </div>
+  </header>
+  <form id="admin-links-display" class="hk-card" data-settings-card="links-display" aria-labelledby="links-display-title">
+    <header class="hk-card__head"><h2 class="hk-card__title" id="links-display-title">顯示與排序</h2><span class="hk-badge hk-badge--warn" id="links-display-dirty" hidden>尚未保存</span></header>
+    <div class="hk-card__body hk-stack">
+      <div class="hk-form-grid">
+        <label class="hk-field"><span class="hk-field__label">每頁數量</span><input class="hk-input" name="links_page_size" type="number" min="1" max="100" step="1" value="24"></label>
+        <label class="hk-field"><span class="hk-field__label">預設排序</span><select class="hk-select" name="links_sort"><option value="name">名稱</option><option value="created">加入時間</option><option value="category">分類</option><option value="random">隨機</option></select></label>
+        <label class="hk-field"><span class="hk-field__label">預設順序</span><select class="hk-select" name="links_direction"><option value="asc">升序</option><option value="desc">降序</option></select></label>
+      </div>
+      <fieldset class="hk-fieldset"><legend class="hk-legend">訪客可選排序</legend>
+        <div class="hk-checks"><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="name"><span>名稱</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="created"><span>加入時間</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="category"><span>分類</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="random"><span>隨機</span></label></div>
+      </fieldset>
+      <label class="hk-check"><input type="checkbox" name="allow_links_direction_override"><span>允許訪客選擇升序或降序</span></label>
+      <label class="hk-check"><input type="checkbox" name="allow_links_category_filter"><span>允許依分類篩選</span></label>
+    </div>
+    <footer class="hk-card__foot">
+      <button type="submit" class="hk-btn hk-btn--primary" data-settings-save>保存友人帳設定</button>
+      <button type="button" class="hk-btn" data-settings-retry hidden>重新載入</button>
+      <p class="hk-form-status" role="status" data-settings-status>正在讀取設定…</p>
+    </footer>
+  </form>
+</div>
+{{end}}

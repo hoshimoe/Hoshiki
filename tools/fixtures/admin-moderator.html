@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>後臺 · Hoshiki</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/consent.js"></script><script src="/assets/color-mode.js"></script>
+  <link rel="stylesheet" href="/assets/base.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/appearance.css">
+  <link rel="stylesheet" href="/assets/code-copy.css">
+  <link rel="stylesheet" href="/assets/code-highlight.css">
+  <link rel="stylesheet" href="/assets/page-layouts.css">
+  <link rel="stylesheet" href="/assets/collections.css">
+  <link rel="stylesheet" href="/assets/emotes.css">
+  <link rel="stylesheet" href="/assets/admin.css">
+<script defer src="/assets/site.js"></script>
+  <script defer src="/assets/admin.js"></script>
+  <script defer src="/assets/admin-comments.js"></script>
+  
+</head>
+<body class="hk-admin" data-admin-app data-default-route="comments/list" data-site-title="Hoshiki">
+  <a class="hk-skip" href="#hk-main">跳至內容</a>
+  <header class="hk-topbar" data-admin-topbar>
+    <div class="hk-topbar__inner">
+      <a class="hk-brand" href="#/comments/list" data-admin-home>
+        <span class="seal seal-sm hk-brand__seal" aria-hidden="true"><span>星記</span></span>
+        <span class="hk-brand__name">Hoshiki</span>
+        <span class="hk-brand__tag">後臺</span>
+      </a>
+      <nav class="hk-nav" aria-label="後臺功能" data-admin-nav>
+        <a class="hk-nav__link" href="#/comments/list" data-admin-section-link="comments" title="審核留言與調整留言規則">留言</a>
+        
+      </nav>
+      <div class="hk-topbar__tools">
+        <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener">查看網站<span class="hk-external" aria-hidden="true">↗</span></a>
+        
+<div class="appearance-selector" data-appearance>
+  <button type="button" class="appearance-button appearance-trigger" data-color-mode aria-haspopup="menu" aria-expanded="false">
+    <span class="appearance-glyphs" aria-hidden="true"><svg class="appearance-glyph glyph-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg><svg class="appearance-glyph glyph-dark" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg><svg class="appearance-glyph glyph-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path class="glyph-fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></span>
+    <span class="appearance-label" data-color-mode-label>跟隨系統</span>
+    <svg class="appearance-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+  </button>
+  <div class="appearance-menu" data-appearance-menu role="menu" aria-label="外觀模式" hidden>
+    <button type="button" role="menuitemradio" data-color-option="light" aria-checked="false" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg><span>日間</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
+    <button type="button" role="menuitemradio" data-color-option="dark" aria-checked="false" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg><span>夜間</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
+    <button type="button" role="menuitemradio" data-color-option="auto" aria-checked="true" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="glyph-fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg><span>跟隨系統</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
+    <div class="appearance-blooms" data-appearance-blooms>
+      <span class="appearance-blooms-title">主題花色</span>
+      <div class="bloom-swatches" role="radiogroup" aria-label="主題花色">
+        <button type="button" class="bloom-swatch" role="radio" data-bloom-option="astral" data-bloom-label="星穹" aria-label="星穹花色" aria-checked="false" title="星穹"></button>
+        <button type="button" class="bloom-swatch" role="radio" data-bloom-option="lilac" data-bloom-label="暮紫" aria-label="暮紫花色" aria-checked="false" title="暮紫"></button>
+        <button type="button" class="bloom-swatch" role="radio" data-bloom-option="rose" data-bloom-label="緋櫻" aria-label="緋櫻花色" aria-checked="false" title="緋櫻"></button>
+        <button type="button" class="bloom-swatch" role="radio" data-bloom-option="sky" data-bloom-label="晴空" aria-label="晴空花色" aria-checked="false" title="晴空"></button>
+        <button type="button" class="bloom-swatch" role="radio" data-bloom-option="peach" data-bloom-label="朝霞" aria-label="朝霞花色" aria-checked="false" title="朝霞"></button>
+        <button type="button" class="bloom-swatch" role="radio" data-bloom-option="mint" data-bloom-label="翠微" aria-label="翠微花色" aria-checked="false" title="翠微"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+        <details class="hk-account" data-admin-account>
+          <summary class="hk-account__trigger" aria-label="帳號選單：moderator">
+            <span class="hk-account__avatar" aria-hidden="true">m</span>
+            <span class="hk-account__name">moderator</span>
+          </summary>
+          <div class="hk-menu hk-menu--end" role="menu">
+            <p class="hk-menu__meta"><strong>moderator</strong><span>登入狀態閒置 7 天 或滿 30 天 後需重新登入</span></p>
+            <a class="hk-menu__item" role="menuitem" href="/settings" target="_blank" rel="noopener">帳號與閱讀設定</a>
+            <button id="logout" class="hk-menu__item" type="button" role="menuitem">登出</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </header>
+  <div class="hk-banner hk-banner--warning" data-session-banner role="alert" hidden>
+    <p class="hk-banner__text"><strong>登入狀態已過期。</strong>在新分頁重新登入後回到這裡即可繼續，目前畫面的內容都會保留；也可以在此分頁重新登入，未保存的文章會留在恢復稿。</p>
+    <div class="hk-banner__actions"><a class="hk-btn hk-btn--primary hk-btn--sm" href="/login?return=%2Fadmin" target="_blank" rel="noopener" data-session-relogin-tab>在新分頁登入</a><a class="hk-btn hk-btn--sm" href="/login?return=%2Fadmin" data-session-relogin>在此分頁登入</a></div>
+  </div>
+  <main id="hk-main" class="hk-main" tabindex="-1">
+    <p id="admin-gate" class="hk-gate" role="status">正在載入後臺…</p>
+    <div id="admin-app" class="hk-app" hidden>
+      <section class="hk-section" data-admin-section="comments" data-section-label="留言" hidden>
+        <nav class="hk-subnav" aria-label="留言" data-admin-subnav>
+          <a class="hk-subnav__link" href="#/comments/list" data-admin-view-link="comments/list">留言列表</a>
+          
+        </nav>
+        <div class="hk-view" data-admin-view="comments/list" data-view-label="留言列表" hidden>
+<div class="hk-page" data-comment-moderation>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">留言</h1>
+      <p class="hk-page__desc">審核、隱藏或刪除留言，必要時暫停帳號留言。</p>
+    </div>
+    <div class="hk-page__actions">
+      
+      <button id="load-moderation" class="hk-btn" type="button">重新載入</button>
+    </div>
+  </header>
+  <p class="hk-policy-strip" data-comment-policy-strip hidden></p>
+  <div class="hk-toolbar">
+    <div class="hk-tabs" role="group" aria-label="依狀態篩選" data-comment-status-tabs>
+      <button type="button" class="hk-tab" data-status="" aria-pressed="true">全部</button>
+      <button type="button" class="hk-tab" data-status="pending" aria-pressed="false">待審核</button>
+      <button type="button" class="hk-tab" data-status="published" aria-pressed="false">公開</button>
+      <button type="button" class="hk-tab" data-status="hidden" aria-pressed="false">隱藏</button>
+      <button type="button" class="hk-tab" data-status="spam" aria-pressed="false">垃圾留言</button>
+      <button type="button" class="hk-tab" data-status="deleted" aria-pressed="false">已刪除</button>
+    </div>
+  </div>
+  <form id="admin-comment-filters" class="hk-filters" role="search" aria-label="搜尋留言" data-collapsed="true">
+    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋</span><input class="hk-input" name="q" type="search" maxlength="160" placeholder="作者或內容" autocomplete="off" enterkeyhint="search"></label>
+    <label class="hk-field" data-filter-extra><span class="hk-field__label">文章 ID</span><input class="hk-input hk-mono" name="entry" maxlength="64" placeholder="選填" autocomplete="off"></label>
+    <label class="hk-field hk-field--narrow" data-filter-extra><span class="hk-field__label">每頁</span><select class="hk-select" name="limit"><option>20</option><option>50</option><option>100</option></select></label>
+    <input type="hidden" name="status" value="">
+    <button type="submit" class="hk-btn">篩選</button>
+    <button type="button" class="hk-btn hk-btn--ghost hk-filters__toggle" aria-expanded="false" data-filters-toggle>更多篩選</button>
+  </form>
+  <div class="hk-bulkbar" data-comment-bulk>
+    <label class="hk-check"><input type="checkbox" data-comment-select-all><span>全選本頁</span></label>
+    <span class="hk-bulkbar__count" data-comment-selected-count>未選取留言</span>
+    <div class="hk-bulkbar__actions">
+      <button type="button" class="hk-btn hk-btn--sm" data-bulk-state="published" disabled>公開</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-bulk-state="hidden" disabled>隱藏</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-bulk-state="spam" disabled>標為垃圾</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-bulk-state="deleted" disabled>刪除</button>
+    </div>
+  </div>
+  <ol id="moderation" class="hk-comment-list" aria-label="留言列表"></ol>
+  <div class="hk-empty" data-comment-empty hidden><p class="hk-empty__text" data-comment-empty-text>沒有符合條件的留言。</p></div>
+  <nav class="hk-pager" data-comment-pager aria-label="留言分頁" hidden>
+    <span class="hk-pager__info" data-comment-page-info></span>
+    <div class="hk-pager__buttons"><button type="button" class="hk-btn hk-btn--sm" data-comment-prev>上一頁</button><button type="button" class="hk-btn hk-btn--sm" data-comment-next>下一頁</button></div>
+  </nav>
+  <p id="admin-comments-status" class="hk-status" role="status"></p>
+</div>
+</div>
+        
+      </section>
+      
+    </div>
+  </main>
+  <div class="hk-toasts" data-admin-toasts role="status" aria-live="polite" aria-atomic="false"></div>
+  <dialog id="media-library" class="hk-dialog hk-dialog--wide media-library" aria-labelledby="media-library-title">
+    <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><span aria-hidden="true">×</span></button></header>
+    <div class="hk-dialog__body">
+      <div id="media-library-items" class="hk-media-grid hk-media-grid--compact"></div>
+      <p id="media-library-status" class="hk-status" role="status"></p>
+    </div>
+    <footer class="hk-dialog__foot"><button id="media-library-more" type="button" class="hk-btn" hidden>載入更多</button></footer>
+  </dialog>
+</body>
+</html>

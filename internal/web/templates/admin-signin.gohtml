@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,nosnippet">
+  <meta name="color-scheme" content="light dark">
+  <title>登入 · {{.SiteTitle}}</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/consent.js"></script>
+  <script src="/assets/color-mode.js"></script>
+  {{range .ThemeStyles}}<link rel="stylesheet" href="{{.}}">
+  {{end}}<link rel="stylesheet" href="/assets/admin-signin.css">
+</head>
+<body class="view-login" data-theme="{{.ThemeID}}">
+  <div class="backdrop" aria-hidden="true"><span class="bloom bloom-a"></span><span class="bloom bloom-b"></span></div>
+  <main class="admin-signin">
+    <a class="wordmark admin-signin-brand" href="/" aria-label="{{.SiteTitle}} 首頁"><span class="wordmark-name">{{.SiteTitle}}</span><span class="seal seal-sm" aria-hidden="true"><span>星記</span></span></a>
+    <section class="admin-signin-card" id="hoshi-id-login" aria-labelledby="admin-signin-title">
+      <h1 id="admin-signin-title" class="page-title">登入</h1>
+      {{if .Authenticated}}<p class="admin-signin-lead">你已登入，可以直接繼續瀏覽。</p>{{else}}<p class="admin-signin-lead">{{if .ProviderName}}使用 {{.ProviderName}} 帳號繼續。{{else}}使用身分提供者的帳號繼續。{{end}}</p>{{end}}
+      {{if .Message}}<p class="admin-signin-message" role="alert">{{.Message}}</p>{{end}}
+      {{if .Authenticated}}<div class="admin-signin-actions">
+        <a class="button admin-signin-button" href="{{.ReturnURL}}">繼續瀏覽</a>
+        {{if .Enabled}}<a class="admin-signin-secondary" id="hoshi-id-login-button" href="{{.LoginURL}}">重新登入</a>{{end}}
+      </div>{{else if .Enabled}}<div class="admin-signin-actions">
+        <a class="button admin-signin-button" id="hoshi-id-login-button" href="{{.LoginURL}}">{{if .ProviderName}}使用 {{.ProviderName}} 登入{{else}}前往登入{{end}}</a>
+      </div>{{end}}
+    </section>
+    {{if .ShowReturnLink}}<a class="admin-signin-home" href="{{.ReturnURL}}">返回原本頁面</a>{{end}}
+    <a class="admin-signin-home" href="/">回到網站</a>
+  </main>
+</body>
+</html>

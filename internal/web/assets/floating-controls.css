@@ -1,0 +1,348 @@
+.floating-controls {
+  position: fixed;
+  z-index: 40;
+  right: max(1.5rem, env(safe-area-inset-right));
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.35rem;
+  border: 1px solid var(--line-strong, var(--line, #dedfd6));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-solid, #fff) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--rim, rgb(255 255 255 / 0.5)),
+    var(--shadow-float, 0 0.5rem 2rem rgb(25 25 40 / 0.16));
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+
+.floating-controls .floating-control {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  width: 3rem;
+  min-height: 3rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.35rem 0.25rem;
+  background: transparent;
+  color: var(--ink-2, var(--muted, #737d78));
+  font-family: inherit;
+  font-size: 0.65rem;
+  font-weight: 500;
+  line-height: 1.15;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    color 180ms ease,
+    background-color 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.floating-control svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.floating-controls .floating-control:hover {
+  color: var(--accent, #356654);
+  background: rgb(var(--accent-rgb, 53 102 84) / 0.12);
+  transform: translateY(-1px);
+}
+
+.floating-controls .floating-control:focus-visible {
+  outline: 2px solid var(--accent, #356654);
+  outline-offset: 2px;
+}
+
+.floating-controls .floating-control[aria-expanded="true"],
+.floating-controls .floating-control[data-active="true"] {
+  color: var(--accent, #356654);
+  background: rgb(var(--accent-rgb, 53 102 84) / 0.14);
+}
+
+.floating-control-group {
+  position: relative;
+  display: flex;
+}
+
+.floating-control-group[hidden],
+.floating-translation-menu[hidden] {
+  display: none;
+}
+
+.floating-translation-menu {
+  position: absolute;
+  right: calc(100% + 0.65rem);
+  bottom: 0;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-width: 9.75rem;
+  max-width: calc(100vw - 6rem);
+  padding: 0.4rem;
+  border: 1px solid var(--line-strong, var(--line, #dedfd6));
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--surface-solid, var(--paper, #fff)) 92%, transparent);
+  color: var(--ink, #252d2c);
+  box-shadow:
+    inset 0 1px 0 var(--rim, rgb(255 255 255 / 0.5)),
+    var(--shadow-float, 0 0.75rem 2.25rem rgb(25 25 40 / 0.2));
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+
+.floating-translation-option {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.35rem;
+  border: 0;
+  border-radius: 0.65rem;
+  padding: 0.42rem 0.72rem;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.floating-translation-option::after {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.floating-translation-option:hover {
+  background: rgb(var(--accent-rgb, 53 102 84) / 0.1);
+  color: var(--accent, #356654);
+}
+
+.floating-translation-option[aria-checked="true"] {
+  background: rgb(var(--accent-rgb, 53 102 84) / 0.15);
+  color: var(--accent, #356654);
+  font-weight: 600;
+}
+
+.floating-translation-option[aria-checked="true"]::after {
+  background: var(--accent, #356654);
+}
+
+.floating-translation-option:focus-visible {
+  outline: 2px solid var(--accent, #356654);
+  outline-offset: -2px;
+}
+
+/* site.js marks the top of the page, where "back to top" has nothing to do. */
+.floating-controls[data-near-top] .floating-control[href="#page-top"] {
+  display: none;
+}
+
+html.settings-dialog-open {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.settings-dialog:not([open]) {
+  display: none;
+}
+
+.settings-dialog {
+  width: min(48rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(90vh, 56rem);
+  max-height: min(90dvh, 56rem);
+  border: 1px solid var(--line-strong, var(--line, #dedfd6));
+  border-radius: 1.35rem;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  background: var(--paper, #f9f8f4);
+  color: var(--ink, #252d2c);
+  box-shadow: var(--shadow-float, 0 1.5rem 5rem rgb(0 0 0 / 0.3));
+}
+
+.settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-dialog::backdrop {
+  background: rgb(12 16 24 / 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.settings-dialog-bar {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--line, #dedfd6);
+  padding: 0.65rem 1rem;
+  background: var(--surface, #fff);
+}
+
+.settings-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--line-strong, var(--line, #dedfd6));
+  border-radius: 999px;
+  padding: 0.4rem 0.75rem;
+  background: var(--surface, #fff);
+  color: var(--ink, #252d2c);
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-dialog-close span {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.settings-dialog-close:hover {
+  background: var(--tint, #edf2eb);
+}
+
+.settings-dialog-close:focus-visible {
+  outline: 2px solid var(--accent, #356654);
+  outline-offset: 3px;
+}
+
+.settings-dialog-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-dialog .settings-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 1.5rem 1.75rem;
+}
+
+.settings-dialog .settings-page > header {
+  padding: 0;
+  margin-bottom: 1.5rem;
+}
+
+.settings-dialog .settings-page h1 {
+  font-size: 1.75rem;
+}
+
+@media (max-width: 640px) {
+  .floating-controls {
+    flex-direction: row;
+    right: max(0.85rem, env(safe-area-inset-right));
+    bottom: max(0.85rem, env(safe-area-inset-bottom));
+    padding: 0.25rem;
+    gap: 0.2rem;
+  }
+
+  .floating-controls .floating-control {
+    width: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0;
+  }
+
+  .floating-controls .floating-control span {
+    display: none;
+  }
+
+  .floating-control-group {
+    position: static;
+  }
+
+  .floating-translation-menu {
+    right: 0;
+    bottom: calc(100% + 0.65rem);
+    max-width: calc(100vw - 1.7rem);
+  }
+
+  /*
+   * On phones the controls sit over the content's bottom edge: the cookie
+   * card stacks above them, and the footer leaves room so its last links stay
+   * clear when the page is scrolled to the end.
+   */
+  body:has(> .floating-controls) .cookie-card {
+    bottom: calc(max(0.85rem, env(safe-area-inset-bottom)) + 3.75rem);
+  }
+
+  body:has(> .floating-controls) .site-footer {
+    padding-bottom: calc(max(0.85rem, env(safe-area-inset-bottom)) + 4.25rem);
+  }
+
+  .settings-dialog {
+    width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    border-radius: 1rem;
+  }
+
+  .settings-dialog .settings-page {
+    padding: 1rem;
+  }
+
+  .settings-dialog .settings-section,
+  .settings-dialog .settings-page fieldset {
+    padding: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-dialog[open] {
+    animation: settings-dialog-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .floating-translation-menu:not([hidden]) {
+    animation: settings-dialog-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes settings-dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floating-controls .floating-control,
+  .floating-translation-option {
+    transition: none;
+  }
+}
+
+@media print {
+  .floating-controls,
+  .settings-dialog {
+    display: none;
+  }
+}

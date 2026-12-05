@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{if eq .Title .SiteTitle}}{{.SiteTitle}}{{if .SiteTagline}} · {{.SiteTagline}}{{end}}{{else}}{{.Title}} · {{.SiteTitle}}{{end}}</title>
+  <meta name="description" content="{{.Description}}">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f5f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1016" media="(prefers-color-scheme: dark)">
+  <meta property="og:site_name" content="{{.SiteTitle}}">
+  <meta property="og:title" content="{{if and (eq .Title .SiteTitle) .SiteTagline}}{{.SiteTitle}} · {{.SiteTagline}}{{else}}{{.Title}}{{end}}">
+  <meta property="og:description" content="{{.Description}}">
+  <meta property="og:type" content="{{if eq .View "entry"}}article{{else}}website{{end}}">{{if .PreviewURL}}
+  <meta property="og:image" content="{{.PreviewURL}}">{{end}}
+  <meta property="og:url" content="{{.Canonical}}">{{if or (eq .View "admin") (eq .View "search") (eq .View "account") (eq .View "forbidden")}}
+  <meta name="robots" content="noindex,nofollow">{{end}}
+  <link rel="canonical" href="{{.Canonical}}">
+  <link rel="alternate" type="application/rss+xml" title="{{.SiteTitle}}" href="/feed/">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/cormorant-garamond-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/assets/consent.js"></script><script src="/assets/color-mode.js"></script>
+  {{range .ThemeStyles}}<link rel="stylesheet" href="{{.}}">{{end}}
+  <link rel="stylesheet" href="/assets/floating-controls.css">
+  <link rel="stylesheet" href="/assets/emotes.css">
+  <link rel="stylesheet" href="/assets/comments.css">
+  {{if or .BannerNotices .HeroNotices .FullscreenNotices}}<link rel="stylesheet" href="/assets/notices.css"><script defer src="/assets/notices.js"></script>{{end}}
+  {{template "collection-assets" .}}
+  <script defer src="/assets/site.js"></script>
+  {{if eq .View "search"}}<link rel="stylesheet" href="/assets/search.css"><script defer src="/assets/search-core.js"></script><script defer src="/assets/search.js"></script>{{end}}
+  {{if ne .View "admin"}}<link rel="stylesheet" href="/assets/translation.css"><script defer src="/assets/translation.js"></script>{{end}}
+  {{if eq .View "entry"}}{{with .Entry}}{{if or (eq .Kind "post") (and (eq .Kind "page") (not $.PageBody) (not $.PageKind))}}
+  <link rel="stylesheet" href="/assets/reader-outline.css"><script defer src="/assets/reader-outline.js"></script>{{end}}{{end}}{{end}}
+</head>
+{{$customLayout := gt .SiteLayout.Revision 0}}
+{{$showHeader := or (not $customLayout) .SiteLayout.HeaderEnabled}}
+{{$showFooter := or (not $customLayout) .SiteLayout.FooterEnabled}}
+{{$brandTitle := .SiteTitle}}{{if $customLayout}}{{$brandTitle = .SiteLayout.HeaderTitle}}{{end}}
+{{$hasCustomBrand := and $customLayout (ne .SiteLayout.HeaderTitle "") (ne .SiteLayout.HeaderTitle .SiteTitle)}}
+<body class="view-{{.View}}{{if .ShowMasthead}} has-masthead{{end}}{{if $hasCustomBrand}} has-custom-brand{{end}}" data-theme="{{.ThemeID}}">
+  <div class="backdrop" aria-hidden="true"><span class="bloom bloom-a"></span><span class="bloom bloom-b"></span></div>
+  <a class="skip-link" href="#main">跳至內容</a>
+  {{if ne .View "admin"}}{{template "site-notices-banner" .}}<div id="page-top" class="page-top-anchor" tabindex="-1"></div>{{if $showHeader}}<header class="site-header">
+    {{if $brandTitle}}<a class="wordmark" href="/" aria-label="{{$brandTitle}} 首頁"><span class="wordmark-name">{{$brandTitle}}</span><span class="seal seal-sm" aria-hidden="true"><span>星記</span></span></a>{{end}}
+    {{if not $customLayout}}<nav class="site-nav" aria-label="主要導覽">
+      <a href="/"{{if eq .View "home"}} aria-current="page"{{end}}>文章</a>
+      <a href="/archives/"{{if eq .View "archive"}} aria-current="page"{{end}}>歸檔</a>
+      <a href="/links"{{if and (eq .View "entry") .Entry (eq .Entry.Slug "links")}} aria-current="page"{{end}}>友鏈</a>
+      <a href="/about"{{if and (eq .View "entry") .Entry (eq .Entry.Slug "about")}} aria-current="page"{{end}}>關於</a>
+    </nav>{{else if .HeaderGroups}}<nav class="site-nav" aria-label="主要導覽">
+      {{range .HeaderGroups}}{{if .Label}}{{$groupCurrent := false}}{{range .Items}}{{if .Current}}{{$groupCurrent = true}}{{end}}{{end}}<details class="nav-group" data-nav-group><summary class="nav-group-trigger{{if $groupCurrent}} is-current{{end}}">{{.Label}}</summary><div class="nav-group-menu" role="list">{{range .Items}}<a role="listitem" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}</div></details>{{else}}{{range .Items}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}
+    </nav>{{end}}
+    <div class="site-tools">
+      <a class="icon-button header-search-link" href="{{if .ClientSearch}}/search{{else}}/#journal{{end}}"{{if eq .View "search"}} aria-current="page"{{end}} aria-label="搜尋內容" title="搜尋內容"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
+      {{if .AuthEnabled}}<a class="icon-button header-account-link" href="/account" data-header-account{{if eq .View "account"}} aria-current="page"{{end}} aria-label="我的帳號" title="我的帳號"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></a>{{end}}
+      <div class="celestial-tools">
+        <div class="bloom-dock" data-bloom-dock>
+          <div class="bloom-swatches" role="radiogroup" aria-label="主題花色">
+            <button type="button" class="bloom-swatch" role="radio" data-bloom-option="astral" data-bloom-label="星穹" aria-label="星穹花色" aria-checked="false" title="星穹"></button>
+            <button type="button" class="bloom-swatch" role="radio" data-bloom-option="lilac" data-bloom-label="暮紫" aria-label="暮紫花色" aria-checked="false" title="暮紫"></button>
+            <button type="button" class="bloom-swatch" role="radio" data-bloom-option="rose" data-bloom-label="緋櫻" aria-label="緋櫻花色" aria-checked="false" title="緋櫻"></button>
+            <button type="button" class="bloom-swatch" role="radio" data-bloom-option="sky" data-bloom-label="晴空" aria-label="晴空花色" aria-checked="false" title="晴空"></button>
+            <button type="button" class="bloom-swatch" role="radio" data-bloom-option="peach" data-bloom-label="朝霞" aria-label="朝霞花色" aria-checked="false" title="朝霞"></button>
+            <button type="button" class="bloom-swatch" role="radio" data-bloom-option="mint" data-bloom-label="翠微" aria-label="翠微花色" aria-checked="false" title="翠微"></button>
+          </div>
+          <span class="bloom-label" data-bloom-name aria-live="polite"></span>
+          <span class="tools-sep" aria-hidden="true"></span>
+        </div>
+        {{template "appearance" .}}
+      </div>
+    </div>
+  </header>{{end}}{{end}}
+
+  <main id="main" class="site-main">
+    {{template "site-notices-hero" .}}
+    {{if eq .View "home"}}
+    {{if .ShowMasthead}}
+    <section class="masthead" aria-labelledby="masthead-title">
+      <div class="masthead-intro">
+        <p class="masthead-kicker">{{.Author}} 的個人部落格</p>
+        <h1 class="masthead-title" id="masthead-title"><span class="masthead-name">{{.SiteTitle}}</span> <span class="seal seal-lg"><span>星記</span></span></h1>
+        {{if .Description}}<p class="masthead-description">{{.Description}}</p>{{end}}
+        <nav class="masthead-links" aria-label="快速連結">
+          <a class="chip" href="{{if .ClientSearch}}/search{{else}}#journal{{end}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>搜尋</span></a>
+          <a class="chip" href="/archives/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg><span>歸檔</span></a>
+          <a class="chip" href="/about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg><span>關於</span></a>
+          <a class="chip" href="/feed/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg><span>RSS</span></a>
+        </nav>
+      </div>
+      {{if .Entries}}{{with index .Entries 0}}
+      <article class="lead{{if .CoverURL}} has-cover{{end}}">
+        {{if .CoverURL}}<a class="lead-cover" href="{{.URL}}" tabindex="-1" aria-hidden="true"><img src="{{.CoverURL}}?width=960" srcset="{{.CoverURL}}?width=640 640w, {{.CoverURL}}?width=960 960w, {{.CoverURL}}?width=1600 1600w" sizes="(min-width: 1000px) 660px, 100vw" alt="" fetchpriority="high" decoding="async"></a>{{end}}
+        <div class="lead-body">
+          <p class="entry-meta">{{if gt .Pinned 0}}<span class="lead-flag lead-flag--pinned">置頂</span>{{else}}<span class="lead-flag">最新</span>{{end}}<time>{{.Date}}</time>{{if .AuthorName}}{{if .AuthorKey}}<a class="entry-author-link" href="/people/{{.AuthorKey}}">{{.AuthorName}}</a>{{else}}<span class="entry-author-name">{{.AuthorName}}</span>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "category"}}<a href="/category/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}</p>
+          <h2 class="lead-title"><a href="{{.URL}}">{{.Title}}</a></h2>
+          {{if .Excerpt}}<p class="lead-excerpt">{{.Excerpt}}</p>{{end}}
+          <span class="read-more" aria-hidden="true">閱讀全文<svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+        </div>
+      </article>
+      {{end}}{{end}}
+    </section>
+    {{end}}
+    {{if .Notices}}<div class="notices">{{range .Notices}}<details class="notice"><summary>{{.Title}}</summary><div class="prose">{{.HTML}}</div></details>{{end}}</div>{{end}}
+    <section class="journal" id="journal" aria-labelledby="journal-title">
+      <header class="section-head">
+        <h2 class="label" id="journal-title">{{if .SearchQuery}}搜尋<span class="label-en">Search</span>{{else}}文章<span class="label-en">Journal</span>{{end}}</h2>
+        <form class="search" action="{{if .ClientSearch}}/search{{else}}/{{end}}" method="get" role="search"><label class="visually-hidden" for="journal-search">搜尋文章</label><input id="journal-search" name="q" type="search" placeholder="搜尋文章" value="{{.SearchQuery}}" autocomplete="off" enterkeyhint="search"><button type="submit" title="搜尋"><span class="visually-hidden">搜尋</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
+      </header>
+      {{template "entry-filters" .}}
+      {{if .SearchQuery}}<p class="journal-note">「{{.SearchQuery}}」的搜尋結果{{if gt .PageCount 1}} · 第 {{.PageNumber}} / {{.PageCount}} 頁{{end}}</p>{{else if .HasActiveFilters}}<p class="journal-note">篩選條件{{if .FilterAuthorName}}：作者 {{.FilterAuthorName}}{{end}}{{if eq .FilterPinned "pinned"}} · 僅看置頂{{else if eq .FilterPinned "unpinned"}} · 未置頂{{end}}{{if eq .FilterSort "newest"}} · 最新發佈{{else if eq .FilterSort "oldest"}} · 最早發佈{{end}}{{if gt .PageCount 1}} · 第 {{.PageNumber}} / {{.PageCount}} 頁{{end}}</p>{{else if gt .PageNumber 1}}<p class="journal-note">第 {{.PageNumber}} / {{.PageCount}} 頁</p>{{end}}
+      <div class="post-list">
+        {{range $index, $entry := .Entries}}{{if or $index (not $.ShowMasthead)}}
+        <article class="post{{if .CoverURL}} has-thumb{{end}}">
+          {{if eq (len .Date) 10}}<p class="post-date"><span class="post-day">{{if eq (slice .Date 8 9) "0"}}{{slice .Date 9 10}}{{else}}{{slice .Date 8 10}}{{end}}</span><span class="post-month">{{slice .Date 0 7}}</span></p>{{end}}
+          <div class="post-body">
+            <h3 class="post-title"><a href="{{.URL}}">{{.Title}}</a></h3>
+            {{if .Excerpt}}<p class="post-excerpt">{{.Excerpt}}</p>{{end}}
+            <p class="entry-meta">{{if gt .Pinned 0}}<span class="entry-pin-badge">置頂</span>{{end}}<time>{{.Date}}</time>{{if .AuthorName}}{{if .AuthorKey}}<a class="entry-author-link" href="/people/{{.AuthorKey}}">{{.AuthorName}}</a>{{else}}<span class="entry-author-name">{{.AuthorName}}</span>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "category"}}<a href="/category/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "tag"}}<a class="tag" href="/tag/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}</p>
+          </div>
+          {{if .CoverURL}}<a class="post-thumb" href="{{.URL}}" tabindex="-1" aria-hidden="true"><img src="{{.CoverURL}}?width=320" srcset="{{.CoverURL}}?width=320 320w, {{.CoverURL}}?width=640 640w" sizes="(min-width: 700px) 176px, 96px" alt="" loading="lazy" decoding="async"></a>{{end}}
+        </article>
+        {{end}}{{else}}<p class="empty">{{if .SearchQuery}}沒有找到符合「{{.SearchQuery}}」的文章。{{else if .HasActiveFilters}}沒有符合目前篩選條件的文章。{{else}}這裡還沒有文章。{{end}}</p>{{end}}
+      </div>
+    </section>
+
+    {{else if eq .View "search"}}
+    <section class="journal public-search" aria-labelledby="public-search-title" data-public-search data-page-size="{{.SearchPageSize}}" data-search-state="{{if .SearchQuery}}loading{{else}}initial{{end}}">
+      <header class="section-head">
+        <h1 class="label" id="public-search-title">搜尋<span class="label-en">Search</span></h1>
+        <form class="search" action="/search" method="get" role="search">
+          <label class="visually-hidden" for="public-search-input">搜尋公開內容</label>
+          <input id="public-search-input" name="q" type="search" placeholder="搜尋公開內容" value="{{.SearchQuery}}" autocomplete="off" enterkeyhint="search">
+          {{if .SearchTaxonomy}}<input type="hidden" name="{{if eq .SearchTaxonomyKind "tag"}}tag{{else}}category{{end}}" value="{{.SearchTaxonomy}}">{{end}}
+          {{if .SearchYear}}<input type="hidden" name="year" value="{{.SearchYear}}">{{end}}{{if .SearchMonth}}<input type="hidden" name="month" value="{{.SearchMonth}}">{{end}}
+          {{if .FilterAuthor}}<input type="hidden" name="author" value="{{.FilterAuthor}}">{{end}}
+          {{if .FilterPinned}}<input type="hidden" name="pinned" value="{{.FilterPinned}}">{{end}}
+          {{if and .FilterSort (ne .FilterSort "relevance")}}<input type="hidden" name="sort" value="{{.FilterSort}}">{{end}}
+          <button type="button" class="search-clear" data-search-clear aria-label="清除搜尋關鍵字"{{if not .SearchQuery}} hidden{{end}}><span aria-hidden="true">×</span></button>
+          <button type="submit" title="搜尋"><span class="visually-hidden">搜尋</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+        </form>
+      </header>
+      {{if .Taxonomies}}<nav class="search-scopes" aria-label="依分類縮小搜尋範圍" data-search-scopes>
+        <a class="chip" href="/search{{if .SearchQuery}}?q={{.SearchQuery}}{{end}}" data-search-scope=""{{if not (or .SearchTaxonomy .SearchYear)}} aria-current="true"{{end}}>全部內容</a>
+        {{range .Taxonomies}}<a class="chip" href="/search?category={{.Slug}}{{if $.SearchQuery}}&amp;q={{$.SearchQuery}}{{end}}" data-search-scope="{{.Slug}}" data-search-scope-id="{{.ID}}" data-search-scope-name="{{.Name}}"{{if and (eq $.SearchTaxonomyKind "category") (or (eq $.SearchTaxonomy .Slug) (eq $.SearchTaxonomy .ID))}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}
+      </nav>{{end}}
+      <div class="search-filters" data-search-filters>
+        {{if .PublicAuthors}}<label>作者<select data-search-author><option value="">全部作者</option>{{range .PublicAuthors}}<option value="{{.PublicKey}}"{{if eq $.FilterAuthor .PublicKey}} selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>{{end}}
+        <label>篩選<select data-search-pinned><option value=""{{if ne .FilterPinned "pinned"}} selected{{end}}>全部文章</option><option value="pinned"{{if eq .FilterPinned "pinned"}} selected{{end}}>僅看置頂</option></select></label>
+        <label>排序<select data-search-sort><option value="relevance"{{if or (eq .FilterSort "") (eq .FilterSort "relevance")}} selected{{end}}>相關度</option><option value="priority"{{if eq .FilterSort "priority"}} selected{{end}}>置頂與優先級</option><option value="newest"{{if eq .FilterSort "newest"}} selected{{end}}>最新發佈</option><option value="oldest"{{if eq .FilterSort "oldest"}} selected{{end}}>最早發佈</option></select></label>
+      </div>
+      <p class="journal-note search-scope-note" data-search-scope-note><span data-search-scope-label>{{if .SearchScopeLabel}}搜尋範圍：{{.SearchScopeLabel}}。{{else}}搜尋已公開的文章與說明頁面標題及正文。{{end}}</span> <a href="/search{{if .SearchQuery}}?q={{.SearchQuery}}{{end}}" data-search-all{{if not (or .SearchTaxonomy .SearchYear .FilterAuthor .FilterPinned)}} hidden{{end}}>搜尋全部內容</a></p>
+      <p class="journal-note" role="status" aria-live="polite" data-search-status>輸入關鍵字搜尋公開文章與說明頁面。</p>
+      <div class="search-guide" data-search-initial{{if .SearchQuery}} hidden{{end}}>
+        <p class="journal-note">可直接搜尋標題、內文關鍵字或程式碼片段，亦可先切換上方分類縮小範圍。</p>
+        <p class="search-guide-links"><a href="/archives/">瀏覽文章歸檔</a>{{if $customLayout}}{{range .HeaderNavigation}}{{if and (not .Current) (ne .URL "/search") (ne .URL "/archives/")}} · <a href="{{.URL}}"{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}</a>{{end}}{{end}}{{end}}</p>
+      </div>
+      <div class="search-empty-card" data-search-empty hidden>
+        <p class="search-empty-title">試試看這些方式：</p>
+        <ul class="search-empty-tips">
+          <li>縮短關鍵字，或改用較常見的詞彙與錯誤代碼。</li>
+          <li>搜尋不自動轉換繁體／簡體與近義詞，可試著切換用字。</li>
+          <li>改從<a href="/archives/">文章歸檔</a>依分類或日期瀏覽內容。</li>
+        </ul>
+        <div class="search-empty-actions">
+          <a class="button secondary" href="/search" data-search-empty-all{{if not (or .SearchTaxonomy .SearchYear)}} hidden{{end}}>搜尋全部內容</a>
+          <button type="button" class="secondary" data-search-empty-clear>清除關鍵字</button>
+          <a class="button secondary" href="/archives/">瀏覽文章歸檔</a>
+        </div>
+      </div>
+      <noscript><p class="empty">搜尋需要啟用 JavaScript。你仍可從<a href="/archives/">文章歸檔</a>閱讀所有公開文章。</p></noscript>
+      <div class="search-retry-actions" data-search-retry-wrap hidden>
+        <button type="button" class="secondary" data-search-retry hidden>重試搜尋</button>
+        <a class="button secondary" href="/archives/">改從文章歸檔瀏覽</a>
+      </div>
+      <div class="post-list" data-search-results></div>
+      <nav class="pagination" aria-label="搜尋結果分頁" data-search-pagination hidden>
+        <button type="button" class="secondary" data-search-previous>上一頁</button><span aria-current="page" data-search-page></span><button type="button" class="secondary" data-search-next>下一頁</button>
+      </nav>
+    </section>
+    {{else if eq .View "archive"}}
+    <header class="page-head">
+      <p class="label">{{if eq .SearchTaxonomyKind "category"}}分類<span class="label-en">Category</span>{{else if eq .SearchTaxonomyKind "tag"}}標籤<span class="label-en">Tag</span>{{else}}{{if and (ne .Title "歸檔") (ne .Title "日期歸檔")}}歸檔{{end}}<span class="label-en">Archive</span>{{end}}</p>
+      <h1 class="page-title">{{.Title}}</h1>
+      <p class="page-note">共 {{len .Entries}} 篇</p>
+    </header>
+    {{if .Taxonomies}}<nav class="taxonomy-strip" aria-label="依分類瀏覽">
+      <a class="chip" href="/archives/"{{if not .SearchTaxonomy}} aria-current="page"{{end}}>全部</a>
+      {{range .Taxonomies}}<a class="chip" href="/category/{{.Slug}}/"{{if and (eq $.SearchTaxonomyKind "category") (or (eq $.SearchTaxonomy .Slug) (eq $.SearchTaxonomy .ID))}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+    </nav>{{end}}
+    <div class="archive-toolbar">
+      {{template "archive-sort" .}}
+      <form class="search" action="/search" method="get" role="search">
+        <label class="visually-hidden" for="archive-search-input">搜尋{{if .SearchTaxonomy}}此範圍{{end}}文章</label>
+        <input id="archive-search-input" name="q" type="search" placeholder="搜尋{{if .SearchTaxonomy}}此範圍{{end}}文章" value="{{.SearchQuery}}" autocomplete="off" enterkeyhint="search">
+        {{if .SearchTaxonomy}}<input type="hidden" name="{{if eq .SearchTaxonomyKind "tag"}}tag{{else}}category{{end}}" value="{{.SearchTaxonomy}}">{{end}}
+        {{if .SearchYear}}<input type="hidden" name="year" value="{{.SearchYear}}">{{end}}{{if .SearchMonth}}<input type="hidden" name="month" value="{{.SearchMonth}}">{{end}}
+        <button type="submit" title="搜尋"><span class="visually-hidden">搜尋</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      </form>
+    </div>
+    <section class="archive" aria-label="文章列表" data-archive-entries data-archive-years>
+      {{$year := ""}}{{$sortMode := or .FilterSort .Reading.ArchiveSort}}{{$byDate := eq $sortMode "date"}}
+      {{range .Entries}}{{if and $byDate (eq (len .Date) 10)}}{{if ne (slice .Date 0 4) $year}}{{$year = slice .Date 0 4}}<h2 class="archive-year">{{$year}}</h2>{{end}}{{end}}<article data-published="{{.PublishedAt.UnixMilli}}" data-archive-date="{{.Date}}" data-pinned="{{.Pinned}}" data-priority="{{.Priority}}" data-author-key="{{.AuthorKey}}"><time>{{if and $byDate (eq (len .Date) 10)}}{{slice .Date 5 10}}{{else}}{{.Date}}{{end}}</time><h3><a href="{{.URL}}">{{.Title}}</a></h3>{{if or (gt .Pinned 0) .AuthorName}}<span class="archive-item-meta">{{if gt .Pinned 0}}<span class="entry-pin-badge">置頂</span>{{end}}{{if .AuthorName}}{{if .AuthorKey}}<a class="entry-author-link" href="/people/{{.AuthorKey}}">{{.AuthorName}}</a>{{else}}<span class="entry-author-name">{{.AuthorName}}</span>{{end}}{{end}}</span>{{end}}</article>
+      {{else}}<p class="empty">沒有符合條件的文章。</p>{{end}}
+    </section>
+
+    {{else if eq .View "entry"}}
+    {{if .PageBody}}{{.PageBody}}{{else}}{{with .Entry}}<article class="reading{{if eq .Kind "page"}} is-page{{end}}">
+      <header class="reading-head">
+        {{if eq .Kind "post"}}<div class="article-heading-row"><p class="entry-meta">{{if gt .Pinned 0}}<span class="entry-pin-badge">置頂</span>{{end}}<time>{{.Date}}</time>{{if .AuthorName}}{{if .AuthorKey}}<a class="entry-author-link" href="/people/{{.AuthorKey}}">{{.AuthorName}}</a>{{else}}<span>{{.AuthorName}}</span>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "category"}}<a href="/category/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}</p>{{template "article-translation-controls" .}}</div>{{end}}
+        <h1 class="reading-title" data-translation-title>{{.Title}}</h1>
+        {{if .ExplicitExcerpt}}<p class="reading-lede"{{if eq .Kind "post"}} data-translation-excerpt{{end}}>{{.Excerpt}}</p>{{end}}
+      </header>
+      {{if and .ExplicitCover .CoverURL}}<figure class="reading-cover"><img src="{{.CoverURL}}?width=1600" srcset="{{.CoverURL}}?width=640 640w, {{.CoverURL}}?width=960 960w, {{.CoverURL}}?width=1600 1600w" sizes="(min-width: 960px) 880px, 100vw" alt="{{.Title}}" data-lightbox data-original="{{.CoverURL}}" decoding="async"></figure>{{end}}
+      {{if eq .Kind "post"}}{{template "article-translation-body" .}}{{else}}{{if not $.PageKind}}{{template "reader-outline" .}}{{end}}<div class="prose">{{.HTML}}</div>{{end}}
+      {{if eq .Kind "post"}}<footer class="reading-foot">
+        <span class="seal seal-end" aria-hidden="true"><span>記</span></span>
+        <div class="tag-list">{{range .Taxonomies}}{{if eq .Kind "tag"}}<a class="tag" href="/tag/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}</div>
+      </footer>{{end}}
+      <nav class="reading-followup" aria-label="繼續瀏覽">
+        {{$primaryCategory := ""}}{{$primarySlug := ""}}{{range .Taxonomies}}{{if and (eq .Kind "category") (not $primarySlug)}}{{$primaryCategory = .Name}}{{$primarySlug = .Slug}}{{end}}{{end}}
+        {{if $primarySlug}}<a class="chip" href="/category/{{$primarySlug}}/">更多「{{$primaryCategory}}」文章</a>{{end}}
+        <a class="chip" href="{{if $.ClientSearch}}/search{{else}}/{{end}}">搜尋文章</a>
+        <a class="chip" href="/archives/">文章歸檔</a>
+        {{if $customLayout}}{{range $i, $link := $.FooterNavigation}}{{if and (lt $i 3) (not $link.Current) (ne $link.URL "/") (ne $link.URL "/search") (ne $link.URL "/archives/")}}<a class="chip" href="{{$link.URL}}"{{if and $link.External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{$link.Label}}{{if $link.External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}
+      </nav>
+    </article>{{end}}{{end}}
+    {{if and .Friends (not .PageBody)}}{{template "friends" .}}{{end}}{{if .CommentsEnabled}}{{template "comments" .}}{{end}}
+
+    {{else if eq .View "settings"}}{{template "visitor-settings" .}}
+    {{else if eq .View "account"}}{{template "account" .}}
+    {{else if eq .View "profile"}}{{template "member-profile" .}}
+    {{else if eq .View "forbidden"}}{{template "forbidden" .}}
+    {{else if eq .View "privacy"}}{{template "privacy" .}}
+    {{else if eq .View "notification"}}{{template "notification" .}}
+    {{else if eq .View "admin"}}{{template "admin" .}}
+    {{else if eq .View "compose"}}<section class="reading"><h1>發表文章</h1><form id="compose-entry"><label>標題<input name="title" maxlength="300" required></label><label>網址 slug<input name="slug" maxlength="180" required></label><label>正文（Markdown）<textarea name="body" rows="18" required></textarea></label><label class="check"><input name="publish" type="checkbox">立即發佈（未勾選則保存草稿）</label><button type="submit">保存文章</button></form><p id="compose-status" role="status"></p></section>
+    {{else}}
+    <section class="empty-state">
+      <span class="seal seal-md" aria-hidden="true"><span>星記</span></span>
+      <h1 class="page-title">{{.Title}}</h1>
+      {{if .Error}}<p>{{.Error}}</p>{{end}}
+      <div class="empty-state-actions"><a class="button" href="/">回到首頁</a><a class="button secondary" href="/archives/">文章歸檔</a></div>
+    </section>
+    {{end}}
+    {{if not .PageBody}}{{template "pagination" .}}{{end}}
+  </main>
+
+  {{if ne .View "admin"}}{{if $showFooter}}<footer class="site-footer">
+    {{$footerBrand := or $brandTitle .SiteTitle}}{{if $footerBrand}}<a class="wordmark wordmark-sm" href="/"><span class="wordmark-name">{{$footerBrand}}</span></a>{{end}}
+    {{if not $customLayout}}<nav aria-label="頁尾導覽"><a href="/lilt">輕語</a><a href="/feed/">RSS</a><a href="/privacy">隱私與資料使用</a></nav><p class="colophon">© {{.Author}}</p>{{else}}{{if .FooterGroups}}{{$hasFooterGroups := false}}{{range .FooterGroups}}{{if .Label}}{{$hasFooterGroups = true}}{{end}}{{end}}<nav class="footer-nav{{if $hasFooterGroups}} has-groups{{end}}" aria-label="頁尾導覽">{{if $hasFooterGroups}}{{range .FooterGroups}}{{if .Label}}<div class="footer-nav-group"><p class="footer-nav-group-title">{{.Label}}</p><ul>{{range .Items}}<li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a></li>{{end}}</ul></div>{{else}}{{range .Items}}<a class="footer-nav-single" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}{{else}}{{range .FooterGroups}}{{range .Items}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}</nav>{{end}}{{if .SiteLayout.FooterText}}<p class="colophon">{{.SiteLayout.FooterText}}</p>{{end}}{{end}}
+  </footer>{{end}}
+  {{template "site-notices-fullscreen" .}}
+  {{template "floating-controls" .}}{{end}}
+</body>
+</html>

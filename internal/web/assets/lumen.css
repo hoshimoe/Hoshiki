@@ -1,0 +1,23 @@
+/*
+ * Lumen 流光 — twilight lilac blooms over warm paper, with stars at night.
+ * Layout and components come from base.css; this file only sets the mood.
+ */
+
+:root {
+  --b1: 216 203 246;
+  --b2: 244 205 229;
+  --d1: 118 86 214;
+  --d2: 176 72 162;
+  --a-l: 106 78 180;
+  --a-d: 193 174 246;
+}
+
+html[data-color-scheme="dark"] {
+  --star-alpha: 0.55;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-color-scheme]) {
+    --star-alpha: 0.55;
+  }
+}

@@ -1,0 +1,384 @@
+package web
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"image"
+	_ "image/jpeg"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hoshimoe/hoshiki/internal/store"
+	hmedia "github.com/hoshimoe/hoshiki/media"
+	_ "golang.org/x/image/webp"
+)
+
+func (s *Server) publishEntry(ctx context.Context, actor, id string, revision int64, key string) (store.Entry, error) {
+	entry, err := s.db.Entry(ctx, id, false)
+	if err != nil {
+		return store.Entry{}, err
+	}
+	if entry.Revision == revision {
+		for _, id := range entry.MediaIDs {
+			if err = ctx.Err(); err != nil {
+				return store.Entry{}, err
+			}
+			media, err := s.db.Media(ctx, id)
+			if err != nil {
+				return store.Entry{}, err
+			}
+			if err = s.verifyMedia(ctx, media); err != nil {
+				return store.Entry{}, err
+			}
+		}
+	}
+	return s.db.PublishEntry(ctx, actor, id, revision, key)
+}
+
+func (s *Server) verifyMedia(ctx context.Context, media store.Media) error {
+	if err := hmedia.ValidateKey(media.StorageKey); err != nil {
+		return errors.New("invalid media storage key")
+	}
+	info, err := s.blobs.Stat(ctx, media.StorageKey)
+	if err != nil {
+		return err
+	}
+	if info.Size != media.Size {
+		return errors.New("referenced media file is not intact")
+	}
+	file, _, err := s.blobs.Open(ctx, media.StorageKey)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err = io.Copy(hash, file); err != nil {
+		return err
+	}
+	if hex.EncodeToString(hash.Sum(nil)) != media.Checksum {
+		return errors.New("referenced media checksum does not match")
+	}
+	return nil
+}
+
+func (s *Server) legacyMedia(w http.ResponseWriter, r *http.Request) {
+	m, err := s.db.MediaByLegacyPath(r.Context(), r.URL.Path)
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	r.SetPathValue("id", m.ID)
+	r.SetPathValue("name", m.Name)
+	s.media(w, r)
+}
+
+var mediaPattern = regexp.MustCompile(`/media/([a-f0-9]{32})/`)
+
+func mediaReferences(body string) []string {
+	var result []string
+	seen := map[string]bool{}
+	for _, match := range mediaPattern.FindAllStringSubmatch(body, -1) {
+		if !seen[match[1]] {
+			result = append(result, match[1])
+			seen[match[1]] = true
+		}
+	}
+	return result
+}
+
+func (s *Server) media(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	m, err := s.db.Media(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, 404, "not_found")
+		return
+	}
+	public, err := s.db.MediaPublic(r.Context(), m.ID)
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	if !public {
+		identity, err := s.currentIdentity(r, true)
+		if err != nil || !permitted(identity, "media.manage") {
+			s.fail(w, r, 404, "not_found")
+			return
+		}
+	} else {
+		w.Header().Set("Cache-Control", "public, no-cache, max-age=0, must-revalidate")
+	}
+	if err := hmedia.ValidateKey(m.StorageKey); err != nil {
+		s.fail(w, r, 404, "not_found")
+		return
+	}
+	info, err := s.blobs.Stat(r.Context(), m.StorageKey)
+	if err != nil {
+		s.fail(w, r, 404, "not_found")
+		return
+	}
+	if values, requested := r.URL.Query()["width"]; requested {
+		if len(values) != 1 || info.Size != m.Size {
+			s.fail(w, r, 422, "invalid_input")
+			return
+		}
+		width, ok := thumbnailWidth(values[0])
+		if !ok {
+			s.fail(w, r, 422, "invalid_input")
+			return
+		}
+		s.thumbnail(w, r, m, width)
+		return
+	}
+	file, openInfo, err := s.blobs.Open(r.Context(), m.StorageKey)
+	if err != nil {
+		s.fail(w, r, 404, "not_found")
+		return
+	}
+	defer file.Close()
+	header := make([]byte, 512)
+	n, readErr := file.Read(header)
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		s.failure(w, r, readErr)
+		return
+	}
+	actualType := http.DetectContentType(header[:n])
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	contentType := "application/octet-stream"
+	disposition := "attachment"
+	if actualType == m.MIME && oneOf(actualType, []string{"image/jpeg", "image/png", "image/gif", "image/webp"}) {
+		if dimensions, _, err := image.DecodeConfig(file); err == nil && imageDimensionsAllowed(dimensions.Width, dimensions.Height) {
+			contentType, disposition = actualType, "inline"
+		}
+	} else if oneOf(actualType, []string{"application/pdf", "application/zip"}) || strings.HasPrefix(actualType, "text/plain") {
+		contentType = actualType
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	if disposition == "attachment" {
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": safeName(m.Name)}))
+	w.Header().Set("ETag", `"`+m.Checksum+`"`)
+	http.ServeContent(w, r, m.Name, openInfo.ModTime, file)
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	identity := s.identity(w, r, true, true)
+	if identity == nil {
+		return
+	}
+	select {
+	case s.uploads <- struct{}{}:
+		defer func() { <-s.uploads }()
+	default:
+		s.fail(w, r, 429, "rate_limited")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		s.fail(w, r, 413, "upload_too_large")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		s.fail(w, r, 422, "invalid_input")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
+	if err != nil || len(data) > 10<<20 {
+		s.fail(w, r, 413, "upload_too_large")
+		return
+	}
+	normalized, err := normalizeUploadedFile(data, header.Filename, header.Header.Get("Content-Type"))
+	if err != nil {
+		switch {
+		case errors.Is(err, errUploadBusy):
+			w.Header().Set("Retry-After", "2")
+			s.fail(w, r, 429, "rate_limited")
+		case errors.Is(err, errUploadTooLarge):
+			s.fail(w, r, 413, "upload_too_large")
+		default:
+			s.fail(w, r, 422, "invalid_file")
+		}
+		return
+	}
+	id := store.ID()
+	key := id + normalized.Extension
+	if err := s.blobs.Put(r.Context(), key, normalized.Data); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	m := store.Media{ID: id, StorageKey: key, Name: strings.TrimSuffix(safeName(header.Filename), filepath.Ext(header.Filename)) + normalized.Extension, MIME: normalized.MIME, Size: int64(len(normalized.Data)), Checksum: checksum(normalized.Data), CreatedAt: time.Now().UTC(), CreatedBy: identity.MemberID}
+	stored, err := s.saveUploadedMedia(r.Context(), identity.MemberID, m, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 201, map[string]any{"id": stored.ID, "name": stored.Name, "url": "/media/" + stored.ID + "/" + url.PathEscape(stored.Name), "size": stored.Size, "mime": stored.MIME})
+}
+
+type mediaItem struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	URL       string            `json:"url"`
+	MIME      string            `json:"mime"`
+	Size      int64             `json:"size"`
+	CreatedAt time.Time         `json:"created_at"`
+	Variants  map[string]string `json:"variants"`
+}
+
+func mediaDTO(m store.Media) mediaItem {
+	url := "/media/" + m.ID + "/" + url.PathEscape(m.Name)
+	item := mediaItem{ID: m.ID, Name: m.Name, URL: url, MIME: m.MIME, Size: m.Size, CreatedAt: m.CreatedAt, Variants: map[string]string{}}
+	if m.MIME == "image/jpeg" || m.MIME == "image/png" || m.MIME == "image/gif" || m.MIME == "image/webp" {
+		for _, width := range thumbnailWidths {
+			value := strconv.Itoa(width)
+			item.Variants[value] = url + "?width=" + value
+		}
+	}
+	return item
+}
+
+func (s *Server) mediaList(w http.ResponseWriter, r *http.Request) {
+	if s.identity(w, r, true, false) == nil {
+		return
+	}
+	page := pageNumber(r)
+	limit := 24
+	if value := r.URL.Query().Get("limit"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 1 || parsed > 100 {
+			s.fail(w, r, 422, "invalid_input")
+			return
+		}
+		limit = parsed
+	}
+	var rows []store.Media
+	var total int
+	var err error
+	if repo, ok := s.db.(store.AdminQueryRepository); ok {
+		rows, total, err = repo.AdminMedia(r.Context(), store.AdminMediaOptions{Page: page, Limit: limit, Kind: r.URL.Query().Get("kind"), Query: r.URL.Query().Get("q")})
+	} else if r.URL.Query().Get("kind") != "" || r.URL.Query().Get("q") != "" {
+		s.fail(w, r, 503, "storage_unavailable")
+		return
+	} else {
+		rows, total, err = s.db.ListMedia(r.Context(), page, limit)
+	}
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	items := make([]mediaItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, mediaDTO(row))
+	}
+	jsonResponse(w, 200, map[string]any{"items": items, "total": total, "page": page, "limit": limit})
+}
+
+func (s *Server) saveUploadedMedia(ctx context.Context, actor string, m store.Media, key string) (store.Media, error) {
+	stored, err := s.db.SaveMedia(ctx, actor, m, key)
+	if err != nil {
+		// A canceled commit can have an uncertain result. Remove the file only
+		// after a fresh database read confirms that no committed row owns it.
+		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if _, lookupErr := s.db.Media(checkCtx, m.ID); errors.Is(lookupErr, store.ErrNotFound) {
+			_ = s.blobs.Delete(checkCtx, m.StorageKey)
+		}
+		return store.Media{}, err
+	}
+	if stored.ID != m.ID {
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		_ = s.blobs.Delete(cleanCtx, m.StorageKey)
+		cancel()
+		if err = s.verifyMedia(ctx, stored); err != nil {
+			return store.Media{}, err
+		}
+	}
+	return stored, nil
+}
+
+// Count all GIF image blocks before the full decoder allocates frame canvases.
+func boundedGIF(data []byte, width, height int) bool {
+	if len(data) < 13 {
+		return false
+	}
+	offset := 13
+	if data[10]&128 != 0 {
+		offset += 3 * (1 << ((data[10] & 7) + 1))
+	}
+	frames := 0
+	skipBlocks := func() bool {
+		for offset < len(data) {
+			size := int(data[offset])
+			offset++
+			if size == 0 {
+				return true
+			}
+			offset += size
+		}
+		return false
+	}
+	for offset < len(data) {
+		tag := data[offset]
+		offset++
+		switch tag {
+		case 0x3b:
+			return frames > 0
+		case 0x21:
+			if offset >= len(data) {
+				return false
+			}
+			offset++
+			if !skipBlocks() {
+				return false
+			}
+		case 0x2c:
+			if offset+9 > len(data) {
+				return false
+			}
+			w := int(binary.LittleEndian.Uint16(data[offset+4:]))
+			h := int(binary.LittleEndian.Uint16(data[offset+6:]))
+			packed := data[offset+8]
+			offset += 9
+			frames++
+			if w < 1 || h < 1 || frames > 100 || int64(width)*int64(height)*int64(frames) > 40_000_000 {
+				return false
+			}
+			if packed&128 != 0 {
+				offset += 3 * (1 << ((packed & 7) + 1))
+			}
+			if offset >= len(data) {
+				return false
+			}
+			offset++
+			if !skipBlocks() {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return false
+}

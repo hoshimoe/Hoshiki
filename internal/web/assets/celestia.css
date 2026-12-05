@@ -1,0 +1,191 @@
+/*
+ * Celestia 星穹 — indigo twilight and champagne starlight over warm parchment,
+ * shifting into a deep celestial observatory with shimmering stars by night.
+ */
+
+:root {
+  --b1: 194 206 248;
+  --b2: 244 222 186;
+  --d1: 72 96 212;
+  --d2: 186 132 64;
+  --a-l: 76 92 178;
+  --a-d: 176 196 255;
+  --gold-rgb: 168 122 52;
+
+  --paper: #f6f4ee;
+  --surface: rgb(255 255 255 / 0.58);
+  --surface-hover: rgb(255 255 255 / 0.86);
+  --surface-solid: #fcfbf8;
+  --field: rgb(255 255 255 / 0.74);
+  --ink: #1a1d26;
+  --ink-2: #525766;
+  --ink-3: #696f7e;
+  --line: rgb(26 29 38 / 0.09);
+  --line-strong: rgb(26 29 38 / 0.15);
+  --rim: rgb(255 255 255 / 0.72);
+  --bloom-alpha: 0.64;
+  --grain-alpha: 0.038;
+  --star-alpha: 0;
+}
+
+html[data-color-scheme="dark"] {
+  --paper: #080b12;
+  --surface: rgb(255 255 255 / 0.042);
+  --surface-hover: rgb(255 255 255 / 0.08);
+  --surface-solid: #111622;
+  --field: rgb(255 255 255 / 0.048);
+  --ink: #edf0f7;
+  --ink-2: #a8b0c2;
+  --ink-3: #838ca0;
+  --line: rgb(255 255 255 / 0.085);
+  --line-strong: rgb(255 255 255 / 0.15);
+  --rim: rgb(255 255 255 / 0.1);
+  --gold-rgb: 232 192 124;
+  --bloom-alpha: 0.28;
+  --star-alpha: 0.9;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-color-scheme]) {
+    --paper: #080b12;
+    --surface: rgb(255 255 255 / 0.042);
+    --surface-hover: rgb(255 255 255 / 0.08);
+    --surface-solid: #111622;
+    --field: rgb(255 255 255 / 0.048);
+    --ink: #edf0f7;
+    --ink-2: #a8b0c2;
+    --ink-3: #838ca0;
+    --line: rgb(255 255 255 / 0.085);
+    --line-strong: rgb(255 255 255 / 0.15);
+    --rim: rgb(255 255 255 / 0.1);
+    --gold-rgb: 232 192 124;
+    --bloom-alpha: 0.28;
+    --star-alpha: 0.9;
+  }
+}
+
+/* Astrolabe hairline ornament across the backdrop */
+.masthead {
+  position: relative;
+}
+
+.masthead::before {
+  content: "";
+  position: absolute;
+  top: clamp(-44px, -4vw, -16px);
+  left: clamp(-140px, -12vw, -40px);
+  width: clamp(320px, 44vw, 540px);
+  aspect-ratio: 1;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    135deg,
+    rgb(var(--accent-rgb) / 0.26),
+    rgb(var(--gold-rgb) / 0.22)
+  );
+  -webkit-mask: url("/assets/astrolabe.svg") center / contain no-repeat;
+  mask: url("/assets/astrolabe.svg") center / contain no-repeat;
+}
+
+.masthead-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.masthead-kicker::before {
+  content: "✦";
+  color: rgb(var(--gold-rgb));
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* Dual-color celestial sheen on featured lead card */
+.lead {
+  isolation: isolate;
+  border-color: rgb(var(--accent-rgb) / 0.18);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 18px 42px -24px rgb(var(--accent-rgb) / 0.28);
+}
+
+.lead::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 90% at 100% 0%, rgb(var(--gold-rgb) / 0.09), transparent 65%),
+    radial-gradient(60% 80% at 0% 100%, rgb(var(--accent-rgb) / 0.08), transparent 65%);
+}
+
+.lead-flag {
+  border: 1px solid rgb(var(--accent-rgb) / 0.22);
+  background: linear-gradient(135deg, rgb(var(--accent-rgb) / 0.14), rgb(var(--gold-rgb) / 0.12));
+}
+
+/* Reading header editorial star divider */
+.reading-head::after {
+  content: "✦";
+  display: block;
+  margin-top: 24px;
+  color: rgb(var(--gold-rgb));
+  font-size: 13px;
+  line-height: 1;
+  text-align: center;
+  background: linear-gradient(
+      90deg,
+      transparent,
+      var(--line-strong) 24%,
+      transparent 46%,
+      transparent 54%,
+      var(--line-strong) 76%,
+      transparent
+    )
+    left center / 100% 1px no-repeat;
+}
+
+@media (hover: hover) {
+  .lead:hover {
+    border-color: rgb(var(--accent-rgb) / 0.4);
+    box-shadow:
+      inset 0 1px 0 var(--rim),
+      var(--shadow-lift),
+      0 22px 48px -24px rgb(var(--accent-rgb) / 0.34);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .masthead::before {
+    animation: celestia-orbit 96s linear infinite;
+  }
+
+  html[data-color-scheme="dark"] .backdrop::before {
+    animation: celestia-twinkle 7s ease-in-out infinite alternate;
+  }
+
+  @keyframes celestia-orbit {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes celestia-twinkle {
+    from {
+      opacity: calc(var(--star-alpha) * 0.78);
+    }
+    to {
+      opacity: var(--star-alpha);
+    }
+  }
+}
+
+@media (max-width: 700px) {
+  .masthead::before {
+    left: -90px;
+    width: 300px;
+    opacity: 0.75;
+  }
+}

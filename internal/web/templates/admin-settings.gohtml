@@ -1,0 +1,177 @@
+{{define "admin-settings-dirty"}}<span class="hk-badge hk-badge--warn" id="{{.}}" hidden>尚未保存</span>{{end}}
+
+{{define "admin-view-comment-settings"}}
+<div class="hk-page">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">留言設定</h1>
+      <p class="hk-page__desc">每張卡片各自保存，保存一張不會套用其他卡片的變更。</p>
+    </div>
+    <div class="hk-page__actions"><a class="hk-btn" href="#/comments/list" data-requires="comments.moderate">返回留言列表</a></div>
+  </header>
+  <div class="hk-stack hk-stack--lg">
+    <form id="admin-security-policy" class="hk-card" data-settings-card="security" aria-labelledby="security-policy-title">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="security-policy-title">開放與審核</h2>{{template "admin-settings-dirty" "security-policy-dirty"}}</header>
+      <div class="hk-card__body hk-stack">
+        <fieldset class="hk-fieldset"><legend class="hk-legend">留言區</legend>
+          <label class="hk-check"><input name="global_comments_enabled" type="checkbox"><span>顯示留言區與既有留言<small class="hk-check__hint">關閉後全站隱藏留言區。</small></span></label>
+          <label class="hk-check"><input name="new_comments_enabled" type="checkbox"><span>開放新增留言<small class="hk-check__hint">關閉時既有留言仍可閱讀。</small></span></label>
+          <label class="hk-check"><input name="moderation_required" type="checkbox"><span>新留言先審核<small class="hk-check__hint">審核通過前只有作者本人看得到。</small></span></label>
+          <label class="hk-check"><input name="allow_comment_links" type="checkbox"><span>允許留言包含連結</span></label>
+        </fieldset>
+        <fieldset class="hk-fieldset"><legend class="hk-legend">發佈頻率</legend>
+          <div class="hk-form-grid">
+            <label class="hk-field"><span class="hk-field__label">兩則留言最短間隔（秒）</span><input class="hk-input" name="comment_min_interval_seconds" type="number" min="1" max="3600" step="1"></label>
+            <label class="hk-field"><span class="hk-field__label">短期統計範圍（分鐘）</span><input class="hk-input" name="comment_window_minutes" type="number" min="1" max="1440" step="1"></label>
+            <label class="hk-field"><span class="hk-field__label">範圍內最多留言數</span><input class="hk-input" name="comment_window_limit" type="number" min="1" max="1000" step="1"></label>
+            <label class="hk-field"><span class="hk-field__label">每日最多留言數</span><input class="hk-input" name="comment_daily_limit" type="number" min="1" max="10000" step="1"></label>
+          </div>
+        </fieldset>
+      </div>
+      <footer class="hk-card__foot">
+        <button id="admin-security-policy-save" type="submit" class="hk-btn hk-btn--primary">保存開放與審核</button>
+        <button id="admin-security-policy-retry" type="button" class="hk-btn" data-settings-retry hidden>重新載入</button>
+        <p id="admin-security-policy-status" class="hk-form-status" role="status">正在讀取設定…</p>
+      </footer>
+    </form>
+    <form id="admin-comment-display" class="hk-card" data-settings-card="comment-display" aria-labelledby="comment-display-title">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="comment-display-title">留言顯示</h2>{{template "admin-settings-dirty" "comment-display-dirty"}}</header>
+      <div class="hk-card__body hk-stack">
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">每頁留言串數</span><input class="hk-input" name="comment_page_size" type="number" min="1" max="100" step="1" value="20"><span class="hk-field__hint">只計頂層留言，回覆隨同一串顯示。</span></label>
+          <label class="hk-field"><span class="hk-field__label">預設排序</span><select class="hk-select" name="comment_order"><option value="oldest">最早在前</option><option value="newest">最新在前</option></select></label>
+        </div>
+        <fieldset class="hk-fieldset"><legend class="hk-legend">訪客可選排序</legend>
+          <div class="hk-checks"><label class="hk-check"><input type="checkbox" name="allowed_comment_orders" value="oldest"><span>最早在前</span></label><label class="hk-check"><input type="checkbox" name="allowed_comment_orders" value="newest"><span>最新在前</span></label></div>
+        </fieldset>
+        <label class="hk-check"><input type="checkbox" name="show_comment_time"><span>在公開留言顯示發表時間</span></label>
+        <label class="hk-check"><input type="checkbox" name="show_profile_comments"><span>允許在成員公開主頁顯示留言紀錄<small class="hk-check__hint">預設關閉，避免從個人主頁直接追溯每則留言；啟用後仍由成員於「我的帳號」各自決定是否公開。</small></span></label>
+      </div>
+      <footer class="hk-card__foot">
+        <button type="submit" class="hk-btn hk-btn--primary" data-settings-save>保存留言顯示</button>
+        <button type="button" class="hk-btn" data-settings-retry hidden>重新載入</button>
+        <p class="hk-form-status" role="status" data-settings-status>正在讀取設定…</p>
+      </footer>
+    </form>
+  </div>
+</div>
+{{end}}
+
+{{define "admin-view-appearance"}}
+<div class="hk-page">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">外觀</h1>
+      <p class="hk-page__desc">本頁的變更在選擇後立即套用，不需另外保存。</p>
+    </div>
+  </header>
+  <div class="hk-card-grid">
+    <section class="hk-card" data-settings-card="theme" aria-labelledby="settings-theme-heading">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="settings-theme-heading">站前主題</h2><span class="hk-badge hk-badge--accent">立即套用</span></header>
+      <div class="hk-card__body hk-stack">
+        <label class="hk-field"><span class="hk-field__label">主題</span><select class="hk-select" id="theme-select"></select></label>
+        <p class="hk-field__hint">主題決定站前的版面與配色；後臺維持獨立版面。</p>
+      </div>
+      <footer class="hk-card__foot"><button id="theme-retry" type="button" class="hk-btn" data-settings-retry hidden>重新載入主題</button><p id="theme-status" class="hk-form-status" role="status"></p></footer>
+    </section>
+    <section class="hk-card" data-settings-card="default-cover" aria-labelledby="settings-cover-heading">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="settings-cover-heading">網站預設封面</h2><span class="hk-badge hk-badge--accent">立即套用</span></header>
+      <div class="hk-card__body hk-stack">
+        <p class="hk-field__hint">沒有設定封面的文章與分享預覽會使用這張圖片。</p>
+        <input id="default-cover-media-id" name="default_cover_media_id" type="hidden">
+        <figure id="default-cover-preview" class="hk-cover-preview" aria-label="網站預設封面" hidden></figure>
+      </div>
+      <footer class="hk-card__foot"><button id="default-cover-library-open" class="hk-btn" type="button" data-requires="media.manage">從圖片庫選擇</button><button id="default-cover-clear" class="hk-btn hk-btn--ghost" type="button" hidden>清除預設封面</button><p id="default-cover-status" class="hk-form-status" role="status"></p></footer>
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{define "admin-view-home"}}
+<div class="hk-page">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">首頁與導覽</h1>
+      <p class="hk-page__desc">首頁內容、站前頂部導覽列與頁尾。各卡片的保存按鈕只保存該卡片。</p>
+    </div>
+  </header>
+  <div class="hk-stack hk-stack--lg">
+    <section class="hk-card" data-settings-card="home-page-size" aria-labelledby="settings-home-size-heading">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="settings-home-size-heading">首頁文章數</h2>{{template "admin-settings-dirty" "reading-settings-dirty"}}</header>
+      <div class="hk-card__body"><label class="hk-field hk-field--inline"><span class="hk-field__label">每頁篇數</span><input class="hk-input hk-input--number" id="home-page-size" type="number" min="1" max="30" value="7"><span class="hk-field__hint">首頁文章列表每頁顯示 1–30 篇，搜尋與後續頁面沿用。</span></label></div>
+      <footer class="hk-card__foot"><button id="reading-settings-save" class="hk-btn hk-btn--primary" type="button">保存文章數</button><button id="reading-settings-retry" type="button" class="hk-btn" data-settings-retry hidden>重新載入</button><p id="reading-settings-status" class="hk-form-status" role="status"></p></footer>
+    </section>
+    <form id="admin-site-layout-form" class="hk-layout-form" data-settings-card="site-layout" aria-labelledby="site-layout-title">
+      <div class="hk-section-title"><h2 id="site-layout-title">版面與導覽</h2>{{template "admin-settings-dirty" "site-layout-dirty"}}</div>
+      <fieldset class="hk-card"><legend class="hk-card__legend">首頁內容</legend>
+        <div class="hk-card__body hk-stack">
+          <div class="hk-filters hk-filters--inline">
+            <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋獨立頁面</span><input class="hk-input" id="site-layout-page-search" type="search" maxlength="160" placeholder="篩選頁面標題或網址" autocomplete="off"></label>
+            <button type="button" id="site-layout-page-search-run" class="hk-btn">搜尋頁面</button>
+            <button type="button" id="site-layout-page-more" class="hk-btn" hidden>載入更多頁面</button>
+          </div>
+          <p id="site-layout-page-options-status" class="hk-form-status" role="status"></p>
+          <label class="hk-field"><span class="hk-field__label">首頁顯示</span><select class="hk-select" name="home_page_id" id="site-layout-home-page"><option value="">預設文章列表首頁</option></select></label>
+          <p id="site-layout-home-hint" class="hk-field__hint" role="status"></p>
+        </div>
+      </fieldset>
+      <fieldset class="hk-card"><legend class="hk-card__legend">頂部導覽列</legend>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-check"><input type="checkbox" name="header_enabled" checked><span>在站前顯示頂部導覽列</span></label>
+          <label class="hk-field"><span class="hk-field__label">品牌文字</span><input class="hk-input" name="header_title" maxlength="400" placeholder="站點品牌名稱"></label>
+          <div id="site-layout-header-links" class="hk-nav-editor" data-layout-links="header"></div>
+          <div class="hk-row"><button type="button" id="site-layout-add-header-link" class="hk-btn hk-btn--sm">新增導覽項目</button></div>
+        </div>
+      </fieldset>
+      <fieldset class="hk-card"><legend class="hk-card__legend">頁尾</legend>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-check"><input type="checkbox" name="footer_enabled" checked><span>在站前顯示頁尾</span></label>
+          <label class="hk-field"><span class="hk-field__label">頁尾文字</span><textarea class="hk-textarea" name="footer_text" rows="2" maxlength="4000" placeholder="例如：© 作者名"></textarea></label>
+          <div id="site-layout-footer-links" class="hk-nav-editor" data-layout-links="footer"></div>
+          <div class="hk-row"><button type="button" id="site-layout-add-footer-link" class="hk-btn hk-btn--sm">新增頁尾項目</button></div>
+        </div>
+      </fieldset>
+      <datalist id="site-layout-group-suggestions"></datalist>
+      <div class="hk-savebar">
+        <button id="site-layout-save" type="submit" class="hk-btn hk-btn--primary">保存版面與導覽</button>
+        <button id="site-layout-reload" type="button" class="hk-btn" data-settings-retry>重新載入伺服器設定</button>
+        <p id="site-layout-status" class="hk-form-status" role="status" aria-live="polite">正在讀取設定…</p>
+      </div>
+    </form>
+  </div>
+</div>
+{{end}}
+
+{{define "admin-view-reading"}}
+<div class="hk-page">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">閱讀</h1>
+      <p class="hk-page__desc">站前的連結開啟方式、歸檔排序與頭像。留言與友人帳的顯示選項在各自的區塊。</p>
+    </div>
+  </header>
+  <form id="admin-reading-policy" class="hk-card" data-settings-card="reading" aria-labelledby="reading-policy-title">
+    <header class="hk-card__head"><h2 class="hk-card__title" id="reading-policy-title">閱讀選項</h2>{{template "admin-settings-dirty" "reading-policy-dirty"}}</header>
+    <div class="hk-card__body hk-stack">
+      <fieldset class="hk-fieldset"><legend class="hk-legend">外部連結</legend>
+        <label class="hk-check"><input type="checkbox" name="open_external_new_tab"><span>預設以新分頁開啟</span></label>
+        <label class="hk-check"><input type="checkbox" name="allow_external_target_override"><span>允許訪客自行選擇開啟方式</span></label>
+      </fieldset>
+      <fieldset class="hk-fieldset"><legend class="hk-legend">歸檔</legend>
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">排序方式</span><select class="hk-select" name="archive_sort"><option value="date">發佈日期</option><option value="title">文章標題</option></select></label>
+          <label class="hk-field"><span class="hk-field__label">排列順序</span><select class="hk-select" name="archive_direction"><option value="desc">降序</option><option value="asc">升序</option></select></label>
+        </div>
+      </fieldset>
+      <fieldset class="hk-fieldset"><legend class="hk-legend">頭像</legend>
+        <label class="hk-check"><input type="checkbox" name="gravatar_enabled"><span>啟用本站快取的 Gravatar 頭像<small class="hk-check__hint">頭像由本站代理與快取，讀者不會直接連線 Gravatar。</small></span></label>
+      </fieldset>
+    </div>
+    <footer class="hk-card__foot">
+      <button id="admin-reading-policy-save" type="submit" class="hk-btn hk-btn--primary">保存閱讀選項</button>
+      <button id="admin-reading-policy-retry" type="button" class="hk-btn" data-settings-retry hidden>重新載入</button>
+      <p id="admin-reading-policy-status" class="hk-form-status" role="status">正在讀取設定…</p>
+    </footer>
+  </form>
+</div>
+{{end}}

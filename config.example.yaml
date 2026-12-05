@@ -1,0 +1,60 @@
+listen: 127.0.0.1:26820
+public_url: https://blog.example.com
+title: Hoshiki
+# tagline: 以筆觀星
+author: Hoshi
+description: 個人文章與生活記錄。
+timezone: Asia/Taipei
+database_driver: sqlite
+# SQL server connection strings belong in secrets.database_dsn.
+database_path: /var/lib/hoshiki/hoshiki.db
+media_dir: /var/lib/hoshiki/media
+theme: paper
+home_page_size: 7
+# Public search runs in the browser using a prebuilt public-content index.
+# Use server only to retain the previous database-backed search behavior.
+search_mode: client
+themes_dir: /etc/hoshiki/themes
+# plugins_dir: /etc/hoshiki/plugins
+single_node: true
+development: false
+trusted_proxies:
+  - 127.0.0.1/32
+  - ::1/128
+# Extra origins that public HTML pages may load scripts from and send data to,
+# for example an analytics beacon your proxy injects. Each entry must be an
+# exact https origin. Sign-in, account, admin and API responses never allow them.
+# public_csp:
+#   script_src: [https://static.cloudflareinsights.com]
+#   connect_src: [https://cloudflareinsights.com]
+admins: []
+# Optional owner account, authenticated by OIDC with a verified email claim.
+# Setting this requires OIDC and the email scope; no local password is stored.
+# The account email is normalized to lowercase without surrounding spaces.
+setup:
+  admin_email: ""
+oidc:
+  issuer: ""
+  client_id: ""
+  scopes: [openid, profile, email, offline_access]
+  # Provider name shown on the sign-in page, e.g. "Example ID". Leave empty for
+  # generic wording.
+  display_name: ""
+# Sign-in lifetime: ends after this long without activity (max 43200 = 30 days)
+# or at the absolute limit (max 2160 hours = 90 days), whichever comes first.
+session_idle_minutes: 10080
+session_absolute_hours: 720
+notify:
+  enabled: false
+  # smtp sends with this site's own SMTP account (smtp_password in secrets).
+  # Application modules can inject a sender with transport: external.
+  transport: smtp
+  owner_email: owner@example.com
+  from_email: blog@example.com
+  from_name: Hoshiki
+  smtp_host: smtp.example.com
+  smtp_port: 465
+  smtp_user: blog@example.com
+  smtp_tls: tls
+  rate_per_minute: 10
+  max_attempts: 5

@@ -1,0 +1,23 @@
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name blog.example.com;
+    ssl_certificate /etc/nginx/ssl/blog/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/blog/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 12m;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Request queries can contain an OAuth authorization code.
+    access_log off;
+    location / {
+        proxy_pass http://127.0.0.1:26820;
+        proxy_set_header Host blog.example.com;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Forwarded "";
+        proxy_read_timeout 60s;
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+    }
+}

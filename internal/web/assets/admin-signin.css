@@ -1,0 +1,122 @@
+/*
+ * Sign-in page. It loads the site's selected theme first (tokens, type, backdrop),
+ * so it reads as part of the public site; this file only lays out the card, in
+ * the manner of the notification card: the wordmark and its seal above, one clear
+ * action inside, a quiet way out beneath.
+ */
+.admin-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: min(100% - 2.5rem, 27rem);
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: clamp(2rem, 14vh, 8rem) 0 3rem;
+}
+
+.admin-signin-brand {
+  margin-bottom: 1.75rem;
+}
+
+.admin-signin-card {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2.25rem 2rem 2rem;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 var(--rim), var(--shadow);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  text-align: center;
+}
+
+.admin-signin-card .page-title {
+  margin: 0;
+  font-size: clamp(24px, 6vw, 30px);
+}
+
+.admin-signin-lead {
+  margin: 0.75rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.admin-signin-message {
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 10px;
+  background: rgb(var(--accent-rgb) / 0.08);
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.65;
+  text-align: start;
+}
+
+.admin-signin-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  margin-top: 1.5rem;
+}
+
+/* The one primary action fills the card. */
+.admin-signin-card .admin-signin-button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.9rem;
+  font: inherit;
+  font-weight: 500;
+}
+
+/* The way to sign in again (while already signed in) is a quiet text link. */
+.admin-signin-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 4px;
+}
+
+.admin-signin-secondary:hover,
+.admin-signin-secondary:focus-visible {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.admin-signin-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: 1rem;
+  color: var(--ink-3);
+  font-size: 0.9rem;
+}
+
+.admin-signin-home:hover,
+.admin-signin-home:focus-visible {
+  color: var(--ink);
+}
+
+@media (max-width: 480px) {
+  .admin-signin {
+    padding-top: 1.75rem;
+  }
+
+  .admin-signin-card {
+    padding: 1.75rem 1.4rem 1.5rem;
+  }
+}

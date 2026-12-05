@@ -1,0 +1,41 @@
+.friends-section [hidden],
+.archive-sort[hidden] {
+  display: none !important;
+}
+
+.archive-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  max-width: var(--text, 680px);
+  margin: 0 auto 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.archive-sort label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
+
+.archive-sort select {
+  width: auto;
+  min-width: 7.5rem;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 34px 0 14px;
+  border-radius: 999px;
+  background-color: var(--surface);
+  box-shadow: inset 0 1px 0 var(--rim);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-size: 13.5px;
+  background-position: right 13px center;
+}

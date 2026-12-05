@@ -1,0 +1,87 @@
+{{define "admin-shell"}}<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>後臺 · {{.SiteTitle}}</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/consent.js"></script><script src="/assets/color-mode.js"></script>
+  <link rel="stylesheet" href="/assets/base.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/appearance.css">
+  <link rel="stylesheet" href="/assets/code-copy.css">
+  <link rel="stylesheet" href="/assets/code-highlight.css">
+  <link rel="stylesheet" href="/assets/page-layouts.css">
+  <link rel="stylesheet" href="/assets/collections.css">
+  <link rel="stylesheet" href="/assets/emotes.css">
+  <link rel="stylesheet" href="/assets/admin.css">
+{{range .Styles}}  <link rel="stylesheet" href="{{.}}">
+{{end -}}
+  <script defer src="/assets/site.js"></script>
+  <script defer src="/assets/admin.js"></script>
+  {{range .Scripts}}<script defer src="{{.}}"></script>
+  {{end}}
+</head>
+<body class="hk-admin" data-admin-app data-default-route="{{.DefaultRoute}}" data-site-title="{{.SiteTitle}}">
+  <a class="hk-skip" href="#hk-main">跳至內容</a>
+  <header class="hk-topbar" data-admin-topbar>
+    <div class="hk-topbar__inner">
+      <a class="hk-brand" href="{{printf "#/%s" .DefaultRoute}}" data-admin-home>
+        <span class="seal seal-sm hk-brand__seal" aria-hidden="true"><span>星記</span></span>
+        <span class="hk-brand__name">{{.SiteTitle}}</span>
+        <span class="hk-brand__tag">後臺</span>
+      </a>
+      <nav class="hk-nav" aria-label="後臺功能" data-admin-nav>
+        {{range .Sections}}<a class="hk-nav__link" href="{{printf "#/%s" .DefaultRoute}}" data-admin-section-link="{{.ID}}" title="{{.Description}}">{{.Label}}</a>
+        {{end}}
+      </nav>
+      <div class="hk-topbar__tools">
+        <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener">查看網站<span class="hk-external" aria-hidden="true">↗</span></a>
+        {{template "appearance" .}}
+        <details class="hk-account" data-admin-account>
+          <summary class="hk-account__trigger" aria-label="帳號選單：{{.DisplayName}}">
+            <span class="hk-account__avatar" aria-hidden="true">{{.Initial}}</span>
+            <span class="hk-account__name">{{.DisplayName}}</span>
+          </summary>
+          <div class="hk-menu hk-menu--end" role="menu">
+            <p class="hk-menu__meta"><strong>{{.DisplayName}}</strong><span>登入狀態閒置 {{.SessionIdle}} 或滿 {{.SessionLimit}} 後需重新登入</span></p>
+            <a class="hk-menu__item" role="menuitem" href="/settings" target="_blank" rel="noopener">帳號與閱讀設定</a>
+            <button id="logout" class="hk-menu__item" type="button" role="menuitem">登出</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </header>
+  <div class="hk-banner hk-banner--warning" data-session-banner role="alert" hidden>
+    <p class="hk-banner__text"><strong>登入狀態已過期。</strong>在新分頁重新登入後回到這裡即可繼續，目前畫面的內容都會保留；也可以在此分頁重新登入，未保存的文章會留在恢復稿。</p>
+    <div class="hk-banner__actions"><a class="hk-btn hk-btn--primary hk-btn--sm" href="/login?return=%2Fadmin" target="_blank" rel="noopener" data-session-relogin-tab>在新分頁登入</a><a class="hk-btn hk-btn--sm" href="/login?return=%2Fadmin" data-session-relogin>在此分頁登入</a></div>
+  </div>
+  <main id="hk-main" class="hk-main" tabindex="-1">
+    <p id="admin-gate" class="hk-gate" role="status">正在載入後臺…</p>
+    <div id="admin-app" class="hk-app" hidden>
+      {{range $section := .Sections}}<section class="hk-section" data-admin-section="{{$section.ID}}" data-section-label="{{$section.Label}}"{{if $section.Module}} data-admin-module="{{$section.Module}}"{{end}} hidden>
+        <nav class="hk-subnav" aria-label="{{$section.Label}}" data-admin-subnav>
+          {{range $section.Views}}{{if not .Hidden}}<a class="hk-subnav__link" href="{{printf "#/%s" .Route}}" data-admin-view-link="{{.Route}}">{{.Label}}</a>{{end}}
+          {{end}}
+        </nav>
+        {{range $section.Views}}<div class="hk-view" data-admin-view="{{.Route}}" data-view-label="{{.Label}}"{{if .Hidden}} data-hidden-view{{end}} hidden>{{.HTML}}</div>
+        {{end}}
+      </section>
+      {{end}}
+    </div>
+  </main>
+  <div class="hk-toasts" data-admin-toasts role="status" aria-live="polite" aria-atomic="false"></div>
+  <dialog id="media-library" class="hk-dialog hk-dialog--wide media-library" aria-labelledby="media-library-title">
+    <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><span aria-hidden="true">×</span></button></header>
+    <div class="hk-dialog__body">
+      <div id="media-library-items" class="hk-media-grid hk-media-grid--compact"></div>
+      <p id="media-library-status" class="hk-status" role="status"></p>
+    </div>
+    <footer class="hk-dialog__foot"><button id="media-library-more" type="button" class="hk-btn" hidden>載入更多</button></footer>
+  </dialog>
+</body>
+</html>
+{{end}}

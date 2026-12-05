@@ -1,0 +1,874 @@
+// Hoshiki admin runtime. The server renders one view per screen the signed-in
+// member may use; this script owns routing between them, permissions on
+// individual controls, session expiry, unsaved-change tracking and the shared
+// UI helpers. Section scripts (admin-*.js, module scripts) register their views
+// through window.HoshikiAdmin before the router starts on DOMContentLoaded.
+(() => {
+  "use strict";
+
+  const views = new Map();
+  const routeAliases = new Map();
+  const logoutGuards = [];
+  const reloginHooks = [];
+  const leaveHooks = [];
+  // Set once the page is intentionally leaving (signed out or re-login in this
+  // tab) so unload prompts do not fire for drafts that are already preserved.
+  let leaving = false;
+  let started = false;
+  let currentView = null;
+  let currentRoute = null;
+  let previousHash = "";
+  let identityLoaded = null;
+
+  // ----- DOM helpers ------------------------------------------------------
+
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props || {})) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key === "class" || key === "className") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else if (key === "dataset") Object.assign(node.dataset, value);
+      else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+      else if (key in node && typeof value !== "string") node[key] = value;
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+    for (const child of children.flat()) {
+      if (child === undefined || child === null || child === false) continue;
+      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  // Admin buttons always carry hk-btn classes so public theme rules never apply.
+  function adminButton(label, onClick, { variant = "", size = "", title = "", ariaLabel = "", type = "button" } = {}) {
+    const classes = ["hk-btn"];
+    if (variant) classes.push("hk-btn--" + variant);
+    if (size) classes.push("hk-btn--" + size);
+    const node = el("button", { type, class: classes.join(" "), title: title || undefined, "aria-label": ariaLabel || undefined }, label);
+    if (onClick) node.addEventListener("click", onClick);
+    return node;
+  }
+
+  function setStatus(node, message, state = "") {
+    if (!node) return;
+    node.textContent = message || "";
+    if (state) node.dataset.state = state;
+    else delete node.dataset.state;
+  }
+
+  const dateFormat = new Intl.DateTimeFormat("zh-Hant", { year: "numeric", month: "2-digit", day: "2-digit" });
+  const dateTimeFormat = new Intl.DateTimeFormat("zh-Hant", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+
+  function parseDate(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isFinite(date.getTime()) && date.getUTCFullYear() > 1970 ? date : null;
+  }
+  function formatDate(value) {
+    const date = parseDate(value);
+    return date ? dateFormat.format(date) : "—";
+  }
+  function formatDateTime(value) {
+    const date = parseDate(value);
+    return date ? dateTimeFormat.format(date) : "—";
+  }
+  function formatRelative(value) {
+    const date = parseDate(value);
+    if (!date) return "—";
+    const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+    if (seconds < 60) return "剛剛";
+    if (seconds < 3600) return Math.floor(seconds / 60) + " 分鐘前";
+    if (seconds < 86400) return Math.floor(seconds / 3600) + " 小時前";
+    if (seconds < 86400 * 7) return Math.floor(seconds / 86400) + " 天前";
+    return formatDate(date);
+  }
+  function formatBytes(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "";
+    if (value < 1024) return value + " B";
+    if (value < 1024 * 1024) return (value / 1024).toFixed(value < 10240 ? 1 : 0) + " KB";
+    return (value / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  // ----- Toasts -------------------------------------------------------------
+
+  function toast(message, tone = "info", { timeout = tone === "error" ? 8000 : 4000 } = {}) {
+    const region = document.querySelector("[data-admin-toasts]");
+    if (!region || !message) return;
+    const item = el("div", { class: "hk-toast hk-toast--" + tone, role: tone === "error" ? "alert" : undefined }, el("span", { class: "hk-toast__text" }, message));
+    const close = adminButton("×", () => item.remove(), { variant: "ghost", size: "icon", ariaLabel: "關閉通知" });
+    item.append(close);
+    region.append(item);
+    while (region.children.length > 4) region.firstElementChild.remove();
+    if (timeout > 0) setTimeout(() => item.remove(), timeout);
+  }
+
+  // ----- Permissions --------------------------------------------------------
+
+  function can(permission) {
+    return typeof hasPermission === "function" ? hasPermission(permission) : false;
+  }
+  function canAny(list) {
+    return String(list || "").split(/\s+/).filter(Boolean).some(can);
+  }
+  // [data-requires="a b"] keeps a control only when any listed permission is
+  // granted. The server already omits whole views; this covers single controls.
+  function applyPermissions(root = document) {
+    for (const node of root.querySelectorAll("[data-requires]")) {
+      if (canAny(node.dataset.requires)) continue;
+      node.hidden = true;
+      node.dataset.permissionHidden = "";
+      if ("disabled" in node) node.disabled = true;
+    }
+  }
+
+  // ----- Unsaved changes ----------------------------------------------------
+
+  function refreshUnsaved() {
+    const app = document.querySelector("#admin-app");
+    if (!app) return;
+    const dirtyRoutes = new Set();
+    const dirtySections = new Set();
+    for (const node of app.querySelectorAll('[data-dirty="true"]')) {
+      const view = node.closest("[data-admin-view]");
+      if (!view) continue;
+      dirtyRoutes.add(view.dataset.adminView);
+      dirtySections.add(view.dataset.adminView.split("/")[0]);
+    }
+    for (const link of document.querySelectorAll("[data-admin-view-link]")) {
+      if (dirtyRoutes.has(link.dataset.adminViewLink)) link.dataset.unsaved = "true";
+      else delete link.dataset.unsaved;
+    }
+    for (const link of document.querySelectorAll("[data-admin-section-link]")) {
+      if (dirtySections.has(link.dataset.adminSectionLink)) link.dataset.unsaved = "true";
+      else delete link.dataset.unsaved;
+    }
+  }
+  function setDirty(node, dirty) {
+    if (!node) return;
+    node.dataset.dirty = dirty ? "true" : "false";
+    refreshUnsaved();
+  }
+  function hasUnsaved() {
+    return !!document.querySelector('#admin-app [data-dirty="true"]');
+  }
+
+  // ----- Router ---------------------------------------------------------------
+
+  const legacyHashes = {
+    "admin-entries": "entries/posts",
+    "admin-comments": "comments/list",
+    "admin-media": "media/library",
+    "admin-community": "links/list",
+    "admin-settings": "settings/appearance",
+    "admin-tools": "settings/tools",
+    "admin-roles": "roles/groups",
+  };
+
+  function parseHash(hash = location.hash) {
+    let raw = hash.replace(/^#/, "");
+    try { raw = decodeURIComponent(raw); } catch {}
+    if (legacyHashes[raw]) raw = "/" + legacyHashes[raw];
+    if (!raw.startsWith("/")) return null;
+    const [path, search = ""] = raw.slice(1).split("?");
+    const parts = path.split("/").filter(Boolean);
+    return { section: parts[0] || "", view: parts[1] || "", rest: parts.slice(2), query: new URLSearchParams(search), path: parts.join("/") };
+  }
+
+  function viewElement(route) {
+    return document.querySelector(`#admin-app [data-admin-view="${CSS.escape(route)}"]`);
+  }
+
+  function defaultViewOf(section) {
+    const link = document.querySelector(`#admin-app [data-admin-section="${CSS.escape(section)}"] [data-admin-view-link]`);
+    return link ? link.dataset.adminViewLink : null;
+  }
+
+  // Resolves a parsed hash to { route, params } of a rendered view.
+  function resolve(parsed) {
+    const fallback = document.body.dataset.defaultRoute || "";
+    if (!parsed || !parsed.section) return { route: fallback, params: {}, query: new URLSearchParams(), canonical: fallback };
+    if (!parsed.view) {
+      const route = defaultViewOf(parsed.section);
+      if (route) return { route, params: {}, query: parsed.query, canonical: route };
+      return { route: fallback, params: {}, query: new URLSearchParams(), canonical: fallback, missing: true };
+    }
+    const alias = routeAliases.get(parsed.section + "/" + parsed.view);
+    if (alias) {
+      const result = alias(parsed);
+      if (result && viewElement(result.route)) return { query: parsed.query, canonical: parsed.path, ...result };
+    }
+    const route = parsed.section + "/" + parsed.view;
+    if (viewElement(route) && !viewElement(route).hasAttribute("data-hidden-view")) return { route, params: { rest: parsed.rest }, query: parsed.query, canonical: parsed.path };
+    return { route: fallback, params: {}, query: new URLSearchParams(), canonical: fallback, missing: true };
+  }
+
+  function context(route, resolved) {
+    const root = viewElement(route);
+    return {
+      root,
+      route,
+      params: resolved?.params || {},
+      query: resolved?.query || new URLSearchParams(),
+      revert: () => revert(),
+    };
+  }
+
+  async function initialize(route, ctx) {
+    const entry = views.get(route);
+    const root = ctx.root;
+    if (!entry || root.dataset.viewState === "ready") return true;
+    if (entry.initializing) return entry.initializing;
+    root.dataset.viewState = "loading";
+    entry.initializing = Promise.resolve().then(async () => {
+      try {
+        const result = await entry.init?.(ctx);
+        root.dataset.viewState = result === false ? "failed" : "ready";
+        return result !== false;
+      } catch (error) {
+        root.dataset.viewState = "failed";
+        let notice = root.querySelector(":scope > [data-view-error]");
+        if (!notice) {
+          notice = el("div", { class: "hk-banner hk-banner--error", dataset: { viewError: "" }, role: "alert" });
+          root.prepend(notice);
+        }
+        notice.replaceChildren(el("p", { class: "hk-banner__text" }, (error && error.message) || "這個畫面暫時無法載入。"), adminButton("重試", () => { notice.remove(); root.dataset.viewState = ""; render({ focus: false }); }, { size: "sm" }));
+        return false;
+      } finally {
+        entry.initializing = null;
+      }
+    });
+    return entry.initializing;
+  }
+
+  function updateChrome(route) {
+    const section = route.split("/")[0];
+    for (const node of document.querySelectorAll("#admin-app [data-admin-section]")) node.hidden = node.dataset.adminSection !== section;
+    for (const node of document.querySelectorAll("#admin-app [data-admin-view]")) node.hidden = node.dataset.adminView !== route;
+    for (const link of document.querySelectorAll("[data-admin-section-link]")) {
+      if (link.dataset.adminSectionLink === section) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    for (const link of document.querySelectorAll("[data-admin-view-link]")) {
+      if (link.dataset.adminViewLink === route) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    const sectionNode = document.querySelector(`#admin-app [data-admin-section="${CSS.escape(section)}"]`);
+    const viewNode = viewElement(route);
+    document.body.dataset.adminRoute = route;
+    // Not data-admin-section: that attribute marks the section elements.
+    document.body.dataset.adminCurrentSection = section;
+    const siteTitle = document.body.dataset.siteTitle || "";
+    const parts = [viewNode?.dataset.viewLabel, sectionNode?.dataset.sectionLabel, "後臺", siteTitle].filter((value, index, list) => value && list.indexOf(value) === index);
+    document.title = parts.join(" · ");
+    revealActiveLinks();
+  }
+
+  function revealActiveLinks() {
+    for (const link of document.querySelectorAll('.hk-nav [aria-current="page"], .hk-subnav [aria-current="page"]')) {
+      const nav = link.parentElement;
+      if (!nav || nav.scrollWidth <= nav.clientWidth) continue;
+      const left = link.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2;
+      nav.scrollLeft = Math.max(0, left);
+    }
+  }
+
+  let renderSerial = 0;
+  async function render({ focus = false } = {}) {
+    const parsed = parseHash();
+    if (!parsed && currentView && location.hash && location.hash !== "#") return;
+    const serial = ++renderSerial;
+    const resolved = resolve(parsed);
+    if (!resolved.route) return;
+    if (resolved.missing && location.hash && location.hash !== "#" && location.hash !== "#/") toast("找不到這個畫面，已回到預設頁面。", "info");
+    const canonicalHash = "#/" + resolved.canonical;
+    if (!parsed || resolved.missing || (legacyHashes[location.hash.slice(1)])) history.replaceState(null, "", canonicalHash);
+    const ctx = context(resolved.route, resolved);
+    if (currentView && currentView !== resolved.route) {
+      const leaving = views.get(currentView);
+      if (leaving?.canLeave && leaving.canLeave(context(currentView, currentRoute)) === false) {
+        revert();
+        return;
+      }
+      leaving?.hide?.(context(currentView, currentRoute));
+    }
+    currentView = resolved.route;
+    currentRoute = resolved;
+    updateChrome(resolved.route);
+    if (focus) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+    const ready = await initialize(resolved.route, ctx);
+    if (serial !== renderSerial) return;
+    if (ready) await views.get(resolved.route)?.show?.(ctx);
+    if (serial !== renderSerial) return;
+    if (focus) {
+      const heading = ctx.root?.querySelector(".hk-page__title, [data-view-focus]");
+      heading?.focus({ preventScroll: true });
+    }
+    previousHash = location.hash;
+  }
+
+  function revert() {
+    if (previousHash && previousHash !== location.hash) history.replaceState(null, "", previousHash);
+    updateChrome(currentView);
+  }
+
+  function navigate(path, { replace = false } = {}) {
+    const hash = "#/" + String(path).replace(/^#?\/?/, "");
+    if (location.hash === hash) {
+      render({ focus: true });
+      return;
+    }
+    if (replace) {
+      history.replaceState(null, "", hash);
+      render({ focus: true });
+    } else {
+      location.hash = hash;
+    }
+  }
+
+  // Updates the address of the current view without re-rendering, for example
+  // after a new draft receives its ID.
+  function replaceRoute(path) {
+    const hash = "#/" + String(path).replace(/^#?\/?/, "");
+    history.replaceState(null, "", hash);
+    previousHash = hash;
+    currentRoute = resolve(parseHash(hash));
+  }
+
+  // ----- Session expiry -------------------------------------------------------
+
+  function reloginURL(target = "/admin" + (location.hash || "")) {
+    return "/login?" + new URLSearchParams({ return: target });
+  }
+  function runHooks(list) {
+    for (const hook of list) {
+      try { hook(); } catch {}
+    }
+  }
+  function showSessionExpired() {
+    const banner = document.querySelector("[data-session-banner]");
+    if (!banner) return;
+    const here = banner.querySelector("[data-session-relogin]");
+    if (here) here.href = reloginURL();
+    const elsewhere = banner.querySelector("[data-session-relogin-tab]");
+    if (elsewhere) {
+      const route = viewElement("settings/tools") ? "settings/tools" : document.body.dataset.defaultRoute;
+      elsewhere.href = reloginURL("/admin" + (route ? "#/" + route : ""));
+    }
+    if (banner.hidden) {
+      banner.hidden = false;
+      runHooks(reloginHooks);
+    }
+  }
+  // Signing in again in another tab renews the shared cookie. When this tab
+  // regains focus, adopt the new session and its CSRF token and carry on.
+  async function sessionRestored() {
+    const banner = document.querySelector("[data-session-banner]");
+    if (!banner || banner.hidden) return;
+    identity = null;
+    identityRequest = null;
+    const current = await loadIdentity();
+    if (current?.authenticated) {
+      banner.hidden = true;
+      toast("已重新登入，可以繼續操作；先前未完成的保存請再按一次。", "success");
+    }
+  }
+  let lastSessionCheck = Date.now();
+  async function checkSession() {
+    const banner = document.querySelector("[data-session-banner]");
+    const expired = banner && !banner.hidden;
+    if (!expired && Date.now() - lastSessionCheck < 120000) return;
+    lastSessionCheck = Date.now();
+    try {
+      const response = await fetch("/api/v1/me", { credentials: "same-origin" });
+      const data = await response.json();
+      if (data && data.authenticated === false && !data.unavailable) showSessionExpired();
+      else if (data?.authenticated && expired) await sessionRestored();
+    } catch {}
+  }
+
+  // ----- Media picker ---------------------------------------------------------
+
+  const inlineMIME = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  const pickerState = { page: 0, total: 0, busy: false, selecting: false, options: null, session: 0 };
+
+  function mediaThumb(media) {
+    const inline = !media.mime || inlineMIME.includes(media.mime);
+    if (inline) return el("img", { src: media.variants?.["320"] || media.url, alt: media.name || "", loading: "lazy", decoding: "async" });
+    const extension = (media.name || "").split(".").pop();
+    return el("span", { class: "hk-media-file", "aria-hidden": "true" }, extension && extension !== media.name ? extension.toUpperCase() : "FILE");
+  }
+
+  async function loadPicker(reset) {
+    const dialog = document.querySelector("#media-library");
+    const items = document.querySelector("#media-library-items");
+    const more = document.querySelector("#media-library-more");
+    const status = document.querySelector("#media-library-status");
+    if (!dialog || !items || pickerState.busy) return;
+    const session = pickerState.session;
+    pickerState.busy = true;
+    if (more) more.disabled = true;
+    const next = reset ? 1 : pickerState.page + 1;
+    setStatus(status, "正在載入圖片…", "loading");
+    try {
+      const params = new URLSearchParams({ page: String(next), limit: "24" });
+      if (pickerState.options?.imagesOnly) params.set("kind", "image");
+      let result;
+      try {
+        result = await api("/api/v1/admin/media?" + params);
+      } catch (error) {
+        if (!pickerState.options?.imagesOnly || error.status !== 503) throw error;
+        params.delete("kind");
+        result = await api("/api/v1/admin/media?" + params);
+      }
+      if (session !== pickerState.session) return;
+      if (reset) items.replaceChildren();
+      for (const media of result.items || []) {
+        const inline = !media.mime || inlineMIME.includes(media.mime);
+        const actions = el("div", { class: "hk-media-tile__actions" });
+        for (const action of pickerState.options?.actions || []) {
+          if (action.inlineOnly && !inline) continue;
+          actions.append(adminButton(typeof action.label === "function" ? action.label(media, inline) : action.label, () => select(action, media), { size: "sm", variant: action.primary ? "primary" : "" }));
+        }
+        items.append(el("article", { class: "hk-media-tile", dataset: { mediaId: media.id } },
+          el("div", { class: "hk-media-tile__thumb" }, mediaThumb(media)),
+          el("p", { class: "hk-media-tile__name", title: media.name }, media.name),
+          actions));
+      }
+      pickerState.page = next;
+      pickerState.total = result.total || 0;
+      if (more) more.hidden = items.children.length >= pickerState.total;
+      setStatus(status, pickerState.total ? "" : "還沒有圖片。可以先到媒體庫上傳。", pickerState.total ? "" : "empty");
+    } catch (error) {
+      if (session === pickerState.session) setStatus(status, error.message, "error");
+    } finally {
+      if (session === pickerState.session) {
+        pickerState.busy = false;
+        if (more) more.disabled = false;
+      }
+    }
+  }
+
+  async function select(action, media) {
+    const dialog = document.querySelector("#media-library");
+    const status = document.querySelector("#media-library-status");
+    if (pickerState.selecting) return;
+    const generation = pickerState.options?.generation;
+    if (typeof generation === "function" && generation() !== pickerState.options.openedAt) {
+      setStatus(status, "編輯中的內容已切換，請重新開啟圖片庫。", "error");
+      return;
+    }
+    pickerState.selecting = true;
+    const buttons = [...dialog.querySelectorAll(".hk-media-tile button")];
+    buttons.forEach((node) => { node.disabled = true; });
+    try {
+      const result = await action.handler(media);
+      if (result !== false) dialog.close();
+    } catch (error) {
+      setStatus(status, error.message, "error");
+    } finally {
+      pickerState.selecting = false;
+      buttons.forEach((node) => { node.disabled = false; });
+    }
+  }
+
+  // openMediaPicker({ title, actions: [{ label, handler(media), inlineOnly, primary }], generation, imagesOnly })
+  function openMediaPicker(options) {
+    const dialog = document.querySelector("#media-library");
+    if (!dialog || typeof dialog.showModal !== "function") return;
+    pickerState.session++;
+    pickerState.busy = false;
+    pickerState.selecting = false;
+    pickerState.options = { ...options, openedAt: typeof options.generation === "function" ? options.generation() : undefined };
+    const title = dialog.querySelector("#media-library-title");
+    if (title) title.textContent = options.title || "圖片庫";
+    document.querySelector("#media-library-items")?.replaceChildren();
+    if (!dialog.open) dialog.showModal();
+    loadPicker(true);
+  }
+
+  // ----- Reading policy and partial settings forms ---------------------------
+
+  const readingPolicy = {
+    current: null,
+    loading: null,
+    listeners: new Set(),
+    async load(force = false) {
+      if (this.current && !force) return this.current;
+      if (this.loading) return this.loading;
+      this.loading = (async () => {
+        try {
+          const value = await api("/api/v1/admin/reading-settings");
+          if (!value || typeof value !== "object") throw new Error("網站設定暫時無法讀取。");
+          this.set(value);
+          return value;
+        } finally {
+          this.loading = null;
+        }
+      })();
+      return this.loading;
+    },
+    async save(patch) {
+      const value = await mutate("/api/v1/admin/reading-settings", { method: "PUT", body: patch });
+      this.set(value);
+      return value;
+    },
+    set(value) {
+      this.current = value;
+      for (const listener of this.listeners) {
+        try { listener(value); } catch {}
+      }
+    },
+    subscribe(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    },
+  };
+
+  // settingsForm wires one card that edits a subset of a settings object.
+  // fields: [{ name, type: "bool"|"int"|"select"|"list"|"text", min, max, label, invert }]
+  // source: { load(force) -> Promise<object>, save(patch) -> Promise<object>, subscribe?(fn) }
+  function settingsForm(form, { fields, source, savedMessage = "設定已保存。", validate, dirtyBadge, onLoaded, readError = "設定暫時無法讀取。" }) {
+    if (!form) return { ensureLoaded: async () => true };
+    if (form.hkSettings) return form.hkSettings;
+    const status = form.querySelector("[data-settings-status]") || form.querySelector(".hk-form-status");
+    const retry = form.querySelector("[data-settings-retry]");
+    const save = form.querySelector("[data-settings-save]") || form.querySelector('[type="submit"]');
+    const badge = dirtyBadge || form.querySelector(".hk-badge--warn");
+    const controls = () => [...form.querySelectorAll("input, select, textarea, button")].filter((node) => !node.matches("[data-settings-retry]") && !node.dataset.permissionHidden);
+    let loaded = false;
+    let dirty = false;
+    let busy = false;
+    let loading = null;
+    const control = (name) => form.elements.namedItem(name);
+    function disable(value) {
+      for (const node of controls()) node.disabled = value;
+    }
+    function syncDirty(next) {
+      dirty = !!next;
+      if (badge) badge.hidden = !dirty;
+      setDirty(form, dirty);
+    }
+    function show(value) {
+      for (const field of fields) {
+        const current = value[field.name];
+        if (field.type === "list") {
+          if (!Array.isArray(current)) throw new Error(readError);
+          for (const node of form.querySelectorAll(`[name="${field.name}"]`)) node.checked = current.includes(node.value);
+          continue;
+        }
+        const node = control(field.name);
+        if (!node) continue;
+        if (field.type === "bool") node.checked = field.invert ? !current : field.defaultTrue ? current !== false : !!current;
+        else if (field.type === "int") {
+          if (!Number.isInteger(current) || (field.min !== undefined && current < field.min) || (field.max !== undefined && current > field.max)) throw new Error(readError);
+          node.value = String(current);
+        } else node.value = current ?? "";
+      }
+    }
+    function collect() {
+      const patch = {};
+      for (const field of fields) {
+        if (field.type === "list") {
+          patch[field.name] = [...form.querySelectorAll(`[name="${field.name}"]:checked`)].map((node) => node.value);
+          continue;
+        }
+        const node = control(field.name);
+        if (!node) continue;
+        if (field.type === "bool") patch[field.name] = field.invert ? !node.checked : node.checked;
+        else if (field.type === "int") {
+          const number = Number(node.value);
+          if (!Number.isInteger(number) || (field.min !== undefined && number < field.min) || (field.max !== undefined && number > field.max)) {
+            const range = field.min !== undefined && field.max !== undefined ? `${field.min} 至 ${field.max} 的整數` : "整數";
+            throw Object.assign(new Error(`${field.label || "數值"}請填入 ${range}。`), { field: node });
+          }
+          patch[field.name] = number;
+        } else patch[field.name] = node.value;
+      }
+      return patch;
+    }
+    async function load(force = false) {
+      if (loading) return loading;
+      loading = (async () => {
+        disable(true);
+        if (retry) retry.disabled = true;
+        setStatus(status, "正在讀取設定…", "loading");
+        try {
+          const value = await source.load(force);
+          show(value);
+          loaded = true;
+          disable(false);
+          syncDirty(false);
+          if (retry) { retry.hidden = true; retry.disabled = false; }
+          setStatus(status, "");
+          onLoaded?.(value);
+          return true;
+        } catch (error) {
+          loaded = false;
+          disable(true);
+          if (retry) { retry.hidden = false; retry.disabled = false; }
+          setStatus(status, error.message || readError, "error");
+          return false;
+        } finally {
+          loading = null;
+        }
+      })();
+      return loading;
+    }
+    function markDirty(event) {
+      if (!loaded || busy || event?.target?.dataset?.settingsIgnore !== undefined) return;
+      syncDirty(true);
+      setStatus(status, "此卡片有尚未保存的變更。", "dirty");
+    }
+    form.addEventListener("input", markDirty);
+    form.addEventListener("change", markDirty);
+    retry?.addEventListener("click", () => load(true));
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (busy || !loaded) return;
+      let patch;
+      try {
+        patch = collect();
+        const problem = validate?.(patch, form);
+        if (problem) throw new Error(problem);
+      } catch (error) {
+        setStatus(status, error.message, "error");
+        error.field?.focus();
+        return;
+      }
+      busy = true;
+      disable(true);
+      setStatus(status, "正在保存…", "saving");
+      try {
+        const value = await source.save(patch);
+        if (value && typeof value === "object") show(value);
+        syncDirty(false);
+        setStatus(status, savedMessage, "saved");
+        toast(savedMessage, "success");
+      } catch (error) {
+        setStatus(status, error.message, "error");
+      } finally {
+        busy = false;
+        disable(!loaded);
+      }
+    });
+    source.subscribe?.((value) => {
+      if (!loaded || dirty || busy) return;
+      try { show(value); } catch {}
+    });
+    form.hkSettings = { ensureLoaded: () => (loaded ? Promise.resolve(true) : load(false)), reload: () => load(true), isDirty: () => dirty };
+    return form.hkSettings;
+  }
+
+  // ----- Pager ----------------------------------------------------------------
+
+  // renderPager(nav, { page, pageSize, total, unit, onPage, info, prev, next })
+  function renderPager(nav, { page, pageSize, total, unit = "筆", onPage, info, prev, next }) {
+    if (!nav) return;
+    const pages = Math.max(1, Math.ceil((total || 0) / (pageSize || 1)));
+    nav.hidden = !total;
+    const infoNode = info || nav.querySelector(".hk-pager__info");
+    if (infoNode) infoNode.textContent = `第 ${page} / ${pages} 頁 · 共 ${total || 0} ${unit}`;
+    const prevNode = prev || nav.querySelector(".hk-pager__buttons button:first-child");
+    const nextNode = next || nav.querySelector(".hk-pager__buttons button:last-child");
+    if (prevNode) {
+      prevNode.hidden = false;
+      prevNode.disabled = page <= 1;
+      prevNode.onclick = () => onPage?.(page - 1);
+    }
+    if (nextNode) {
+      nextNode.hidden = false;
+      nextNode.disabled = page >= pages;
+      nextNode.onclick = () => onPage?.(page + 1);
+    }
+    return pages;
+  }
+
+  function emptyState(node, message, actions = []) {
+    if (!node) return;
+    const text = node.querySelector(".hk-empty__text");
+    if (text) text.textContent = message;
+    const holder = node.querySelector(".hk-empty__actions");
+    if (holder) holder.replaceChildren(...actions);
+    node.hidden = false;
+  }
+
+  // On narrow screens a row of status chips scrolls sideways. revealChip brings
+  // one chip fully into view; a chip that is already visible leaves the row where
+  // it is. The pressed chip is revealed when the address pre-selects the last one,
+  // the focused chip when the keyboard reaches one the browser left half hidden.
+  function revealChip(group, chip) {
+    if (!group || !chip || group.scrollWidth <= group.clientWidth) return;
+    const box = group.getBoundingClientRect();
+    const at = chip.getBoundingClientRect();
+    const edge = 16;
+    if (at.left < box.left + edge) group.scrollLeft += at.left - box.left - edge;
+    else if (at.right > box.right - edge) group.scrollLeft += at.right - box.right + edge;
+  }
+
+  function revealPressed(group) {
+    revealChip(group, group?.querySelector('[aria-pressed="true"]'));
+  }
+
+  // ----- Shell interactions ---------------------------------------------------
+
+  function closeMenus(except) {
+    for (const menu of document.querySelectorAll("details.hk-account[open], details.hk-more[open]")) {
+      if (menu !== except) menu.open = false;
+    }
+  }
+
+  function bindShell() {
+    document.addEventListener("click", (event) => {
+      const open = event.target.closest?.("details.hk-account, details.hk-more");
+      closeMenus(open);
+      if (event.target.closest?.(".hk-menu__item")) closeMenus();
+      const skip = event.target.closest?.("a.hk-skip");
+      if (skip && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        document.querySelector("#hk-main")?.focus();
+        return;
+      }
+      const link = event.target.closest?.('a[href^="#/"]');
+      if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        if (link.getAttribute("href") === location.hash) {
+          event.preventDefault();
+          render({ focus: true });
+        } else {
+          pendingFocus = true;
+        }
+      }
+    });
+    document.addEventListener("focusin", (event) => {
+      const chip = event.target;
+      const group = chip.closest?.(".hk-tabs");
+      if (group && chip !== group) revealChip(group, chip);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        const open = document.querySelector("details.hk-account[open], details.hk-more[open]");
+        if (open) {
+          open.open = false;
+          open.querySelector("summary")?.focus();
+        }
+      }
+    });
+    window.addEventListener("hashchange", () => {
+      const focus = pendingFocus;
+      pendingFocus = false;
+      render({ focus });
+    });
+    window.addEventListener("beforeunload", (event) => {
+      if (!leaving && hasUnsaved()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
+    document.addEventListener("hoshiki:unauthorized", showSessionExpired);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkSession();
+    });
+    window.addEventListener("focus", checkSession);
+    document.querySelector("[data-session-relogin]")?.addEventListener("click", (event) => {
+      runHooks(reloginHooks);
+      runHooks(leaveHooks);
+      leaving = true;
+      event.currentTarget.href = reloginURL();
+    });
+    document.querySelector("[data-session-relogin-tab]")?.addEventListener("click", () => runHooks(reloginHooks));
+    const logout = document.querySelector("#logout");
+    logout?.addEventListener("click", async () => {
+      for (const guard of logoutGuards) {
+        if (guard() === false) return;
+      }
+      if (hasUnsaved() && !confirm("還有尚未保存的設定，登出後將失去這些變更。確定登出？")) return;
+      logout.disabled = true;
+      try {
+        await signOut("/", () => {
+          leaving = true;
+          runHooks(leaveHooks);
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      } finally {
+        logout.disabled = false;
+      }
+    });
+    document.querySelector("#media-library-close")?.addEventListener("click", () => document.querySelector("#media-library")?.close());
+    document.querySelector("#media-library-more")?.addEventListener("click", () => loadPicker(false));
+  }
+  let pendingFocus = false;
+
+  async function start() {
+    if (started) return;
+    started = true;
+    const gate = document.querySelector("#admin-gate");
+    const app = document.querySelector("#admin-app");
+    bindShell();
+    identityLoaded ||= loadIdentity();
+    const current = await identityLoaded;
+    if (!current?.authenticated) {
+      if (gate) {
+        gate.textContent = current?.unavailable ? "目前無法確認登入狀態，請稍後重新整理。" : "登入狀態已結束，請重新登入。";
+        if (!current?.unavailable) gate.append(" ", el("a", { class: "hk-btn hk-btn--primary hk-btn--sm", href: reloginURL() }, "重新登入"));
+      }
+      return;
+    }
+    applyPermissions(document);
+    if (gate) gate.hidden = true;
+    if (app) app.hidden = false;
+    await render({ focus: false });
+  }
+
+  window.HoshikiAdmin = {
+    registerView(route, handlers) {
+      views.set(route, { ...handlers });
+      // A view registered after the router started is initialized when shown.
+      if (started && currentView === route) render({ focus: false });
+    },
+    registerAlias(route, resolver) {
+      routeAliases.set(route, resolver);
+    },
+    navigate,
+    replaceRoute,
+    render: () => render({ focus: false }),
+    currentRoute: () => currentRoute,
+    onLogout: (guard) => logoutGuards.push(guard),
+    onRelogin: (hook) => reloginHooks.push(hook),
+    // Runs right before the page leaves on purpose (signed out, re-login here).
+    onLeave: (hook) => leaveHooks.push(hook),
+    isLeaving: () => leaving,
+    sessionExpired: showSessionExpired,
+    el,
+    button: adminButton,
+    setStatus,
+    toast,
+    can,
+    canAny,
+    applyPermissions,
+    setDirty,
+    hasUnsaved,
+    refreshUnsaved,
+    formatDate,
+    formatDateTime,
+    formatRelative,
+    formatBytes,
+    mediaThumb,
+    openMediaPicker,
+    readingPolicy,
+    settingsForm,
+    renderPager,
+    emptyState,
+    revealPressed,
+    start,
+    // Set by admin-entries.js: { active(), insertMedia(media), chooseCover(media), route() }
+    editor: null,
+  };
+
+  // Deferred section scripts run after this file; DOMContentLoaded fires once
+  // all of them have registered their views.
+  if (document.readyState === "complete") queueMicrotask(start);
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
+})();

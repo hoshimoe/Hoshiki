@@ -1,0 +1,6 @@
+# Build the standalone release with the public hoshi-build tool.
+name: hoshiki
+type: go
+go:
+  package: ./cmd/hoshiki
+  version_var: main.version

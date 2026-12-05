@@ -1,0 +1,320 @@
+{{define "floating-controls"}}<nav class="floating-controls" aria-label="頁面快捷操作">
+<a class="floating-control" href="#page-top" aria-label="回到頁首"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5m-6 6 6-6 6 6"/></svg><span>Top</span></a>
+<div class="floating-control-group" data-floating-translation hidden>
+<button type="button" class="floating-control" data-floating-translation-toggle aria-label="切換顯示語言" title="切換顯示語言" aria-haspopup="menu" aria-expanded="false" aria-controls="floating-translation-menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h10M8 3v2m3 0c-.6 4-3.3 7-7 9m1-7c1 2 3 4 6 6m2 8 4-9 4 9m-6.7-3h5.4"/></svg><span>語言</span></button>
+<div class="floating-translation-menu" id="floating-translation-menu" data-floating-translation-menu role="menu" aria-label="全站顯示語言" hidden translate="no">
+<button type="button" class="floating-translation-option" role="menuitemradio" aria-checked="true" data-floating-translation-option="">原文（預設）</button>
+<button type="button" class="floating-translation-option" role="menuitemradio" aria-checked="false" data-floating-translation-option="zh-Hant">繁體中文</button>
+<button type="button" class="floating-translation-option" role="menuitemradio" aria-checked="false" data-floating-translation-option="zh">简体中文</button>
+<button type="button" class="floating-translation-option" role="menuitemradio" aria-checked="false" data-floating-translation-option="en">English</button>
+<button type="button" class="floating-translation-option" role="menuitemradio" aria-checked="false" data-floating-translation-option="ja">日本語</button>
+<button type="button" class="floating-translation-option" role="menuitemradio" aria-checked="false" data-floating-translation-option="ko">한국어</button>
+</div>
+</div>
+<a class="floating-control" href="/settings" data-settings-open aria-label="開啟設定"{{if ne .View "settings"}} aria-haspopup="dialog" aria-controls="settings-dialog"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg><span>設定</span></a>
+</nav>{{if ne .View "settings"}}<dialog class="settings-dialog" id="settings-dialog" data-settings-dialog aria-labelledby="visitor-settings-title">
+<div class="settings-dialog-bar"><button type="button" class="settings-dialog-close" data-settings-close autofocus aria-label="關閉設定"><span aria-hidden="true">×</span></button></div>
+<div class="settings-dialog-content">{{template "visitor-settings" .}}</div>
+</dialog>{{end}}{{end}}
+{{define "reader-outline"}}<div class="reader-outline-slot" data-reader-outline-slot><details class="reader-outline" data-reader-outline hidden>
+<summary>文章目錄 <span class="reader-outline-count" data-reader-outline-count></span></summary>
+<nav aria-label="文章章節"><ol data-reader-outline-list></ol></nav>
+</details></div>{{end}}
+{{define "article-translation-controls"}}<details class="article-translation-menu" data-translation-menu hidden>
+<summary><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h10M8 3v2m3 0c-.6 4-3.3 7-7 9m1-7c1 2 3 4 6 6m2 8 4-9 4 9m-6.7-3h5.4"/></svg><span>翻譯</span></summary>
+<form class="article-translation-controls" data-translation-controls hidden aria-label="文章翻譯">
+<div class="article-translation-options">
+<label>翻譯成<select name="target"><option value="zh-Hant">繁體中文</option><option value="zh">简体中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option></select></label>
+<button type="submit" data-translation-start>翻譯</button>
+<button type="button" data-translation-reset hidden>顯示原文</button>
+</div>
+<p class="article-translation-status" data-translation-status role="status" aria-live="polite"></p>
+</form>
+</details>{{end}}
+{{define "article-translation-body"}}<div class="article-translation" data-article-translation>
+{{template "reader-outline" .}}
+<div class="prose" data-translation-root>{{.HTML}}</div>
+</div>{{end}}
+{{define "article-translation"}}{{template "article-translation-controls" .}}{{template "article-translation-body" .}}{{end}}
+{{define "comments"}}{{if or .Entry.AllowComments .Comments (gt .CommentTotal 0)}}<section class="comments" id="comments" data-entry="{{.Entry.ID}}" data-comment-independent-page="{{if or .IndependentCommentPage .Friends}}true{{else}}false{{end}}" data-show-comment-time="{{.Reading.ShowCommentTime}}" data-comment-page="{{.CommentPage}}" data-comment-page-size="{{.CommentPageSize}}" data-comment-total="{{.CommentTotal}}" data-comment-pages="{{.CommentPages}}">
+<h2 class="label comments-title">留言<span class="label-en">Comments</span></h2>{{if .Entry.AllowComments}}<a class="button secondary comment-jump-compose" href="#comment-composer">寫留言</a>{{end}}<div id="comment-list">{{range .Comments}}<article class="comment{{if .LegacyID}} comment--legacy{{end}}{{if .ParentID}} is-reply{{end}}" id="comment-{{if .LegacyID}}{{.LegacyID}}{{else}}{{.ID}}{{end}}" data-id="{{.ID}}" data-depth="{{.ThreadDepth}}">
+{{if .LegacyID}}<span class="comment-anchor" id="comment-{{.ID}}"></span>{{end}}
+<header class="comment-header">
+{{if and .AuthorKey (eq .Status "published")}}<a class="comment-avatar comment-avatar-link" href="/people/{{.AuthorKey}}" aria-label="檢視 {{if .AuthorName}}{{.AuthorName}}{{else}}成員{{end}} 的主頁"><span class="comment-avatar-initial">{{if .AuthorName}}{{printf "%.1s" .AuthorName}}{{else}}?{{end}}</span>{{if .AvatarURL}}<img class="comment-avatar-image" src="{{.AvatarURL}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer">{{end}}</a>
+<div class="comment-meta"><a class="comment-author-link" href="/people/{{.AuthorKey}}"><strong>{{if .AuthorName}}{{.AuthorName}}{{else}}成員{{end}}</strong></a><a class="comment-permalink" href="#comment-{{if .LegacyID}}{{.LegacyID}}{{else}}{{.ID}}{{end}}">{{if $.Reading.ShowCommentTime}}<time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.Format "2006.01.02 15:04"}}</time>{{else}}<span class="comment-permalink-mark" aria-label="留言固定連結">#</span>{{end}}</a></div>{{else}}<span class="comment-avatar" aria-hidden="true"><span class="comment-avatar-initial">{{if .AuthorName}}{{printf "%.1s" .AuthorName}}{{else}}?{{end}}</span>{{if .AvatarURL}}<img class="comment-avatar-image" src="{{.AvatarURL}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer">{{end}}</span>
+<div class="comment-meta"><a class="comment-permalink" href="#comment-{{if .LegacyID}}{{.LegacyID}}{{else}}{{.ID}}{{end}}"><strong>{{if .AuthorName}}{{.AuthorName}}{{else}}訪客{{end}}</strong>{{if $.Reading.ShowCommentTime}}<time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.Format "2006.01.02 15:04"}}</time>{{end}}</a></div>{{end}}
+</header>{{if .ParentID}}<a class="comment-parent" href="#comment-{{.ParentID}}">回覆較早的留言 ↗{{if gt .ThreadDepth 4}} · 第 {{.ThreadDepth}} 層{{end}}</a>{{end}}
+{{if eq .Status "published"}}<div class="comment-body">{{if .BodyParts}}{{range .BodyParts}}{{if .Emote}}<img class="inline-emote" src="{{.Emote.URL}}" alt="{{.Emote.Label}}">{{else}}{{.Text}}{{end}}{{end}}{{else}}{{.Body}}{{end}}</div>
+{{if $.Entry.AllowComments}}<div class="comment-actions"><button type="button" class="text-button reply" data-parent="{{.ID}}">回覆</button></div>{{end}}{{else}}<p class="comment-body muted">這則留言已撤回。</p>{{end}}</article>{{else}}<p class="muted">歡迎留下你的想法。</p>{{end}}</div>
+<nav id="comment-pagination" class="pagination comment-pagination" aria-label="留言分頁"{{if le .CommentPages 1}} hidden{{end}}>{{if .CommentPrevious}}<a class="button secondary" href="{{.CommentPrevious}}">上一頁</a>{{end}}<span aria-current="page">第 {{.CommentPage}} / {{.CommentPages}} 頁 · {{.CommentTotal}} 串留言</span>{{if .CommentNext}}<a class="button secondary" href="{{.CommentNext}}">下一頁</a>{{end}}</nav>
+{{with .Entry}}{{if .AllowComments}}<div class="comment-composer-home" data-comment-composer-home></div><div class="comment-composer" id="comment-composer" data-comment-composer><p class="comment-public-note muted">這裡為公開討論區，通過審核的留言會公開顯示。請勿張貼密碼、權杖或個人隱私資訊。</p><form id="comment-form" class="comment-form" method="post" action="/api/v1/entries/{{.ID}}/comments">
+<label for="comment-body">留言內容</label>
+<textarea id="comment-body" name="body" rows="5" maxlength="5000" placeholder="登入後送出留言，內容請勿包含連結。" required>
+</textarea>
+<input type="hidden" name="parent_id">
+<p id="reply-status" class="reply-status muted"></p>
+<div class="form-actions">
+<button type="submit">送出留言</button>
+<a class="button secondary" href="/login?return={{or $.PageURL .URL}}%23comments" data-login>登入後留言</a>
+</div>
+<p role="status" class="form-status"></p>
+</form></div>{{else}}<p class="muted comments-closed">{{if eq .Kind "page"}}這個頁面{{else}}這篇文章{{end}}已關閉新留言。</p>{{end}}{{end}}</section>{{end}}
+{{end}}
+{{define "admin"}}<section class="page-head"><h1 class="page-title">網站管理</h1><p class="page-note"><a href="/admin">前往後臺</a></p></section>{{end}}
+{{define "account"}}<section class="reading account-page" id="account-page" data-account-page>
+<header class="reading-head"><p class="label">帳號<span class="label-en">Account</span></p><h1 class="reading-title">我的帳號</h1></header>
+<p id="account-loading" class="muted" role="status">正在讀取帳號資訊…</p>
+<div id="account-signed-out" class="account-card account-signed-out" hidden>
+  <h2>尚未登入</h2>
+  <p class="muted" data-account-signed-out-note>登入後可查看目前角色、留言權限、顯示頭像與回覆通知信箱。</p>
+  <div class="form-actions">
+    <a class="button" href="/login?return=/account" data-account-login>登入帳號</a>
+    <a class="button secondary" href="/">回到首頁</a>
+  </div>
+</div>
+<div id="account-dashboard" class="account-grid" hidden>
+  <section class="account-card account-hero" aria-labelledby="account-identity-heading">
+    <div class="account-hero-main">
+      <div class="account-hero-avatar" data-account-avatar-hero></div>
+      <div class="account-hero-meta">
+        <h2 id="account-identity-heading" class="account-name" data-account-name></h2>
+        <div class="account-roles" data-account-roles aria-label="帳號角色"></div>
+        <p class="muted account-email-line" data-account-email-line></p>
+      </div>
+    </div>
+    <div class="form-actions account-hero-actions" data-account-actions></div>
+    <p id="account-action-status" class="form-status" role="status"></p>
+  </section>
+  <section class="account-card" aria-labelledby="account-standing-heading">
+    <div class="account-card-head">
+      <h2 id="account-standing-heading">留言權限</h2>
+      <span class="account-badge" data-account-standing-badge></span>
+    </div>
+    <p class="account-standing-detail" data-account-standing-detail></p>
+  </section>
+  <section class="account-card" aria-labelledby="account-profile-heading">
+    <h2 id="account-profile-heading">信箱與頭像</h2>
+    <dl class="account-facts">
+      <div class="account-fact"><dt>目前信箱</dt><dd data-account-email-value>尚未設定</dd></div>
+      <div class="account-fact"><dt>目前頭像</dt><dd data-account-avatar-summary>讀取中…</dd></div>
+    </dl>
+    <div data-account-avatar-slot></div>
+  </section>
+  <section class="account-card" aria-labelledby="account-notify-heading">
+    <h2 id="account-notify-heading">回覆通知</h2>
+    <p class="account-notify-summary" data-account-notify-summary></p>
+    <div data-account-notify-slot></div>
+  </section>
+  <section class="account-card" aria-labelledby="account-visibility-heading">
+    <h2 id="account-visibility-heading">公開主頁顯示</h2>
+    <p class="account-visibility-summary muted" data-account-visibility-summary>讀取中…</p>
+    <div data-account-visibility-slot></div>
+  </section>
+  <p class="muted account-foot-links">外觀與瀏覽器偏好請見<a href="/settings">閱讀設定</a>，資料處理方式請見<a href="/privacy">隱私說明</a>。</p>
+</div>
+</section>{{end}}
+{{define "forbidden"}}<section class="empty-state forbidden-state" aria-labelledby="forbidden-title">
+<span class="seal seal-md" aria-hidden="true"><span>禁</span></span>
+<p class="label">403<span class="label-en">Access Denied</span></p>
+<h1 class="page-title" id="forbidden-title">{{.Title}}</h1>
+<p>{{if .AccountName}}目前已登入為 <strong>{{.AccountName}}</strong>，{{end}}{{.Error}}</p>
+<p class="muted">若你有其他具權限的帳號，可前往帳號頁登出或切換帳號，也可以直接回到公開頁面。</p>
+<div class="empty-state-actions">
+  <a class="button" href="/account">前往我的帳號</a>
+  <a class="button secondary" href="/">回到首頁</a>
+  <a class="button secondary" href="/login?return=/admin">切換帳號</a>
+</div>
+</section>{{end}}
+{{define "privacy"}}<section class="reading privacy-page"><header class="reading-head"><p class="label">隱私<span class="label-en">Privacy</span></p><h1 class="reading-title">隱私說明</h1></header><div class="prose">
+<h2>登入與帳號</h2><p>閱讀公開內容不需登入。登入時，本站會取得你的帳號識別碼、顯示名稱與驗證信箱，用於維持登入狀態、判斷權限與顯示頭像。</p>
+<h2>留言與上傳內容</h2><p>你送出的留言、顯示名稱、留言時間與表情會公開顯示；作者上傳至公開文章的圖片與站點表情也會對外公開。請勿張貼不希望公開的個人資訊。</p>
+<h2>信箱與頭像</h2><p>驗證後的信箱僅用於寄送你開啟的回覆通知，以及由本站向 Gravatar 代理取得並快取頭像，不會公開顯示。訪客瀏覽器不會直接連線 Gravatar。你可以隨時在<a href="/account">我的帳號</a>關閉通知、停用 Gravatar 或移除信箱。</p>
+<h2>Cookie 與瀏覽器偏好</h2><p>本站以必要 Cookie 維持登入與記錄 Cookie 選擇，並預設在你的瀏覽器保存外觀與閱讀偏好（例如深淺色、語言轉換、排序方式）以及尚未送出的留言草稿。你可以在<a href="/settings">閱讀設定</a>調整或關閉保存。</p>
+<h2>連線紀錄與資料移除</h2><p>為維持服務正常運作與防範濫用，本站與 Cloudflare 會處理基本的連線資訊（如 IP 位址、瀏覽器類型與存取時間）。如需更正或刪除與你相關的公開內容，請透過<a href="/about">關於頁面</a>聯絡站主。</p>
+</div></section>{{end}}
+{{define "notification"}}<section class="notification-card"><div id="notification-page" data-action="{{.NotificationAction}}"><span class="seal seal-md" aria-hidden="true"><span>星記</span></span><h1 class="page-title">{{.Title}}</h1><p id="notification-status" role="status">{{if eq .NotificationAction "verify"}}確認後，這個信箱就能接收你訂閱的回覆通知。{{else}}確認後，本站將停止寄送回覆通知。{{end}}</p><button id="notification-confirm" type="button">{{if eq .NotificationAction "verify"}}驗證信箱{{else}}取消訂閱{{end}}</button></div></section>{{end}}
+
+{{define "pagination"}}{{if or .Previous .Next .PageLinks}}<nav class="pagination" aria-label="分頁">{{if .Previous}}<a class="page-direction" rel="prev" href="{{.Previous}}">← 上一頁</a>{{end}}{{if .PageLinks}}<div class="page-numbers">{{range .PageLinks}}{{if .Gap}}<span class="page-gap">…</span>{{else if .Current}}<span class="page-number current" aria-current="page">{{.Label}}</span>{{else}}<a class="page-number" href="{{.URL}}" aria-label="第 {{.Label}} 頁">{{.Label}}</a>{{end}}{{end}}</div>{{end}}{{if .Next}}<a class="page-direction" rel="next" href="{{.Next}}">下一頁 →</a>{{end}}</nav>{{end}}{{end}}
+
+{{define "collection-assets"}}
+{{if or .Friends (eq .View "archive") (eq .PageKind "archive") (eq .PageKind "friends")}}<link rel="stylesheet" href="/assets/collections.css"><script defer src="/assets/collections.js"></script>{{end}}
+{{end}}
+
+{{define "entry-filters"}}
+{{if or .PublicAuthors .Entries .HasActiveFilters}}
+<form class="entry-filters" method="get" action="{{or .PageURL "/"}}#journal" data-entry-filters aria-label="文章篩選與排序">
+  {{if .SearchQuery}}<input type="hidden" name="q" value="{{.SearchQuery}}">{{end}}
+  {{if .PublicAuthors}}<label><span>作者</span><select name="author"><option value="">全部作者</option>{{range .PublicAuthors}}<option value="{{.PublicKey}}"{{if eq $.FilterAuthor .PublicKey}} selected{{end}}>{{.DisplayName}}（{{.PostCount}}）</option>{{end}}</select></label>{{end}}
+  <label><span>顯示</span><select name="pinned"><option value=""{{if eq .FilterPinned ""}} selected{{end}}>全部文章</option><option value="pinned"{{if eq .FilterPinned "pinned"}} selected{{end}}>僅看置頂</option><option value="unpinned"{{if eq .FilterPinned "unpinned"}} selected{{end}}>未置頂</option></select></label>
+  <label><span>排序</span><select name="sort"><option value="priority"{{if or (eq .FilterSort "") (eq .FilterSort "priority")}} selected{{end}}>置頂與優先級</option><option value="newest"{{if eq .FilterSort "newest"}} selected{{end}}>最新發佈</option><option value="oldest"{{if eq .FilterSort "oldest"}} selected{{end}}>最早發佈</option></select></label>
+  <button type="submit" class="secondary entry-filters-submit">套用</button>
+  {{if .HasActiveFilters}}<a class="chip entry-filters-clear" href="{{or .PageURL "/"}}#journal">清除篩選</a>{{end}}
+</form>
+{{end}}
+{{end}}
+
+{{define "archive-sort"}}
+{{$sortMode := or .FilterSort .Reading.ArchiveSort}}
+{{$dirMode := or .FilterDirection .Reading.ArchiveDirection}}
+{{if or .Entries .HasActiveFilters}}<form class="archive-sort" method="get" action="{{or .PageURL "/archives/"}}" data-archive-sort{{if not .HasActiveFilters}} hidden{{end}}>
+<label>排序<select name="sort"><option value="priority" {{if eq $sortMode "priority"}}selected{{end}}>置頂與優先級</option><option value="date" {{if eq $sortMode "date"}}selected{{end}}>發布時間</option><option value="title" {{if eq $sortMode "title"}}selected{{end}}>標題</option></select></label>
+<label>順序<select name="direction"><option value="desc" {{if ne $dirMode "asc"}}selected{{end}}>降序</option><option value="asc" {{if eq $dirMode "asc"}}selected{{end}}>升序</option></select></label>
+{{if .PublicAuthors}}<label>作者<select name="author"><option value="">全部作者</option>{{range .PublicAuthors}}<option value="{{.PublicKey}}" {{if eq $.FilterAuthor .PublicKey}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>{{end}}
+<label>置頂<select name="pinned"><option value="" {{if eq .FilterPinned ""}}selected{{end}}>全部</option><option value="pinned" {{if eq .FilterPinned "pinned"}}selected{{end}}>僅看置頂</option><option value="unpinned" {{if eq .FilterPinned "unpinned"}}selected{{end}}>未置頂</option></select></label>
+{{if .HasActiveFilters}}<a class="chip archive-filters-clear" href="{{or .PageURL "/archives/"}}">清除篩選</a>{{end}}
+</form>{{end}}
+{{end}}
+
+{{define "member-profile"}}{{with .Profile}}
+<section class="reading profile-page" aria-labelledby="profile-heading">
+  <header class="account-card account-hero profile-hero">
+    <div class="account-hero-main">
+      <div class="account-hero-avatar">
+        <span class="comment-avatar" aria-hidden="true"><span class="comment-avatar-initial">{{.Initial}}</span>{{if .AvatarURL}}<img class="comment-avatar-image" src="{{.AvatarURL}}" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer">{{end}}</span>
+      </div>
+      <div class="account-hero-meta">
+        <p class="label profile-kicker">成員主頁<span class="label-en">Profile</span></p>
+        <h1 id="profile-heading" class="account-name profile-name">{{.DisplayName}}</h1>
+        {{if .Roles}}<div class="account-roles" aria-label="成員身分">{{range .Roles}}<span class="account-role-chip">{{.}}</span>{{end}}</div>{{end}}
+        <p class="profile-stats muted">{{if .JoinedDate}}<span>加入於 {{.JoinedDate}}</span>{{end}}{{if .ShowPosts}}<span>發佈文章 {{.PostCount}} 篇</span>{{end}}{{if .ShowComments}}<span>公開留言 {{.CommentCount}} 則</span>{{end}}</p>
+      </div>
+    </div>
+    {{if .ShowPosts}}<div class="form-actions account-hero-actions">
+      <a class="button secondary" href="/?author={{.PublicKey}}#journal">在首頁篩選文章</a>
+      <a class="button secondary" href="/archives/?author={{.PublicKey}}">在歸檔中檢視</a>
+    </div>{{end}}
+  </header>
+
+  {{if and .ShowPosts .ShowComments}}<nav class="profile-tabs" aria-label="主頁內容切換">
+    <a class="chip" href="/people/{{.PublicKey}}"{{if eq .Tab "all"}} aria-current="page"{{end}}>全部動態</a>
+    <a class="chip" href="/people/{{.PublicKey}}?tab=posts"{{if eq .Tab "posts"}} aria-current="page"{{end}}>發佈的文章（{{.PostCount}}）</a>
+    <a class="chip" href="/people/{{.PublicKey}}?tab=comments"{{if eq .Tab "comments"}} aria-current="page"{{end}}>公開留言（{{.CommentCount}}）</a>
+  </nav>{{end}}
+
+  {{if and (not .ShowPosts) (not .ShowComments)}}
+  <section class="account-card profile-hidden-note"><p class="muted">這位成員已關閉在公開主頁顯示文章與留言動態。</p></section>
+  {{end}}
+
+  {{if and .ShowPosts (or (eq .Tab "all") (eq .Tab "posts"))}}
+  <section class="journal profile-section" id="profile-posts" aria-labelledby="profile-posts-heading">
+    <header class="section-head">
+      <h2 class="label" id="profile-posts-heading">發佈的文章<span class="label-en">Posts</span></h2>
+      <nav class="profile-sort-links" aria-label="文章排序">
+        <a class="chip" href="/people/{{.PublicKey}}{{if ne .Tab "all"}}?tab={{.Tab}}{{end}}"{{if eq .Sort "priority"}} aria-current="true"{{end}}>置頂與優先級</a>
+        <a class="chip" href="/people/{{.PublicKey}}?{{if ne .Tab "all"}}tab={{.Tab}}&amp;{{end}}sort=newest"{{if eq .Sort "newest"}} aria-current="true"{{end}}>最新發佈</a>
+        <a class="chip" href="/people/{{.PublicKey}}?{{if ne .Tab "all"}}tab={{.Tab}}&amp;{{end}}sort=oldest"{{if eq .Sort "oldest"}} aria-current="true"{{end}}>最早發佈</a>
+      </nav>
+    </header>
+    <div class="post-list">
+      {{range .Posts}}
+      <article class="post{{if .CoverURL}} has-thumb{{end}}">
+        {{if eq (len .Date) 10}}<p class="post-date"><span class="post-day">{{if eq (slice .Date 8 9) "0"}}{{slice .Date 9 10}}{{else}}{{slice .Date 8 10}}{{end}}</span><span class="post-month">{{slice .Date 0 7}}</span></p>{{end}}
+        <div class="post-body">
+          <h3 class="post-title"><a href="{{.URL}}">{{.Title}}</a></h3>
+          {{if .Excerpt}}<p class="post-excerpt">{{.Excerpt}}</p>{{end}}
+          <p class="entry-meta">{{if gt .Pinned 0}}<span class="entry-pin-badge">置頂</span>{{end}}<time>{{.Date}}</time>{{range .Taxonomies}}{{if eq .Kind "category"}}<a href="/category/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "tag"}}<a class="tag" href="/tag/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}</p>
+        </div>
+        {{if .CoverURL}}<a class="post-thumb" href="{{.URL}}" tabindex="-1" aria-hidden="true"><img src="{{.CoverURL}}?width=320" srcset="{{.CoverURL}}?width=320 320w, {{.CoverURL}}?width=640 640w" sizes="(min-width: 700px) 176px, 96px" alt="" loading="lazy" decoding="async"></a>{{end}}
+      </article>
+      {{else}}<p class="empty">目前還沒有公開發佈的文章。</p>{{end}}
+    </div>
+    {{if or .PostsPrevious .PostsNext .PostsPageLinks}}
+    <nav class="pagination" aria-label="文章分頁">
+      {{if .PostsPrevious}}<a class="page-direction" rel="prev" href="{{.PostsPrevious}}">← 上一頁</a>{{end}}
+      {{if .PostsPageLinks}}<div class="page-numbers">{{range .PostsPageLinks}}{{if .Gap}}<span class="page-gap">…</span>{{else if .Current}}<span class="page-number current" aria-current="page">{{.Label}}</span>{{else}}<a class="page-number" href="{{.URL}}" aria-label="第 {{.Label}} 頁">{{.Label}}</a>{{end}}{{end}}</div>{{end}}
+      {{if .PostsNext}}<a class="page-direction" rel="next" href="{{.PostsNext}}">下一頁 →</a>{{end}}
+    </nav>
+    {{end}}
+  </section>
+  {{end}}
+
+  {{if and .ShowComments (or (eq .Tab "all") (eq .Tab "comments"))}}
+  <section class="profile-section profile-comments-section" id="profile-comments" aria-labelledby="profile-comments-heading">
+    <header class="section-head">
+      <h2 class="label" id="profile-comments-heading">公開留言<span class="label-en">Comments</span></h2>
+    </header>
+    <div class="profile-comment-list">
+      {{range .Comments}}
+      <article class="profile-comment-card">
+        <header class="profile-comment-head">
+          <a class="profile-comment-entry" href="{{.CommentURL}}">{{.EntryTitle}}</a>
+          {{if .Date}}<time datetime="{{.DateTime}}">{{.Date}}</time>{{end}}
+        </header>
+        <div class="comment-body">{{if .BodyParts}}{{range .BodyParts}}{{if .Emote}}<img class="inline-emote" src="{{.Emote.URL}}" alt="{{.Emote.Label}}">{{else}}{{.Text}}{{end}}{{end}}{{else}}{{.Body}}{{end}}</div>
+        <footer class="profile-comment-foot"><a class="profile-comment-jump" href="{{.CommentURL}}">前往該則留言 →</a></footer>
+      </article>
+      {{else}}<p class="empty">目前還沒有公開留言。</p>{{end}}
+    </div>
+    {{if gt .CommentPages 1}}
+    <nav class="pagination" aria-label="留言分頁">
+      {{if .CommentPrev}}<a class="button secondary" rel="prev" href="{{.CommentPrev}}">← 上一頁</a>{{end}}
+      <span aria-current="page">第 {{.CommentPage}} / {{.CommentPages}} 頁</span>
+      {{if .CommentNext}}<a class="button secondary" rel="next" href="{{.CommentNext}}">下一頁 →</a>{{end}}
+    </nav>
+    {{end}}
+  </section>
+  {{end}}
+</section>
+{{end}}{{end}}
+
+{{define "friends"}}
+<section class="friends-section friends" id="friends" data-page="{{.Friends.Page}}" data-page-size="{{.Friends.PageSize}}" data-sort="{{.Friends.Sort}}" data-direction="{{.Friends.Direction}}">
+<header class="friends-head"><h2 class="label">友人帳<span class="label-en">Friends</span></h2></header>
+<form class="friends-filters" method="get" action="{{or .PageURL "/links"}}#friends">
+{{$list := .Friends}}
+<label>排序<select name="sort">{{range .Reading.AllowedLinksSorts}}<option value="{{.}}" {{if eq . $list.Sort}}selected{{end}}>{{if eq . "name"}}名稱{{else if eq . "created"}}加入時間{{else if eq . "category"}}分類{{else}}隨機{{end}}</option>{{end}}</select></label>
+{{if .Reading.AllowLinksDirectionOverride}}<label>順序<select name="direction"><option value="asc" {{if eq $list.Direction "asc"}}selected{{end}}>升序</option><option value="desc" {{if eq $list.Direction "desc"}}selected{{end}}>降序</option></select></label>{{end}}
+{{if .Reading.AllowLinksCategoryFilter}}<label>分類<select name="category"><option value="">所有分類</option>{{range $list.Categories}}<option value="{{.}}" {{if eq . $list.Category}}selected{{end}}>{{.}}</option>{{end}}</select></label>{{end}}
+{{if $list.Seed}}<input type="hidden" name="seed" value="{{$list.Seed}}">{{end}}<button type="submit" class="secondary" data-friends-submit>套用</button></form>
+<div class="friends-grid">{{range .Friends.Snapshot}}
+<article class="friend-card{{if .CardTemplate}} friend-card--special friend-card--{{.CardTemplate}}{{end}}" data-friend-name="{{.Name}}" data-category="{{.Category}}" data-created="{{.CreatedAt.UnixMilli}}" data-order="{{.SortOrder}}"{{if .CardTemplate}} data-card-template="{{.CardTemplate}}"{{end}} {{if not (index $.FriendsVisible .ID)}}hidden{{end}}>
+{{if .PreviewURL}}<a class="friend-preview-link" href="{{.URL}}" {{if $.ExternalNewTab}}target="_blank" rel="noopener noreferrer"{{end}} tabindex="-1" aria-hidden="true"><img class="friend-preview" src="{{.PreviewURL}}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>{{else}}<span class="friend-band" aria-hidden="true"></span>{{end}}
+<div class="friend-heading">{{if eq .CardTemplate "hoshivel"}}<span class="friend-mark friend-mark--hoshivel" aria-hidden="true"><svg viewBox="0 0 64 64"><g class="orbit-a"><ellipse cx="32" cy="32" rx="12" ry="23.5" transform="rotate(24 32 32)" fill="none" stroke-width="2.4"/><circle cx="27.3" cy="17.2" r="2.4"/></g><g class="orbit-b"><ellipse cx="32" cy="32" rx="24" ry="10.5" transform="rotate(-24 32 32)" fill="none" stroke-width="2.4"/><circle cx="45.6" cy="18.4" r="2.4"/></g><g class="star-core"><path d="M32 17.6 Q33.5 30.5 45.4 32 Q33.5 33.5 32 46.4 Q30.5 33.5 18.6 32 Q30.5 30.5 32 17.6 Z"/><circle cx="32" cy="32" r="2"/></g></svg></span>{{else if eq .CardTemplate "shattered-realms"}}<span class="friend-mark friend-mark--sr" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="sr-mark-{{.ID}}" x1="0" y1="0" x2="1" y2="1"><stop class="sr-stop-1" offset="0" stop-color="#7b96f0"/><stop class="sr-stop-2" offset="0.45" stop-color="#5d7ae8"/><stop class="sr-stop-3" offset="1" stop-color="#8c6be6"/></linearGradient></defs><path class="sr-outer" d="M16 3 L29 16 L16 29 L3 16 Z" fill="none" stroke="url(#sr-mark-{{.ID}})" stroke-width="1.5"/><path class="sr-inner" d="M16 8.5 L23.5 16 L16 23.5 L8.5 16 Z" fill="url(#sr-mark-{{.ID}})"/></svg></span>{{else if eq .CardTemplate "celestial-star"}}<span class="friend-avatar-wrap">{{if .AvatarURL}}<img class="friend-avatar" src="{{.AvatarURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{else if .IconURL}}<img class="friend-avatar" src="{{.IconURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{else}}<span class="friend-placeholder" aria-hidden="true">✦</span>{{end}}<svg class="friend-orbit-ring" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="30" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4"/><circle cx="32" cy="2" r="2.2" fill="currentColor"/></svg></span>{{else if .AvatarURL}}<img class="friend-avatar" src="{{.AvatarURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{else if .IconURL}}<img class="friend-avatar" src="{{.IconURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{else}}<span class="friend-placeholder" aria-hidden="true">✦</span>{{end}}<h3><a href="{{.URL}}" {{if $.ExternalNewTab}}target="_blank" rel="noopener noreferrer"{{end}}>{{.Name}}</a></h3></div>
+<p>{{.Description}}</p><div class="friend-meta"><span>{{.Category}}</span>{{if .RSSURL}}<a href="{{.RSSURL}}" {{if $.ExternalNewTab}}target="_blank" rel="noopener noreferrer"{{end}}>RSS</a>{{end}}</div>
+</article>{{end}}</div>
+<p class="muted" data-friends-empty role="status" {{if .Friends.Items}}hidden{{end}}>這個分類暫時沒有友鏈。</p>
+<nav class="pagination" aria-label="友鏈分頁" {{if not (or .FriendsPrevious .FriendsNext)}}hidden{{end}}>
+<a href="{{or .FriendsPrevious "#friends"}}" data-friends-previous {{if not .FriendsPrevious}}hidden{{end}}>← 上一頁</a>
+<span data-friends-page aria-live="polite">{{.Friends.Page}}</span>
+<a href="{{or .FriendsNext "#friends"}}" data-friends-next {{if not .FriendsNext}}hidden{{end}}>下一頁 →</a>
+</nav>
+</section>
+{{end}}
+
+{{define "site-notices-banner"}}{{if .BannerNotices}}<section class="site-notices-banner" data-notices-region="banner" aria-label="站點橫幅通知">{{range .BannerNotices}}<div class="site-notice-banner" data-site-notice data-notice-id="{{.ID}}" data-notice-ack="{{.AckVersion}}" data-notice-kind="banner" data-tone="{{.Tone}}" role="region"{{if .Title}} aria-label="{{.Title}}"{{end}}>
+  <div class="site-notice-banner__inner">
+    <span class="site-notice__dot" aria-hidden="true"></span>
+    <div class="site-notice-banner__content">{{if .Title}}<strong class="site-notice-banner__title">{{.Title}}</strong>{{end}}{{if .HTML}}<div class="site-notice__body">{{.HTML}}</div>{{end}}</div>
+    {{if and .ActionLabel .ActionURL}}<a class="site-notice__action" href="{{.ActionURL}}"{{if and .ActionExternal $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else if .ActionExternal}} rel="noopener noreferrer"{{end}}>{{.ActionLabel}}{{if .ActionExternal}}<span class="site-notice__ext" aria-hidden="true">↗</span>{{end}}</a>{{end}}
+    {{if .Dismissible}}<button type="button" class="site-notice__dismiss" data-notice-dismiss aria-label="關閉這則橫幅通知"><span aria-hidden="true">×</span></button>{{end}}
+  </div>
+</div>{{end}}</section>{{end}}{{end}}
+
+{{define "site-notices-hero"}}{{if .HeroNotices}}<section class="site-notices-hero" data-notices-region="hero" aria-label="首屏公告">{{range .HeroNotices}}<article class="site-notice-hero" data-site-notice data-notice-id="{{.ID}}" data-notice-ack="{{.AckVersion}}" data-notice-kind="hero" data-tone="{{.Tone}}">
+  <header class="site-notice-hero__head">
+    <span class="site-notice__pill">{{if eq .Tone "danger"}}重要警告{{else if eq .Tone "warning"}}提醒注意{{else if eq .Tone "accent"}}重點公告{{else}}站點公告{{end}}</span>
+    {{if .Title}}<h2 class="site-notice-hero__title">{{.Title}}</h2>{{end}}
+    {{if .Dismissible}}<button type="button" class="site-notice__dismiss" data-notice-dismiss aria-label="關閉這則公告"><span aria-hidden="true">×</span></button>{{end}}
+  </header>
+  {{if .HTML}}<div class="site-notice__body prose">{{.HTML}}</div>{{end}}
+  {{if and .ActionLabel .ActionURL}}<div class="site-notice-hero__actions"><a class="button secondary site-notice__cta" href="{{.ActionURL}}"{{if and .ActionExternal $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else if .ActionExternal}} rel="noopener noreferrer"{{end}}>{{.ActionLabel}}{{if .ActionExternal}}<span class="site-notice__ext" aria-hidden="true">↗</span>{{end}}</a></div>{{end}}
+</article>{{end}}</section>{{end}}{{end}}
+
+{{define "site-notices-fullscreen"}}{{if .FullscreenNotices}}{{range .FullscreenNotices}}<dialog class="site-notice-modal" data-site-notice data-notice-id="{{.ID}}" data-notice-ack="{{.AckVersion}}" data-notice-kind="fullscreen" data-notice-dismissible="{{if .Dismissible}}true{{else}}false{{end}}"{{if not .Dismissible}} closedby="none"{{end}} data-tone="{{.Tone}}" aria-labelledby="notice-modal-title-{{.ID}}" aria-modal="true">
+  <div class="site-notice-modal__card">
+    <header class="site-notice-modal__head">
+      <span class="site-notice__pill">{{if eq .Tone "danger"}}重要公告{{else if eq .Tone "warning"}}請先確認{{else if eq .Tone "accent"}}站點通知{{else}}公告確認{{end}}</span>
+      {{if .Dismissible}}<button type="button" class="site-notice__dismiss" data-notice-dismiss aria-label="略過此通知"><span aria-hidden="true">×</span></button>{{end}}
+    </header>
+    <h2 class="site-notice-modal__title" id="notice-modal-title-{{.ID}}">{{.Title}}</h2>
+    {{if .HTML}}<div class="site-notice__body prose">{{.HTML}}</div>{{end}}
+    <footer class="site-notice-modal__actions">
+      {{if and .ActionLabel .ActionURL}}<a class="button secondary site-notice__cta" href="{{.ActionURL}}"{{if and .ActionExternal $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else if .ActionExternal}} rel="noopener noreferrer"{{end}}>{{.ActionLabel}}{{if .ActionExternal}}<span class="site-notice__ext" aria-hidden="true">↗</span>{{end}}</a>{{end}}
+      <button type="button" class="button site-notice-modal__confirm" data-notice-confirm>{{or .ConfirmLabel "我已知悉"}}</button>
+    </footer>
+  </div>
+</dialog>{{end}}<noscript><section class="site-notices-hero site-notices-noscript" aria-label="重要確認公告">{{range .FullscreenNotices}}<article class="site-notice-hero" data-tone="{{.Tone}}">
+  <header class="site-notice-hero__head"><span class="site-notice__pill">重要公告</span><h2 class="site-notice-hero__title">{{.Title}}</h2></header>
+  {{if .HTML}}<div class="site-notice__body prose">{{.HTML}}</div>{{end}}
+  {{if and .ActionLabel .ActionURL}}<div class="site-notice-hero__actions"><a class="button secondary site-notice__cta" href="{{.ActionURL}}"{{if and .ActionExternal $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else if .ActionExternal}} rel="noopener noreferrer"{{end}}>{{.ActionLabel}}{{if .ActionExternal}}<span class="site-notice__ext" aria-hidden="true">↗</span>{{end}}</a></div>{{end}}
+</article>{{end}}</section></noscript>{{end}}{{end}}

@@ -1,0 +1,31 @@
+[Unit]
+Description=Hoshiki personal publishing service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hoshiki
+Group=hoshiki
+WorkingDirectory=/var/lib/hoshiki
+ExecStart=/opt/hoshiki/hoshiki serve --config /etc/hoshiki/config.yaml --secrets /etc/hoshiki/secrets.yaml
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+Environment=GOMEMLIMIT=256MiB
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/hoshiki
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=512M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

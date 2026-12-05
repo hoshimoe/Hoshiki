@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Hoshiki backup
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 Asia/Tokyo
+Persistent=true
+Unit=hoshiki-backup.service
+
+[Install]
+WantedBy=timers.target

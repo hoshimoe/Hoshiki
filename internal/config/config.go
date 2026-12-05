@@ -1,0 +1,312 @@
+// Package config loads the site's non-secret and secret settings independently.
+package config
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Admin struct {
+	Issuer  string `yaml:"issuer" json:"issuer"`
+	Subject string `yaml:"subject" json:"subject"`
+}
+
+type OIDC struct {
+	Issuer   string   `yaml:"issuer"`
+	ClientID string   `yaml:"client_id"`
+	Scopes   []string `yaml:"scopes"`
+	// DisplayName names the identity provider on the sign-in page, for example
+	// "Hoshi ID". Without it the page uses generic sign-in wording.
+	DisplayName string `yaml:"display_name"`
+}
+
+// PublicCSP lists extra origins that public HTML pages may load scripts from
+// and send requests to, such as an analytics beacon the ingress injects. Sign-in,
+// account, management, notification and API responses never include them.
+type PublicCSP struct {
+	ScriptSrc  []string `yaml:"script_src"`
+	ConnectSrc []string `yaml:"connect_src"`
+}
+
+type Secrets struct {
+	DatabaseDSN       string            `yaml:"database_dsn" json:"-"`
+	SMTPPassword      string            `yaml:"smtp_password" json:"-"`
+	OIDCClientSecret  string            `yaml:"oidc_client_secret" json:"-"`
+	TokenKey          string            `yaml:"token_key" json:"-"`
+	TokenKeyVersion   string            `yaml:"token_key_version" json:"-"`
+	PreviousTokenKeys map[string]string `yaml:"previous_token_keys" json:"-"`
+	IPHashKey         string            `yaml:"ip_hash_key" json:"-"`
+}
+
+type Config struct {
+	Notify               Notify    `yaml:"notify"`
+	Listen               string    `yaml:"listen"`
+	PublicURL            string    `yaml:"public_url"`
+	Title                string    `yaml:"title"`
+	Tagline              string    `yaml:"tagline"`
+	Author               string    `yaml:"author"`
+	Description          string    `yaml:"description"`
+	Timezone             string    `yaml:"timezone"`
+	DatabasePath         string    `yaml:"database_path"`
+	DatabaseDriver       string    `yaml:"database_driver"`
+	MediaDir             string    `yaml:"media_dir"`
+	Theme                string    `yaml:"theme"`
+	ThemesDir            string    `yaml:"themes_dir"`
+	PluginsDir           string    `yaml:"plugins_dir"`
+	HomePageSize         int       `yaml:"home_page_size"`
+	SearchMode           string    `yaml:"search_mode"`
+	TrustedProxies       []string  `yaml:"trusted_proxies"`
+	PublicCSP            PublicCSP `yaml:"public_csp"`
+	Admins               []Admin   `yaml:"admins"`
+	OIDC                 OIDC      `yaml:"oidc"`
+	Setup                Setup     `yaml:"setup"`
+	SingleNode           bool      `yaml:"single_node"`
+	Development          bool      `yaml:"development"`
+	SessionIdleMinutes   int       `yaml:"session_idle_minutes"`
+	SessionAbsoluteHours int       `yaml:"session_absolute_hours"`
+	Secrets              Secrets   `yaml:"-" json:"-"`
+}
+
+// Sign-in lifetime. A session ends after the idle period without requests or
+// at the absolute limit, whichever comes first. Management requests still
+// refresh and introspect the provider token, so revocation at the identity
+// provider takes effect regardless of the site session length.
+const (
+	DefaultSessionIdleMinutes   = 7 * 24 * 60
+	DefaultSessionAbsoluteHours = 30 * 24
+	MaxSessionIdleMinutes       = 30 * 24 * 60
+	MaxSessionAbsoluteHours     = 90 * 24
+)
+
+func Defaults() Config {
+	return Config{Listen: "127.0.0.1:26820", PublicURL: "http://localhost:26820", Title: "Hoshiki", Author: "Hoshi", Timezone: "Asia/Taipei", DatabasePath: "data/hoshiki.db", MediaDir: "data/media", Theme: "paper", HomePageSize: 7, SearchMode: "client", SingleNode: true, Development: true, SessionIdleMinutes: DefaultSessionIdleMinutes, SessionAbsoluteHours: DefaultSessionAbsoluteHours, OIDC: OIDC{Scopes: []string{"openid", "profile", "offline_access"}}, Secrets: Secrets{TokenKeyVersion: "v1"}}
+}
+
+func decodeFile(path string, out any) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open configuration: %w", err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return errors.New("configuration exceeds the size limit or cannot be read")
+	}
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	d.KnownFields(true)
+	if err = d.Decode(out); err != nil {
+		return errors.New("configuration contains invalid syntax, types or unknown fields")
+	}
+	var extra any
+	if err = d.Decode(&extra); err != io.EOF {
+		return errors.New("configuration must contain exactly one document")
+	}
+	return nil
+}
+
+func Load(path, secretsPath string) (Config, error) {
+	c := Defaults()
+	if path != "" {
+		if err := decodeFile(path, &c); err != nil {
+			return c, err
+		}
+	}
+	if secretsPath != "" {
+		stat, err := os.Stat(secretsPath)
+		if err != nil {
+			return c, errors.New("cannot read secrets file")
+		}
+		if runtime.GOOS != "windows" && stat.Mode().Perm()&0077 != 0 {
+			return c, errors.New("secrets file must be accessible only by its owner")
+		}
+		if err = decodeFile(secretsPath, &c.Secrets); err != nil {
+			return c, err
+		}
+	}
+	c.PublicURL = strings.TrimSuffix(c.PublicURL, "/")
+	c.Setup.AdminEmail = strings.ToLower(strings.TrimSpace(c.Setup.AdminEmail))
+	return c, c.Validate()
+}
+
+func (c Config) AuthEnabled() bool { return c.OIDC.Issuer != "" && c.OIDC.ClientID != "" }
+func Key(value string) ([]byte, error) {
+	encoding := base64.StdEncoding.Strict()
+	if !strings.HasSuffix(value, "=") {
+		encoding = base64.RawStdEncoding.Strict()
+	}
+	b, err := encoding.DecodeString(value)
+	if err != nil || len(b) != 32 {
+		return nil, errors.New("secret key must be base64 encoded 32 bytes")
+	}
+	return b, nil
+}
+func (c Config) Validate() error {
+	if c.SearchMode != "" && c.SearchMode != "client" && c.SearchMode != "server" {
+		return errors.New("search_mode must be client or server")
+	}
+	if c.HomePageSize < 1 || c.HomePageSize > 30 {
+		return errors.New("home_page_size must be between 1 and 30")
+	}
+	if err := c.Notify.Validate(c.Secrets); err != nil {
+		return err
+	}
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("public_url must be an absolute origin")
+	}
+	if u.Scheme != "https" && !(c.Development && u.Scheme == "http" && loopback(u.Hostname())) {
+		return errors.New("public_url requires HTTPS outside loopback development")
+	}
+	h, _, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return errors.New("listen must include host and port")
+	}
+	if c.Development && !loopback(h) {
+		return errors.New("development must listen on loopback")
+	}
+	if c.DatabaseDriver != "" && c.DatabaseDriver != "sqlite" && c.DatabaseDriver != "postgres" && c.DatabaseDriver != "mysql" && c.DatabaseDriver != "external" {
+		return errors.New("unsupported database_driver")
+	}
+	local := c.DatabaseDriver == "" || c.DatabaseDriver == "sqlite"
+	if local && !c.SingleNode {
+		return errors.New("SQLite deployment requires single_node: true")
+	}
+	if local && c.DatabasePath == "" || c.MediaDir == "" {
+		return errors.New("database_path and media_dir are required")
+	}
+	if (c.DatabaseDriver == "postgres" || c.DatabaseDriver == "mysql") && c.Secrets.DatabaseDSN == "" {
+		return errors.New("database_dsn is required in the secrets file")
+	}
+	if (local || c.DatabaseDriver == "external") && c.Secrets.DatabaseDSN != "" {
+		return errors.New("database_dsn is only used by SQL server backends")
+	}
+	if _, err = time.LoadLocation(c.Timezone); err != nil {
+		return errors.New("unknown timezone")
+	}
+	if c.SessionIdleMinutes < 1 || c.SessionIdleMinutes > MaxSessionIdleMinutes || c.SessionAbsoluteHours < 1 || c.SessionAbsoluteHours > MaxSessionAbsoluteHours {
+		return errors.New("session duration is out of range")
+	}
+	for _, p := range c.TrustedProxies {
+		if _, _, err = net.ParseCIDR(p); err != nil {
+			return errors.New("trusted_proxies must contain CIDR networks")
+		}
+	}
+	for _, sources := range [][]string{c.PublicCSP.ScriptSrc, c.PublicCSP.ConnectSrc} {
+		if len(sources) > 16 {
+			return errors.New("public_csp allows at most 16 origins per directive")
+		}
+		for _, source := range sources {
+			if !cspOrigin(source) {
+				return errors.New("public_csp entries must be exact https origins such as https://analytics.example.com")
+			}
+		}
+	}
+	if len(c.OIDC.DisplayName) > 80 || strings.ContainsAny(c.OIDC.DisplayName, "\r\n") {
+		return errors.New("oidc.display_name must be one line of at most 80 bytes")
+	}
+	if err := c.validateSetup(); err != nil {
+		return err
+	}
+	if (c.OIDC.Issuer == "") != (c.OIDC.ClientID == "") {
+		return errors.New("OIDC issuer and client_id must be configured together")
+	}
+	if c.AuthEnabled() {
+		issuer, err := url.Parse(c.OIDC.Issuer)
+		if err != nil || issuer.Host == "" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" || strings.HasSuffix(c.OIDC.Issuer, "/") {
+			return errors.New("invalid OIDC issuer")
+		}
+		if issuer.Scheme != "https" && !(c.Development && issuer.Scheme == "http" && loopback(issuer.Hostname())) {
+			return errors.New("OIDC issuer requires HTTPS")
+		}
+		if c.Secrets.OIDCClientSecret == "" {
+			return errors.New("OIDC client secret is required")
+		}
+		found := false
+		for _, s := range c.OIDC.Scopes {
+			if s == "openid" {
+				found = true
+			}
+			if strings.ContainsAny(s, " \t\r\n") {
+				return errors.New("invalid OIDC scope")
+			}
+		}
+		if !found {
+			return errors.New("OIDC scopes must include openid")
+		}
+	}
+	if c.AuthEnabled() {
+		if err := c.validateSessionKeys(); err != nil {
+			return err
+		}
+	}
+	for _, a := range c.Admins {
+		if strings.TrimSpace(a.Issuer) == "" || strings.TrimSpace(a.Subject) == "" || strings.ContainsAny(a.Issuer+a.Subject, "\r\n\x00") {
+			return errors.New("admins must name an exact provider namespace and subject")
+		}
+	}
+	return nil
+}
+
+func (c Config) validateSessionKeys() error {
+	tokenKey, err := Key(c.Secrets.TokenKey)
+	if err != nil {
+		return err
+	}
+	ipHashKey, err := Key(c.Secrets.IPHashKey)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(tokenKey, ipHashKey) {
+		return errors.New("token and IP hash keys must be different")
+	}
+	if !validKeyVersion(c.Secrets.TokenKeyVersion) {
+		return errors.New("token_key_version must contain 1 to 32 letters, digits, underscores or hyphens")
+	}
+	for version, value := range c.Secrets.PreviousTokenKeys {
+		if !validKeyVersion(version) || version == c.Secrets.TokenKeyVersion {
+			return errors.New("invalid previous token key version")
+		}
+		if _, err := Key(value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validKeyVersion(version string) bool {
+	if len(version) < 1 || len(version) > 32 {
+		return false
+	}
+	for _, char := range version {
+		if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '_' || char == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// cspOrigin accepts only an exact https origin. A keyword, wildcard, path or
+// separator could otherwise widen or break the policy the value is joined into.
+func cspOrigin(value string) bool {
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	return value == "https://"+u.Host && !strings.ContainsAny(u.Host, "*;,'\" \t")
+}

@@ -1,0 +1,65 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - run: test -z "$(gofmt -l cmd internal app authstate identity storage notification modules moduledata moduleapi adminui permissions)"
+      - run: python3 tools/check-public-boundary.py
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go test ./...
+      - run: npm ci --ignore-scripts && npm test
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - run: CGO_ENABLED=0 go build -trimpath ./cmd/hoshiki
+      - run: python3 tools/check-public-boundary.py --binary hoshiki
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s --health-timeout 5s --health-retries 15
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_ROOT_HOST: '%'
+        ports: [3306:3306]
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -ptest"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - name: PostgreSQL repository contracts
+        run: go test -count=1 ./internal/store
+        env:
+          HOSHIKI_TEST_DATABASE_DRIVER: postgres
+          HOSHIKI_TEST_DATABASE_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+      - name: MySQL repository contracts
+        run: go test -count=1 ./internal/store
+        env:
+          HOSHIKI_TEST_DATABASE_DRIVER: mysql
+          HOSHIKI_TEST_DATABASE_DSN: root:test@tcp(localhost:3306)/mysql

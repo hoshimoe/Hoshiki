@@ -1,0 +1,412 @@
+{{define "admin-view-posts"}}{{template "admin-entry-list" "post"}}{{end}}
+{{define "admin-view-pages"}}{{template "admin-entry-list" "page"}}{{end}}
+
+{{define "admin-entry-list"}}{{$page := eq . "page"}}
+<div class="hk-page" data-entry-list="{{.}}">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">{{if $page}}頁面{{else}}文章{{end}}</h1>
+      <p class="hk-page__desc">{{if $page}}獨立頁面，例如關於、友鏈、歸檔或自訂版面，可在「設定與工具」設為首頁或導覽項目。{{else}}部落格文章。草稿只有作者與管理者看得到，發佈後才會出現在站前。{{end}}</p>
+    </div>
+    <div class="hk-page__actions">
+      <a class="hk-btn hk-btn--primary" href="#/entries/new/{{.}}" data-entry-new="{{.}}" data-requires="entries.create">新增{{if $page}}頁面{{else}}文章{{end}}</a>
+    </div>
+  </header>
+  <aside class="hk-resume" data-editor-resume hidden>
+    <p class="hk-resume__text" data-editor-resume-text>你有一篇正在編輯的內容。</p>
+    <a class="hk-btn hk-btn--sm" href="#/entries/editor" data-editor-resume-link>繼續編輯</a>
+  </aside>
+  <div class="hk-toolbar">
+    <div class="hk-tabs" role="group" aria-label="依狀態篩選" data-entry-status-tabs>
+      <button type="button" class="hk-tab" data-status="active" aria-pressed="true">全部<span class="hk-count" data-count="active"></span></button>
+      <button type="button" class="hk-tab" data-status="published" aria-pressed="false">已發佈<span class="hk-count" data-count="published"></span></button>
+      <button type="button" class="hk-tab" data-status="draft" aria-pressed="false">草稿<span class="hk-count" data-count="draft"></span></button>
+      <button type="button" class="hk-tab" data-status="trash" aria-pressed="false">垃圾桶<span class="hk-count" data-count="trash"></span></button>
+    </div>
+    <div class="hk-segmented" role="group" aria-label="作者範圍" data-entry-scope data-requires="entries.edit_all">
+      <button type="button" data-scope="all" aria-pressed="true">所有作者</button>
+      <button type="button" data-scope="mine" aria-pressed="false">只看我的</button>
+    </div>
+    <p class="hk-scope-note" data-entry-scope-note hidden>只列出你撰寫的{{if $page}}頁面{{else}}文章{{end}}。</p>
+  </div>
+  <form class="hk-filters" data-entry-filters role="search" aria-label="搜尋{{if $page}}頁面{{else}}文章{{end}}">
+    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋</span><input class="hk-input" type="search" name="q" maxlength="160" placeholder="標題或內文" autocomplete="off"></label>
+    <label class="hk-field" data-entry-author-filter hidden><span class="hk-field__label">作者</span><select class="hk-select" name="author"><option value="">所有作者</option></select></label>
+    {{if not $page}}<label class="hk-field"><span class="hk-field__label">分類</span><select class="hk-select" name="category"><option value="">所有分類</option></select></label>{{end}}
+    <label class="hk-field"><span class="hk-field__label">置頂</span><select class="hk-select" name="pinned"><option value="">全部</option><option value="pinned">僅置頂</option><option value="unpinned">未置頂</option></select></label>
+    <label class="hk-field"><span class="hk-field__label">排序</span><select class="hk-select" name="sort"><option value="">預設（置頂與優先級）</option><option value="published_desc">最新發佈</option><option value="published_asc">最早發佈</option><option value="priority_desc">優先級由高到低</option><option value="updated_desc">最近更新</option></select></label>
+    <label class="hk-field hk-field--narrow"><span class="hk-field__label">每頁</span><select class="hk-select" name="limit"><option>20</option><option>50</option><option>100</option></select></label>
+  </form>
+  <div class="hk-table-wrap" data-entry-table>
+    <table class="hk-table hk-table--entries">
+      <thead><tr>
+        <th scope="col" class="hk-col-title">標題</th>
+        <th scope="col" class="hk-col-status">狀態</th>
+        <th scope="col" class="hk-col-author" data-col="author">作者</th>
+        <th scope="col" class="hk-col-meta">{{if $page}}樣板{{else}}分類{{end}}</th>
+        <th scope="col" class="hk-col-date">更新</th>
+        <th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th>
+      </tr></thead>
+      <tbody data-entry-rows></tbody>
+    </table>
+  </div>
+  <div class="hk-empty" data-entry-empty hidden><p class="hk-empty__text" data-entry-empty-text></p><div class="hk-empty__actions" data-entry-empty-actions></div></div>
+  <nav class="hk-pager" data-entry-pager aria-label="分頁" hidden>
+    <span class="hk-pager__info" data-entry-page-info></span>
+    <div class="hk-pager__buttons"><button type="button" class="hk-btn hk-btn--sm" data-entry-prev>上一頁</button><button type="button" class="hk-btn hk-btn--sm" data-entry-next>下一頁</button></div>
+  </nav>
+  <p class="hk-status" role="status" data-entry-status></p>
+</div>
+{{end}}
+
+{{define "admin-view-editor"}}
+<form id="editor" class="hk-editor" novalidate>
+  <input type="hidden" name="id">
+  <header id="editor-status-bar" class="hk-editor__bar" tabindex="-1">
+    <a class="hk-btn hk-btn--ghost hk-btn--sm hk-editor__back" href="#/entries/posts" data-editor-back><span aria-hidden="true">←</span> <span data-editor-back-label>文章列表</span></a>
+    <div class="hk-editor__identity">
+      <strong id="editor-current-title" class="hk-editor__title">未命名文章</strong>
+      <div class="hk-editor__badges">
+        <span id="editor-kind-badge" class="hk-badge">文章</span>
+        <span id="editor-state-badge" class="hk-badge" data-entry-state="new">未保存新稿</span>
+        <span id="editor-save-pill" class="hk-badge" data-save-state="idle">尚未編輯</span>
+      </div>
+    </div>
+    <div class="hk-editor__actions">
+      <div class="hk-segmented hk-editor__modes" role="group" aria-label="編輯檢視" data-editor-modes>
+        <button type="button" data-editor-mode="write" aria-pressed="true">撰寫</button>
+        <button type="button" data-editor-mode="preview" aria-pressed="false">預覽</button>
+        <button type="button" data-editor-mode="split" aria-pressed="false" class="hk-editor__split-mode">並排</button>
+      </div>
+      <button id="editor-save" type="submit" class="hk-btn">保存草稿</button>
+      <button id="publish" type="button" class="hk-btn hk-btn--primary" data-requires="entries.publish">發佈文章</button>
+      <details class="hk-more" data-editor-more>
+        <summary class="hk-btn hk-btn--icon" aria-label="更多操作" title="更多操作"><span aria-hidden="true">⋯</span></summary>
+        <div class="hk-menu hk-menu--end" role="menu">
+          <a id="editor-view-public" class="hk-menu__item" role="menuitem" href="/" target="_blank" rel="noopener" hidden>檢視公開頁面</a>
+          <button id="export-draft" class="hk-menu__item" type="button" role="menuitem">下載原稿</button>
+          <button id="editor-reload" class="hk-menu__item" type="button" role="menuitem" hidden>載入伺服器版本</button>
+          <button id="withdraw" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>撤下</button>
+          <button id="restore" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>還原</button>
+          <button id="trash" class="hk-menu__item hk-menu__item--danger" type="button" role="menuitem" data-requires="entries.publish" hidden>移至垃圾桶</button>
+        </div>
+      </details>
+    </div>
+  </header>
+  <p id="save-status" class="hk-editor__status" role="status" data-save-state="idle">尚未編輯</p>
+  <div class="hk-editor__layout">
+    <div class="hk-editor__main">
+      <label class="hk-editor__title-field"><span class="hk-sr">標題</span><input class="hk-editor__title-input" name="title" required maxlength="300" placeholder="輸入標題" autocomplete="off"></label>
+      <div class="hk-editor__panes" data-editor-panes data-mode="write">
+        <div class="hk-editor__source" data-editor-source>
+          <label class="hk-editor__body"><span class="hk-sr">內容</span><textarea name="body" rows="24" spellcheck="false" placeholder="開始寫作…支援 Markdown"></textarea></label>
+          <details id="editor-plugins" class="hk-disclosure"><summary>外掛短碼</summary><div id="editor-plugin-list" class="hk-row"></div><p id="editor-plugin-status" class="hk-status" role="status"></p></details>
+        </div>
+        <section id="editor-preview-panel" class="hk-editor__preview" aria-labelledby="editor-preview-title" hidden>
+          <header class="hk-editor__preview-head"><h2 id="editor-preview-title">內容預覽</h2><button id="preview" type="button" class="hk-btn hk-btn--sm">更新預覽</button></header>
+          <p id="editor-preview-status" class="hk-status" role="status"></p>
+          <div id="preview-content" class="prose" hidden></div>
+        </section>
+      </div>
+    </div>
+    <aside class="hk-editor__side" aria-label="文章設定">
+      <details id="editor-group-publishing" class="hk-card hk-card--collapsible" open>
+        <summary class="hk-card__head"><span class="hk-card__title">發佈</span><span class="hk-card__summary" data-editor-summary="publishing"></span></summary>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-field"><span class="hk-field__label">可見性</span><select class="hk-select" name="visibility"><option value="public">公開</option><option value="private">私人（只有後臺可見）</option></select></label>
+          <label class="hk-field"><span class="hk-field__label">發佈時間</span><input class="hk-input" name="published_at" type="datetime-local"><span class="hk-field__hint">決定排序與顯示日期，可設為過去的時間。</span></label>
+          <div class="hk-checks">
+            <label class="hk-check"><input type="checkbox" name="is_pinned"><span>置頂顯示</span></label>
+          </div>
+          <label class="hk-field"><span class="hk-field__label">置頂權重</span><input class="hk-input" name="pinned" type="number" min="0" max="100000" value="0" step="1"><span class="hk-field__hint">大於 0 即為置頂，數字越大越前面（0 為不置頂）。</span></label>
+          <label class="hk-field"><span class="hk-field__label">文章優先級</span><input class="hk-input" name="priority" type="number" min="-100000" max="100000" value="0" step="1"><span class="hk-field__hint">同層級文章依優先級由高到低排序（預設 0，負數可下沉；置頂永遠高於未置頂）。</span></label>
+          <div class="hk-checks">
+            <label class="hk-check"><input type="checkbox" name="allow_comments" checked><span>開放留言</span></label>
+            <label class="hk-check"><input type="checkbox" name="allow_feed" checked><span>列入 RSS</span></label>
+          </div>
+        </div>
+      </details>
+      <details id="editor-group-url" class="hk-card hk-card--collapsible" open>
+        <summary class="hk-card__head"><span class="hk-card__title">網址與格式</span><span class="hk-card__summary" data-editor-summary="url"></span></summary>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-field"><span class="hk-field__label">網址 slug</span><span class="hk-input-group"><span class="hk-input-group__prefix" aria-hidden="true">/</span><input class="hk-input hk-mono" name="slug" required maxlength="180" autocomplete="off"></span><span class="hk-field__hint" data-editor-slug-hint>公開網址的最後一段，必填。</span></label>
+          <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-editor-slug-from-title>由標題產生</button>
+          <label class="hk-field"><span class="hk-field__label">類型</span><select class="hk-select" name="kind"><option value="post">文章</option><option value="page">頁面</option></select></label>
+          <label class="hk-field"><span class="hk-field__label">正文格式</span><select class="hk-select" name="format"><option value="markdown">Markdown</option><option value="html">HTML</option></select></label>
+          <label class="hk-field" hidden><span class="hk-field__label">頁面樣板</span><select class="hk-select" name="page_template">
+            <option value="">一般頁面（主題預設）</option><option value="builtin-home">首頁</option><option value="builtin-archive">歸檔</option><option value="builtin-friends">友鏈</option><option value="builtin-about">關於</option><option value="builtin-section">分類／板塊</option><option value="wide">寬版</option><option value="landing">封面頁</option>
+          </select></label>
+          <p id="page-template-hint" class="hk-field__hint" hidden></p>
+        </div>
+      </details>
+      <details id="editor-group-taxonomy" class="hk-card hk-card--collapsible" open>
+        <summary class="hk-card__head"><span class="hk-card__title">分類、標籤與摘要</span><span class="hk-card__summary" data-editor-summary="taxonomy"></span></summary>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-field" data-categories-freeform><span class="hk-field__label">分類</span><input class="hk-input" name="categories" placeholder="以逗號分隔" list="editor-category-suggestions" autocomplete="off"></label>
+          <datalist id="editor-category-suggestions"></datalist>
+          <div class="hk-field" data-page-category-wrap hidden>
+            <label class="hk-field"><span class="hk-field__label">頁面分類／板塊</span><select class="hk-select" name="page_category" id="editor-page-category"><option value="">全部已發佈文章（不篩選分類）</option></select></label>
+            <button type="button" id="editor-new-category" class="hk-btn hk-btn--sm hk-btn--ghost" data-requires="entries.create">新增分類</button>
+          </div>
+          <label class="hk-field"><span class="hk-field__label">標籤</span><input class="hk-input" name="tags" placeholder="以逗號分隔" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">摘要</span><textarea class="hk-textarea" name="excerpt" rows="3" placeholder="留空時自動擷取正文開頭"></textarea></label>
+        </div>
+      </details>
+      <details id="editor-group-media" class="hk-card hk-card--collapsible" open>
+        <summary class="hk-card__head"><span class="hk-card__title">封面與附件</span><span class="hk-card__summary" data-editor-summary="media"></span></summary>
+        <div class="hk-card__body hk-stack">
+          <input type="hidden" name="cover_media_id">
+          <figure id="cover-preview" class="hk-cover-preview" aria-label="文章封面" hidden></figure>
+          <div class="hk-row">
+            <button type="button" id="media-library-open" class="hk-btn hk-btn--sm" data-requires="media.manage">從圖片庫選擇</button>
+            <button type="button" id="cover-remove" class="hk-btn hk-btn--sm hk-btn--ghost" data-requires="media.manage" hidden>移除封面</button>
+          </div>
+          <label class="hk-field" data-requires="media.manage"><span class="hk-field__label">上傳並插入正文</span><input id="upload" class="hk-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,application/zip"><span class="hk-field__hint">圖片插入游標位置，其他檔案插入下載連結；單檔 10 MB 以內。</span></label>
+        </div>
+      </details>
+      <details id="editor-group-revisions" class="hk-card hk-card--collapsible">
+        <summary class="hk-card__head"><span class="hk-card__title">修訂歷史</span><span class="hk-card__summary" data-editor-summary="revisions">尚無修訂紀錄</span></summary>
+        <div class="hk-card__body"><div id="revisions" class="hk-revisions"></div></div>
+      </details>
+    </aside>
+  </div>
+  <dialog id="editor-category-dialog" class="hk-dialog" aria-labelledby="editor-category-dialog-title">
+    <header class="hk-dialog__head"><h2 id="editor-category-dialog-title">新增分類</h2><button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button></header>
+    <div class="hk-dialog__body hk-stack">
+      <label class="hk-field"><span class="hk-field__label">分類名稱</span><input class="hk-input" name="new_category_name" maxlength="200" placeholder="例如：技術筆記" autocomplete="off"></label>
+      <label class="hk-field"><span class="hk-field__label">網址 slug</span><input class="hk-input hk-mono" name="new_category_slug" maxlength="240" placeholder="例如：tech-notes" autocomplete="off"></label>
+      <p class="hk-form-status" role="status" data-editor-category-status></p>
+    </div>
+    <footer class="hk-dialog__foot"><button type="button" class="hk-btn" data-dialog-close>取消</button><button type="button" class="hk-btn hk-btn--primary" data-editor-category-create>建立並套用</button></footer>
+  </dialog>
+</form>
+<section class="hk-page hk-editor-missing" data-editor-missing aria-labelledby="editor-missing-title" hidden>
+  <div class="hk-empty">
+    <h1 id="editor-missing-title" class="hk-page__title" tabindex="-1">找不到內容</h1>
+    <p class="hk-empty__text">找不到這篇內容，可能已被刪除或沒有權限。</p>
+    <div class="hk-empty__actions">
+      <a class="hk-btn" href="#/entries/posts" data-editor-missing-back>回到列表</a>
+      <a class="hk-btn hk-btn--primary" href="#/entries/new/post" data-editor-missing-new data-requires="entries.create">新增文章</a>
+    </div>
+  </div>
+</section>
+{{end}}
+
+{{define "admin-view-categories"}}
+<div class="hk-page" data-category-manager>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">分類</h1>
+      <p class="hk-page__desc">分類用於站前分類頁、首頁與歸檔篩選，以及「分類／板塊」頁面樣板。</p>
+    </div>
+  </header>
+  <div class="hk-split">
+    <section class="hk-card" aria-labelledby="category-list-title">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="category-list-title">現有分類</h2><span class="hk-badge" data-category-total></span></header>
+      <div class="hk-table-wrap hk-table-wrap--flush"><table class="hk-table"><thead><tr><th scope="col">名稱</th><th scope="col">網址 slug</th><th scope="col">文章數</th></tr></thead><tbody id="admin-category-list"></tbody></table></div>
+      <div class="hk-empty" data-category-empty hidden><p class="hk-empty__text">目前還沒有分類。</p></div>
+      <p class="hk-status" role="status" data-category-status></p>
+    </section>
+    <form id="category-create-form" class="hk-card" aria-labelledby="category-create-title">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="category-create-title">新增分類</h2></header>
+      <div class="hk-card__body hk-stack">
+        <label class="hk-field"><span class="hk-field__label">分類名稱</span><input class="hk-input" name="name" maxlength="200" required placeholder="例如：技術筆記" autocomplete="off"></label>
+        <label class="hk-field"><span class="hk-field__label">網址 slug</span><input class="hk-input hk-mono" name="slug" maxlength="240" required placeholder="例如：tech-notes" autocomplete="off"><span class="hk-field__hint">字母、數字、連字號與底線；未修改時依名稱自動產生。</span></label>
+      </div>
+      <footer class="hk-card__foot"><button type="submit" id="category-create-submit" class="hk-btn hk-btn--primary">新增分類</button><p id="category-create-status" class="hk-form-status" role="status"></p></footer>
+    </form>
+  </div>
+</div>
+{{end}}
+
+{{define "admin-view-comments"}}
+<div class="hk-page" data-comment-moderation>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">留言</h1>
+      <p class="hk-page__desc">審核、隱藏或刪除留言，必要時暫停帳號留言。</p>
+    </div>
+    <div class="hk-page__actions">
+      {{if .CanManageSettings}}<a class="hk-btn" href="#/comments/settings" data-requires="settings.manage">留言設定</a>{{end}}
+      <button id="load-moderation" class="hk-btn" type="button">重新載入</button>
+    </div>
+  </header>
+  <p class="hk-policy-strip" data-comment-policy-strip hidden></p>
+  <div class="hk-toolbar">
+    <div class="hk-tabs" role="group" aria-label="依狀態篩選" data-comment-status-tabs>
+      <button type="button" class="hk-tab" data-status="" aria-pressed="true">全部</button>
+      <button type="button" class="hk-tab" data-status="pending" aria-pressed="false">待審核</button>
+      <button type="button" class="hk-tab" data-status="published" aria-pressed="false">公開</button>
+      <button type="button" class="hk-tab" data-status="hidden" aria-pressed="false">隱藏</button>
+      <button type="button" class="hk-tab" data-status="spam" aria-pressed="false">垃圾留言</button>
+      <button type="button" class="hk-tab" data-status="deleted" aria-pressed="false">已刪除</button>
+    </div>
+  </div>
+  <form id="admin-comment-filters" class="hk-filters" role="search" aria-label="搜尋留言" data-collapsed="true">
+    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋</span><input class="hk-input" name="q" type="search" maxlength="160" placeholder="作者或內容" autocomplete="off" enterkeyhint="search"></label>
+    <label class="hk-field" data-filter-extra><span class="hk-field__label">文章 ID</span><input class="hk-input hk-mono" name="entry" maxlength="64" placeholder="選填" autocomplete="off"></label>
+    <label class="hk-field hk-field--narrow" data-filter-extra><span class="hk-field__label">每頁</span><select class="hk-select" name="limit"><option>20</option><option>50</option><option>100</option></select></label>
+    <input type="hidden" name="status" value="">
+    <button type="submit" class="hk-btn">篩選</button>
+    <button type="button" class="hk-btn hk-btn--ghost hk-filters__toggle" aria-expanded="false" data-filters-toggle>更多篩選</button>
+  </form>
+  <div class="hk-bulkbar" data-comment-bulk>
+    <label class="hk-check"><input type="checkbox" data-comment-select-all><span>全選本頁</span></label>
+    <span class="hk-bulkbar__count" data-comment-selected-count>未選取留言</span>
+    <div class="hk-bulkbar__actions">
+      <button type="button" class="hk-btn hk-btn--sm" data-bulk-state="published" disabled>公開</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-bulk-state="hidden" disabled>隱藏</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-bulk-state="spam" disabled>標為垃圾</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-bulk-state="deleted" disabled>刪除</button>
+    </div>
+  </div>
+  <ol id="moderation" class="hk-comment-list" aria-label="留言列表"></ol>
+  <div class="hk-empty" data-comment-empty hidden><p class="hk-empty__text" data-comment-empty-text>沒有符合條件的留言。</p></div>
+  <nav class="hk-pager" data-comment-pager aria-label="留言分頁" hidden>
+    <span class="hk-pager__info" data-comment-page-info></span>
+    <div class="hk-pager__buttons"><button type="button" class="hk-btn hk-btn--sm" data-comment-prev>上一頁</button><button type="button" class="hk-btn hk-btn--sm" data-comment-next>下一頁</button></div>
+  </nav>
+  <p id="admin-comments-status" class="hk-status" role="status"></p>
+</div>
+{{end}}
+
+{{define "admin-view-media"}}
+<div class="hk-page" data-media-library>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">媒體庫</h1>
+      <p class="hk-page__desc">上傳的圖片與附件。圖片會自動產生多種尺寸並移除 EXIF 資訊。</p>
+    </div>
+    <div class="hk-page__actions"><button id="admin-media-refresh" class="hk-btn" type="button">重新載入</button></div>
+  </header>
+  <form id="admin-media-upload-form" class="hk-dropzone" data-dropzone>
+    <label class="hk-dropzone__label">
+      <span class="hk-dropzone__title">拖曳檔案到這裡，或點擊選擇</span>
+      <span class="hk-dropzone__hint">JPEG、PNG、GIF、WebP、PDF、純文字或 ZIP，單檔 10 MB 以內。可一次選擇多個檔案，選好後立即上傳。</span>
+      <input class="hk-dropzone__input" name="file" type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,application/zip">
+    </label>
+    <span class="hk-dropzone__file" data-dropzone-file></span>
+    <button type="button" class="hk-btn hk-btn--primary" data-dropzone-choose>選擇檔案</button>
+  </form>
+  <form id="admin-media-filters" class="hk-filters" role="search" aria-label="搜尋媒體">
+    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋檔名</span><input class="hk-input" name="q" type="search" maxlength="160" autocomplete="off"></label>
+    <label class="hk-field"><span class="hk-field__label">類型</span><select class="hk-select" name="kind"><option value="">全部媒體</option><option value="image">圖片</option><option value="audio">音訊</option><option value="video">影片</option><option value="document">文件與其他</option></select></label>
+    <label class="hk-field hk-field--narrow"><span class="hk-field__label">每頁</span><select class="hk-select" name="limit"><option>24</option><option>48</option><option>96</option></select></label>
+  </form>
+  <div id="admin-media-items" class="hk-media-grid"></div>
+  <div class="hk-empty" data-media-empty hidden><p class="hk-empty__text" data-media-empty-text>媒體庫目前沒有檔案。</p></div>
+  <nav class="hk-pager" aria-label="媒體分頁">
+    <span id="admin-media-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons"><button id="admin-media-prev" class="hk-btn hk-btn--sm" type="button" hidden>上一頁</button><button id="admin-media-more" class="hk-btn hk-btn--sm" type="button" hidden>下一頁</button></div>
+  </nav>
+  <p id="admin-media-status" class="hk-status" role="status"></p>
+</div>
+{{end}}
+
+{{define "admin-view-site-stickers"}}{{template "admin-sticker-manager" "site"}}{{end}}
+{{define "admin-view-my-stickers"}}{{template "admin-sticker-manager" "personal"}}{{end}}
+
+{{define "admin-sticker-manager"}}
+<div class="hk-page" id="{{.}}-emote-pack" data-sticker-manager="{{.}}">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">{{if eq . "site"}}網站貼圖{{else}}我的貼圖{{end}}</h1>
+      <p class="hk-page__desc">{{if eq . "site"}}網站共用的貼圖組，讀者留言時可在表情選單使用。{{else}}你個人的貼圖組，會以貼圖組名稱列在公開表情選單。{{end}}</p>
+    </div>
+  </header>
+  <div class="hk-split hk-split--aside">
+    <div class="hk-stack">
+      <form class="hk-card" data-emote-name>
+        <header class="hk-card__head"><h2 class="hk-card__title">貼圖組名稱</h2></header>
+        <div class="hk-card__body"><label class="hk-field"><span class="hk-sr">貼圖組名稱</span><input class="hk-input" name="name" maxlength="64" placeholder="{{if eq . "site"}}本站貼圖{{else}}我的貼圖{{end}}" required></label></div>
+        <footer class="hk-card__foot"><button type="submit" class="hk-btn">儲存名稱</button></footer>
+      </form>
+      <form class="hk-card" data-emote-upload>
+        <header class="hk-card__head"><h2 class="hk-card__title">上傳貼圖</h2></header>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-field"><span class="hk-field__label">貼圖名稱</span><input class="hk-input" name="label" maxlength="80" placeholder="留空時使用檔名"></label>
+          <label class="hk-field"><span class="hk-field__label">圖片</span><input class="hk-file" name="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" required><span class="hk-field__hint">最多 512 KB、512 × 512 像素，上傳後加入公開表情選單。</span></label>
+        </div>
+        <footer class="hk-card__foot"><button type="submit" class="hk-btn hk-btn--primary">上傳貼圖</button></footer>
+      </form>
+    </div>
+    <section class="hk-card" aria-label="貼圖">
+      <header class="hk-card__head"><h2 class="hk-card__title">貼圖</h2><span class="hk-badge" data-emote-total></span></header>
+      <div class="hk-card__body"><div class="hk-sticker-grid" data-emote-items></div></div>
+      <footer class="hk-card__foot"><button type="button" class="hk-btn hk-btn--sm" data-emote-more hidden>載入更多</button><p class="hk-status" data-emote-status role="status"></p></footer>
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{define "admin-view-roles"}}
+<div class="hk-page" data-role-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">角色組</h1>
+      <p class="hk-page__desc">帳號可加入多個角色組並取得各組權限的聯集。角色 ID 建立後作為識別，名稱與權限可隨時修改。</p>
+    </div>
+    <div class="hk-page__actions"><button type="button" id="role-add" class="hk-btn">新增角色組</button><button type="submit" form="role-form" id="role-save" class="hk-btn hk-btn--primary">保存角色與權限</button></div>
+  </header>
+  <p class="hk-note">部署設定綁定的站主保有恢復權限，修改角色組不會撤銷這項綁定。</p>
+  <form id="role-form" class="hk-role-list"><div id="role-manager" class="hk-stack"></div></form>
+  <p id="role-status" class="hk-status" role="status"></p>
+</div>
+{{end}}
+
+{{define "admin-view-members"}}
+<div class="hk-page" data-member-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">成員</h1>
+      <p class="hk-page__desc">為成員指派角色組，變更在下一次請求生效。</p>
+    </div>
+  </header>
+  <form id="member-filters" class="hk-filters" role="search" aria-label="搜尋成員">
+    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋名稱或 ID</span><input class="hk-input" name="q" type="search" maxlength="160" autocomplete="off"></label>
+    <label class="hk-field"><span class="hk-field__label">角色</span><select class="hk-select" name="role"><option value="">全部角色</option></select></label>
+    <button type="submit" class="hk-btn">搜尋</button>
+  </form>
+  <div class="hk-table-wrap"><table class="hk-table hk-table--members"><thead><tr><th scope="col">成員</th><th scope="col">角色組</th><th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th></tr></thead><tbody id="member-list"></tbody></table></div>
+  <div class="hk-empty" data-member-empty hidden><p class="hk-empty__text">沒有符合條件的成員。</p></div>
+  <nav class="hk-pager" aria-label="成員分頁">
+    <span id="member-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons"><button id="member-prev" type="button" class="hk-btn hk-btn--sm">上一頁</button><button id="member-next" type="button" class="hk-btn hk-btn--sm">下一頁</button></div>
+  </nav>
+  <p id="member-status" class="hk-status" role="status"></p>
+</div>
+{{end}}
+
+{{define "admin-view-modules"}}
+<div class="hk-page">
+  <header class="hk-page__head"><div class="hk-page__titles"><h1 class="hk-page__title" tabindex="-1">模組</h1><p class="hk-page__desc">已啟用的模組與資料版本。</p></div></header>
+  <div id="module-list" class="hk-card-grid"></div>
+  <p id="module-status" class="hk-status" role="status"></p>
+  <button id="module-retry" type="button" class="hk-btn" hidden>重新載入</button>
+</div>
+{{end}}
+
+{{define "admin-view-tools"}}
+<div class="hk-page">
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">資料工具</h1>
+      <p class="hk-page__desc">匯出自己的內容，並查看目前的登入狀態設定。</p>
+    </div>
+  </header>
+  <div class="hk-card-grid">
+    <section class="hk-card" aria-labelledby="tools-export-title">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="tools-export-title">匯出內容</h2></header>
+      <div class="hk-card__body"><p>下載文章、草稿、修訂與媒體的壓縮檔，保存一份自己的內容副本。匯出前會再次確認登入狀態。</p></div>
+      <footer class="hk-card__foot"><a href="/api/v1/admin/export?scope=private" class="hk-btn hk-btn--primary" data-admin-export>下載匯出檔</a></footer>
+    </section>
+    <section class="hk-card" aria-labelledby="tools-session-title">
+      <header class="hk-card__head"><h2 class="hk-card__title" id="tools-session-title">登入狀態</h2></header>
+      <div class="hk-card__body">
+        <dl class="hk-dl"><dt>閒置登出</dt><dd>{{.SessionIdle}}</dd><dt>最長維持</dt><dd>{{.SessionLimit}}</dd></dl>
+        <p class="hk-muted">由部署設定 <code>session_idle_minutes</code> 與 <code>session_absolute_hours</code> 決定，修改後重新啟動服務生效。管理操作仍會向身分提供者確認授權。</p>
+      </div>
+    </section>
+  </div>
+</div>
+{{end}}

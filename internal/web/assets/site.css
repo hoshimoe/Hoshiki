@@ -1,0 +1,83 @@
+/*
+ * Paper 紙頁 — plain paper and blue-black ink, text first.
+ * No blooms or thumbnails; the latest entry reads like the rest of the list.
+ */
+
+:root {
+  --a-l: 44 78 128;
+  --a-d: 150 182 226;
+  --grain-alpha: 0.035;
+}
+
+.bloom {
+  display: none;
+}
+
+.masthead {
+  display: block;
+  padding-block: clamp(20px, 5vh, 48px) 8px;
+}
+
+.masthead-name {
+  font-size: clamp(54px, 6vw, 68px);
+}
+
+.seal-lg {
+  font-size: 17px;
+}
+
+.lead,
+.lead:hover {
+  margin-top: 44px;
+  overflow: visible;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.lead-cover {
+  display: none;
+}
+
+.lead-body {
+  padding: 28px 0 8px;
+}
+
+.lead-title {
+  font-size: clamp(24px, 2.6vw, 30px);
+}
+
+.lead:hover .lead-title {
+  color: var(--accent);
+}
+
+.masthead + .notices {
+  margin-top: 36px;
+}
+
+.masthead + .journal,
+.notices + .journal {
+  margin-top: 40px;
+}
+
+.post {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
+.post-thumb {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .post {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.friend-preview-link,
+.friend-band {
+  display: none;
+}

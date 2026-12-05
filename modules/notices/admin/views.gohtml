@@ -1,0 +1,156 @@
+{{define "module.notices.list"}}
+<div class="hk-page" data-notices-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">通知與公告</h1>
+      <p class="hk-page__desc">設定橫幅通知、首屏通知與全熒幕確認通知。內文支援 Markdown 連結與網址自動渲染。</p>
+    </div>
+    <div class="hk-page__actions">
+      <button type="button" id="admin-notices-refresh" class="hk-btn">重新載入</button>
+      <button type="button" id="admin-notice-new" class="hk-btn hk-btn--primary">新增公告</button>
+    </div>
+  </header>
+  <div class="hk-notices-filters" role="group" aria-label="篩選公告類型" data-notices-filters>
+    <button type="button" class="hk-btn hk-btn--sm" data-notice-kind-filter="" aria-pressed="true">全部</button>
+    <button type="button" class="hk-btn hk-btn--sm" data-notice-kind-filter="banner" aria-pressed="false">橫幅通知</button>
+    <button type="button" class="hk-btn hk-btn--sm" data-notice-kind-filter="hero" aria-pressed="false">首屏通知</button>
+    <button type="button" class="hk-btn hk-btn--sm" data-notice-kind-filter="fullscreen" aria-pressed="false">全熒幕確認</button>
+  </div>
+  <div class="hk-table-wrap">
+    <table class="hk-table hk-table--notices">
+      <thead>
+        <tr>
+          <th scope="col">標題與摘要</th>
+          <th scope="col">類型</th>
+          <th scope="col">範圍</th>
+          <th scope="col">狀態</th>
+          <th scope="col">排序</th>
+          <th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th>
+        </tr>
+      </thead>
+      <tbody id="admin-notices-list"></tbody>
+    </table>
+  </div>
+  <div class="hk-empty" data-notices-empty hidden><p class="hk-empty__text">目前沒有通知或公告。</p></div>
+  <nav class="hk-pager" aria-label="公告分頁">
+    <span id="admin-notices-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons">
+      <button type="button" id="admin-notices-previous" class="hk-btn hk-btn--sm">上一頁</button>
+      <button type="button" id="admin-notices-next" class="hk-btn hk-btn--sm">下一頁</button>
+    </div>
+  </nav>
+  <p id="admin-notices-status" class="hk-status" role="status"></p>
+
+  <dialog id="admin-notice-dialog" class="hk-dialog hk-dialog--form hk-dialog--notices" aria-labelledby="admin-notice-editor-title">
+    <form id="admin-notice-form" class="hk-dialog__form">
+      <header class="hk-dialog__head">
+        <h2 id="admin-notice-editor-title">新增公告</h2>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-notice-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+      </header>
+      <div class="hk-dialog__body hk-stack">
+        <div class="hk-form-grid">
+          <label class="hk-field">
+            <span class="hk-field__label">顯示類型</span>
+            <select class="hk-select" name="kind">
+              <option value="banner">橫幅通知（頁面頂部）</option>
+              <option value="hero">首屏通知（主內容最上方）</option>
+              <option value="fullscreen">全熒幕確認通知（彈窗確認）</option>
+            </select>
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">語氣樣式</span>
+            <select class="hk-select" name="tone">
+              <option value="info">一般資訊</option>
+              <option value="accent">重點推薦</option>
+              <option value="warning">提醒注意</option>
+              <option value="danger">重要警告</option>
+            </select>
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">顯示範圍</span>
+            <select class="hk-select" name="scope">
+              <option value="all">全站公開頁面</option>
+              <option value="home">僅首頁</option>
+              <option value="paths">指定路徑前綴</option>
+            </select>
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">排序權重</span>
+            <input class="hk-input" name="sort_order" type="number" step="1" value="0">
+          </label>
+        </div>
+
+        <label class="hk-field" data-notice-paths-field hidden>
+          <span class="hk-field__label">路徑前綴（每行一個，須以 / 開頭，例如 /links 或 /docs）</span>
+          <textarea class="hk-textarea" name="paths" rows="3" placeholder="/links&#10;/about"></textarea>
+        </label>
+
+        <label class="hk-field">
+          <span class="hk-field__label">標題 <span class="hk-field__hint" data-notice-title-hint>（橫幅／首屏可留空；全熒幕必填）</span></span>
+          <input class="hk-input" name="title" maxlength="200" autocomplete="off" placeholder="例如：系統維護通知">
+        </label>
+
+        <label class="hk-field">
+          <span class="hk-field__label">內文（Markdown）</span>
+          <textarea class="hk-textarea" name="body" rows="5" maxlength="16000" placeholder="支援 [連結文字](https://example.com)、站內路徑 [隱私說明](/privacy)，以及直接貼上 https:// 網址。"></textarea>
+          <span class="hk-field__help">所有連結會經由伺服器安全清洗與渲染，外部連結可依閱讀設定自動於新分頁開啟。</span>
+        </label>
+
+        <div class="hk-form-grid">
+          <label class="hk-field">
+            <span class="hk-field__label">按鈕文字（選填）</span>
+            <input class="hk-input" name="action_label" maxlength="80" autocomplete="off" placeholder="例如：查看詳情">
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">按鈕連結（選填）</span>
+            <input class="hk-input" name="action_url" maxlength="4096" autocomplete="off" placeholder="/privacy 或 https://example.com">
+          </label>
+        </div>
+
+        <label class="hk-field" data-notice-confirm-field hidden>
+          <span class="hk-field__label">全熒幕確認按鈕文字</span>
+          <input class="hk-input" name="confirm_label" maxlength="80" autocomplete="off" placeholder="我已知悉">
+        </label>
+
+        <details class="hk-disclosure" data-notice-schedule>
+          <summary>排程顯示時間（選填）</summary>
+          <div class="hk-form-grid">
+            <label class="hk-field">
+              <span class="hk-field__label">開始時間</span>
+              <input class="hk-input" name="start_at" type="datetime-local">
+            </label>
+            <label class="hk-field">
+              <span class="hk-field__label">結束時間</span>
+              <input class="hk-input" name="end_at" type="datetime-local">
+            </label>
+          </div>
+        </details>
+
+        <div class="hk-stack hk-notices-checks">
+          <label class="hk-check"><input name="enabled" type="checkbox" checked><span>啟用這則公告</span></label>
+          <label class="hk-check"><input name="dismissible" type="checkbox" checked><span data-notice-dismiss-label>允許訪客關閉此通知</span></label>
+          <label class="hk-check" data-notice-reprompt-field hidden><input name="reprompt" type="checkbox"><span>更新後重新提示已關閉／已確認的訪客</span></label>
+        </div>
+
+        <section class="hk-notice-preview-panel" aria-labelledby="admin-notice-preview-heading">
+          <div class="hk-notice-preview-panel__head">
+            <h3 id="admin-notice-preview-heading">即時渲染預覽</h3>
+            <button type="button" id="admin-notice-preview-btn" class="hk-btn hk-btn--sm">更新預覽</button>
+          </div>
+          <div id="admin-notice-preview" class="hk-notice-preview" data-notice-preview>
+            <p class="hk-notice-preview__empty">輸入標題或內文後會顯示連結與版面渲染預覽。</p>
+          </div>
+        </section>
+
+        <p id="admin-notice-status" class="hk-form-status" role="status"></p>
+      </div>
+      <footer class="hk-dialog__foot">
+        <button type="button" id="admin-notice-delete" class="hk-btn hk-btn--danger hk-dialog__foot-start" hidden>刪除公告</button>
+        <button type="button" id="admin-notice-reload" class="hk-btn" hidden>重新載入這筆</button>
+        <button type="button" class="hk-btn" data-notice-dialog-close>取消</button>
+        <button type="submit" id="admin-notice-save" class="hk-btn hk-btn--primary">保存公告</button>
+      </footer>
+    </form>
+  </dialog>
+</div>
+{{end}}
