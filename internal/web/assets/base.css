@@ -969,6 +969,7 @@ body > .site-header.is-scrolled {
 
 /* The chevron's mid grey reads on both paper and night surfaces. */
 :where(select) {
+  -webkit-appearance: none;
   appearance: none;
   padding-right: 40px;
   background-image: url("/assets/chevron.svg");
@@ -976,6 +977,10 @@ body > .site-header.is-scrolled {
   background-size: 12px 12px;
   background-repeat: no-repeat;
   cursor: pointer;
+}
+
+:where(select)::picker-icon {
+  display: none;
 }
 
 :where(select):disabled {
