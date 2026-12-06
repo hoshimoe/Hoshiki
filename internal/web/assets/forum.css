@@ -102,10 +102,21 @@ body[data-theme="forum"] .wordmark {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  font-family: var(--sans);
+  font-style: normal;
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--ink);
+}
+
+body[data-theme="forum"] .wordmark-name {
+  font-family: var(--sans);
+  font-style: normal;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: 1.2;
 }
 
 body[data-theme="forum"] .site-nav {
@@ -184,6 +195,15 @@ body[data-theme="forum"] .managed-home-title {
   color: var(--ink);
 }
 
+body[data-theme="forum"] .masthead-name {
+  font-family: var(--sans);
+  font-style: normal;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
 body[data-theme="forum"] .masthead-description {
   margin: 10px 0 0;
   max-width: 66ch;
@@ -246,13 +266,21 @@ body[data-theme="forum"] .read-more {
   color: var(--accent);
 }
 
-/* Forum Topic List */
-body[data-theme="forum"] .journal,
-body[data-theme="forum"] .post,
-body[data-theme="forum"] .masthead,
-body[data-theme="forum"] .page-head {
-  animation: none;
-  opacity: 1;
+/* Forum Topic List & Instant Paint (no staggered opacity-0 rise delay) */
+body[data-theme="forum"] :is(
+  .masthead,
+  .masthead-intro > *,
+  .lead,
+  .journal,
+  .post,
+  .archive-year,
+  .archive article,
+  .reading-head,
+  .reading-cover,
+  .page-head
+) {
+  animation: none !important;
+  opacity: 1 !important;
 }
 
 body[data-theme="forum"] .journal {
