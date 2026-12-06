@@ -8,6 +8,300 @@ const setFormStatus = (element, value, tone = "") => {
   if (tone) element.dataset.statusTone = tone;
   else delete element.dataset.statusTone;
 };
+
+// Core global notification cards & modal dialogs (theme-aware across public, admin & modules).
+const HoshikiUI = (() => {
+  let dialogQueue = Promise.resolve();
+  let idSeq = 0;
+
+  function toastRegion() {
+    let region = document.querySelector("[data-admin-toasts], [data-hoshiki-toasts]");
+    if (!region && document.body) {
+      region = document.createElement("div");
+      region.className = "hoshiki-toasts";
+      region.dataset.hoshikiToasts = "";
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "polite");
+      region.setAttribute("aria-atomic", "false");
+      document.body.append(region);
+    }
+    return region;
+  }
+
+  function notify(message, options = {}) {
+    if (typeof options === "string") options = { tone: options };
+    const textValue = typeof message === "string" ? message : message?.message || "";
+    const titleValue = typeof message === "object" && message !== null ? message.title || "" : options.title || "";
+    const tone = ["info", "success", "warning", "error"].includes(options.tone) ? options.tone : "info";
+    const timeout = typeof options.timeout === "number" ? options.timeout : tone === "error" ? 8000 : 4000;
+    const action = options.action && typeof options.action.onClick === "function" ? options.action : null;
+    const region = toastRegion();
+    if (!region || (!textValue && !titleValue)) return { dismiss() {} };
+
+    const card = document.createElement("div");
+    card.className = "hoshiki-toast hoshiki-toast--" + tone + " hk-toast hk-toast--" + tone;
+    card.dataset.hoshikiToast = tone;
+    if (tone === "error" || tone === "warning") card.setAttribute("role", "alert");
+
+    const dot = document.createElement("span");
+    dot.className = "hoshiki-toast__dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    const content = document.createElement("div");
+    content.className = "hoshiki-toast__content";
+    if (titleValue) {
+      const heading = document.createElement("p");
+      heading.className = "hoshiki-toast__title";
+      heading.textContent = titleValue;
+      content.append(heading);
+    }
+    if (textValue) {
+      const body = document.createElement("p");
+      body.className = "hoshiki-toast__text hk-toast__text";
+      body.textContent = textValue;
+      content.append(body);
+    }
+    if (action) {
+      const actions = document.createElement("div");
+      actions.className = "hoshiki-toast__actions";
+      const actBtn = document.createElement("button");
+      actBtn.type = "button";
+      actBtn.className = "hoshiki-toast__action";
+      actBtn.textContent = action.label || "查看";
+      actBtn.addEventListener("click", () => {
+        dismiss();
+        action.onClick();
+      });
+      actions.append(actBtn);
+      content.append(actions);
+    }
+
+    let timerId = 0;
+    let dismissed = false;
+    function dismiss() {
+      if (dismissed) return;
+      dismissed = true;
+      clearTimeout(timerId);
+      card.remove();
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "hoshiki-toast__close";
+    closeBtn.setAttribute("aria-label", "關閉通知");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", dismiss);
+
+    card.append(dot, content, closeBtn);
+    region.append(card);
+    while (region.children.length > 4) region.firstElementChild.remove();
+
+    function schedule() {
+      if (timeout > 0 && !dismissed) {
+        clearTimeout(timerId);
+        timerId = setTimeout(dismiss, timeout);
+      }
+    }
+    card.addEventListener("mouseenter", () => clearTimeout(timerId));
+    card.addEventListener("mouseleave", schedule);
+    card.addEventListener("focusin", () => clearTimeout(timerId));
+    card.addEventListener("focusout", schedule);
+    schedule();
+
+    return { dismiss };
+  }
+
+  function toast(message, tone = "info", options = {}) {
+    return notify(message, { ...options, tone });
+  }
+
+  function normalizeDialogInput(kind, input, extra) {
+    const opts =
+      typeof input === "string"
+        ? typeof extra === "object" && extra !== null
+          ? { ...extra, message: input }
+          : { message: input }
+        : { ...(input || {}) };
+    const extraDefault = typeof extra === "object" && extra !== null ? extra.defaultValue : extra;
+    const tone = ["default", "info", "warning", "danger"].includes(opts.tone) ? opts.tone : "default";
+    const defaultTitle =
+      kind === "prompt"
+        ? "輸入內容"
+        : kind === "alert"
+          ? tone === "danger"
+            ? "注意"
+            : "提示"
+          : tone === "danger"
+            ? "請確認操作"
+            : "請確認";
+    return {
+      title: opts.title || defaultTitle,
+      message: opts.message || "",
+      detail: opts.detail || "",
+      tone,
+      confirmLabel: opts.confirmLabel || (kind === "alert" ? "我知道了" : "確定"),
+      cancelLabel: opts.cancelLabel || "取消",
+      defaultValue: opts.defaultValue !== undefined ? String(opts.defaultValue) : extraDefault !== undefined ? String(extraDefault) : "",
+      placeholder: opts.placeholder || "",
+    };
+  }
+
+  function openDialog(kind, input, extraDefault) {
+    const opts = normalizeDialogInput(kind, input, extraDefault);
+    const run = () =>
+      new Promise((resolve) => {
+        if (typeof document === "undefined" || !document?.body) {
+          resolve(kind === "confirm" ? false : kind === "prompt" ? null : undefined);
+          return;
+        }
+        const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const seq = ++idSeq;
+        const titleID = "hoshiki-dialog-title-" + seq;
+        const descID = "hoshiki-dialog-desc-" + seq;
+
+        const dialog = document.createElement("dialog");
+        dialog.className = "hoshiki-dialog hoshiki-dialog--" + kind + " hoshiki-dialog--" + opts.tone;
+        dialog.dataset.hoshikiDialog = kind;
+        dialog.dataset.hoshikiDialogTone = opts.tone;
+        dialog.setAttribute("role", kind === "prompt" ? "dialog" : "alertdialog");
+        dialog.setAttribute("aria-modal", "true");
+        dialog.setAttribute("aria-labelledby", titleID);
+        if (opts.message) dialog.setAttribute("aria-describedby", descID);
+
+        const head = document.createElement("header");
+        head.className = "hoshiki-dialog__head";
+        const heading = document.createElement("h2");
+        heading.id = titleID;
+        heading.className = "hoshiki-dialog__title";
+        heading.textContent = opts.title;
+        const closeIcon = document.createElement("button");
+        closeIcon.type = "button";
+        closeIcon.className = "hoshiki-dialog__btn hoshiki-dialog__btn--icon";
+        closeIcon.setAttribute("aria-label", "關閉對話框");
+        closeIcon.dataset.hoshikiDialogCancel = "";
+        closeIcon.textContent = "×";
+        head.append(heading, closeIcon);
+
+        const body = document.createElement("div");
+        body.className = "hoshiki-dialog__body";
+        if (opts.message) {
+          const messageNode = document.createElement("p");
+          messageNode.id = descID;
+          messageNode.className = "hoshiki-dialog__message";
+          messageNode.textContent = opts.message;
+          body.append(messageNode);
+        }
+        if (opts.detail) {
+          const detailNode = document.createElement("p");
+          detailNode.className = "hoshiki-dialog__detail";
+          detailNode.textContent = opts.detail;
+          body.append(detailNode);
+        }
+
+        let inputEl = null;
+        if (kind === "prompt") {
+          inputEl = document.createElement("input");
+          inputEl.type = "text";
+          inputEl.className = "hoshiki-dialog__input";
+          inputEl.dataset.hoshikiDialogInput = "";
+          inputEl.value = opts.defaultValue;
+          if (opts.placeholder) inputEl.placeholder = opts.placeholder;
+          inputEl.setAttribute("aria-label", opts.message || opts.title);
+          body.append(inputEl);
+        }
+
+        const foot = document.createElement("footer");
+        foot.className = "hoshiki-dialog__foot";
+        let cancelBtn = null;
+        if (kind !== "alert") {
+          cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "hoshiki-dialog__btn hoshiki-dialog__btn--cancel";
+          cancelBtn.dataset.hoshikiDialogCancel = "";
+          cancelBtn.textContent = opts.cancelLabel;
+          foot.append(cancelBtn);
+        }
+
+        const confirmBtn = document.createElement("button");
+        confirmBtn.type = "button";
+        confirmBtn.className = "hoshiki-dialog__btn hoshiki-dialog__btn--confirm";
+        confirmBtn.dataset.hoshikiDialogConfirm = "";
+        confirmBtn.textContent = opts.confirmLabel;
+        foot.append(confirmBtn);
+
+        dialog.append(head, body, foot);
+        document.body.append(dialog);
+
+        let settled = false;
+        function finish(accepted) {
+          if (settled) return;
+          settled = true;
+          const result = kind === "confirm" ? Boolean(accepted) : kind === "prompt" ? (accepted ? inputEl.value : null) : undefined;
+          try {
+            if (dialog.open) dialog.close();
+          } catch {}
+          dialog.remove();
+          if (previousFocus && previousFocus.isConnected) {
+            try { previousFocus.focus({ preventScroll: true }); } catch {}
+          }
+          resolve(result);
+        }
+
+        confirmBtn.addEventListener("click", () => finish(true));
+        cancelBtn?.addEventListener("click", () => finish(false));
+        closeIcon.addEventListener("click", () => finish(false));
+        dialog.addEventListener("cancel", (event) => {
+          event.preventDefault();
+          finish(false);
+        });
+        dialog.addEventListener("close", () => finish(false));
+        dialog.addEventListener("click", (event) => {
+          if (event.target === dialog) finish(false);
+        });
+        inputEl?.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(true);
+          }
+        });
+
+        try {
+          if (typeof dialog.showModal === "function") dialog.showModal();
+          else dialog.setAttribute("open", "");
+        } catch {
+          dialog.setAttribute("open", "");
+        }
+
+        if (inputEl) {
+          inputEl.focus({ preventScroll: true });
+          inputEl.select?.();
+        } else if (opts.tone === "danger" && cancelBtn) {
+          cancelBtn.focus({ preventScroll: true });
+        } else {
+          confirmBtn.focus({ preventScroll: true });
+        }
+
+        document.dispatchEvent(
+          new CustomEvent("hoshiki:dialog-open", {
+            detail: { kind, dialog, title: opts.title, message: opts.message, tone: opts.tone, defaultValue: opts.defaultValue },
+          }),
+        );
+      });
+
+    const next = dialogQueue.then(run, run);
+    dialogQueue = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  return {
+    notify,
+    toast,
+    confirm: (input, options) => openDialog("confirm", input, options),
+    prompt: (input, defaultValue = "") => openDialog("prompt", input, defaultValue),
+    alert: (input, options) => openDialog("alert", input, options),
+  };
+})();
+window.HoshikiUI = HoshikiUI;
 let identity = null;
 let identityRequest = null;
 
@@ -1205,7 +1499,15 @@ async function comments() {
         const withdraw = button(
           "撤回",
           async () => {
-            if (!confirm("確定撤回這則留言？")) return;
+            if (
+              !(await HoshikiUI.confirm({
+                title: "撤回留言",
+                message: "確定撤回這則留言？",
+                confirmLabel: "確定撤回",
+                tone: "danger",
+              }))
+            )
+              return;
             withdraw.disabled = true;
             try {
               await mutate("/api/v1/comments/" + encodeURIComponent(item.id), {
@@ -1390,7 +1692,12 @@ async function comments() {
           const draft = $("#comment-body");
           if (
             draft?.value &&
-            !confirm("尚未送出的留言會保留在此帳號的恢復稿。確定登出？")
+            !(await HoshikiUI.confirm({
+              title: "確定登出",
+              message: "尚未送出的留言會保留在此帳號的恢復稿。確定登出？",
+              confirmLabel: "確定登出",
+              tone: "warning",
+            }))
           )
             return;
           logout.disabled = true;
@@ -1520,7 +1827,12 @@ async function comments() {
       if (
         visitorDraft &&
         (visitorDraft.body || visitorDraft.parent_id) &&
-        confirm("要接續登入前在這個分頁撰寫的留言嗎？")
+        (await HoshikiUI.confirm({
+          title: "載入恢復稿",
+          message: "要接續登入前在這個分頁撰寫的留言嗎？",
+          confirmLabel: "載入留言",
+          cancelLabel: "略過",
+        }))
       ) {
         saved = visitorDraft;
         removeDraft(visitorKey);
@@ -2525,7 +2837,15 @@ async function notificationSettings(section, options = {}) {
   let available = false;
   let currentReplies = false;
   const remove = button("移除通知信箱", async () => {
-    if (!confirm("移除通知信箱並停止 Email 通知？")) return;
+    if (
+      !(await HoshikiUI.confirm({
+        title: "移除通知信箱",
+        message: "移除通知信箱並停止 Email 通知？",
+        confirmLabel: "確定移除",
+        tone: "danger",
+      }))
+    )
+      return;
     remove.disabled = true;
     try {
       await show(
@@ -2675,11 +2995,12 @@ function emoteURL(value) {
   }
 }
 
-function uploadEmote(scope, label, file) {
+function uploadEmote(scope, label, file, packID = "") {
   const body = new FormData();
   body.append("scope", scope);
   body.append("file", file);
   body.append("label", label.trim() || file.name);
+  if (packID && packID !== "default") body.append("pack_id", packID);
   return mutate("/api/v1/emotes/upload", { method: "POST", body });
 }
 
@@ -2903,7 +3224,12 @@ function createEmotePicker() {
   async function deleteItem(item, remove) {
     if (
       loading ||
-      !confirm(emoteDeleteMessage)
+      !(await HoshikiUI.confirm({
+        title: "刪除貼圖",
+        message: emoteDeleteMessage,
+        confirmLabel: "確定刪除",
+        tone: "danger",
+      }))
     )
       return;
     loading = true;

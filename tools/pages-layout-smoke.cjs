@@ -25,14 +25,18 @@ function readTemplate(name, defineName = "") {
 function interactiveWindow(html, url = "https://blog.example/admin") {
   const dom = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
-  w.confirm = () => true;
-  w.prompt = () => "";
+  w.confirm = () => { throw new Error("unexpected native window.confirm"); };
+  w.prompt = () => { throw new Error("unexpected native window.prompt"); };
   w.matchMedia = () => ({ matches: false, addEventListener() {} });
-  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   w.HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-    this.dispatchEvent(new w.Event("close"));
+    const wasOpen = this.hasAttribute("open");
+    this.removeAttribute("open");
+    if (wasOpen) this.dispatchEvent(new w.Event("close"));
   };
+  w.document.addEventListener("hoshiki:dialog-open", (event) => {
+    event.detail?.dialog?.querySelector("[data-hoshiki-dialog-confirm]")?.click();
+  });
   return w;
 }
 

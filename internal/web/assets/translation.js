@@ -35,8 +35,31 @@
   }
 
   function isSupportedLanguage(lang) {
-    if (!supportedLanguages.has(lang)) return false;
-    return chineseLocales.has(lang) || nativeTranslation;
+    return supportedLanguages.has(lang);
+  }
+
+  function pageEntryLanguages() {
+    const raw =
+      document.querySelector("[data-entry-languages]")?.dataset?.entryLanguages ||
+      document.body?.dataset?.entryLanguages ||
+      "";
+    return raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  function currentAuthoredLanguage() {
+    return (
+      document.querySelector("article[data-authored-lang]")?.dataset?.authoredLang ||
+      document.body?.dataset?.authoredLang ||
+      ""
+    );
+  }
+
+  function authoredLinkFor(lang) {
+    if (!lang) return null;
+    return document.querySelector(`[data-entry-lang-link="${CSS.escape(lang)}"]`);
   }
 
   function readCookieLanguage() {
@@ -80,7 +103,7 @@
   function chineseConverter(targetLanguage) {
     const preset = targetLanguage === "zh" ? "t2cn" : "cn2t";
     if (!chineseConverters.has(preset)) {
-      const pending = import(`/assets/vendor/opencc/1.4.2/${preset}.js`)
+      const pending = import(`/assets/lib/opencc/1.4.2/${preset}.js`)
         .then(({ default: opencc }) =>
           opencc.Converter({
             from: targetLanguage === "zh" ? "twp" : "cn",
@@ -555,7 +578,7 @@
     articleUI.status.textContent = statusMessage;
   }
 
-  async function setGlobalLanguage(targetLanguage, { persist = true } = {}) {
+  async function setGlobalLanguage(targetLanguage, { persist = true, fromInit = false } = {}) {
     if (!targetLanguage) {
       globalLanguage = "";
       restoreGlobalTranslations();
@@ -564,6 +587,11 @@
       syncGlobalSelects("");
       setGlobalStatus("已恢復原文顯示。");
       syncArticleUIForGlobal("", false, "");
+      if (!fromInit && new URLSearchParams(location.search).has("lang")) {
+        const nextURL = new URL(location.href);
+        nextURL.searchParams.delete("lang");
+        location.assign(nextURL.toString());
+      }
       return;
     }
     if (!isSupportedLanguage(targetLanguage)) {
@@ -577,10 +605,43 @@
     globalLanguage = targetLanguage;
     syncGlobalSelects(targetLanguage);
     const persisted = persist ? writeCookieLanguage(targetLanguage) : preferencesAllowed();
+    const label = languageLabels[targetLanguage] || targetLanguage;
+
+    // If this page provides a native authored version in targetLanguage, switch directly without external APIs.
+    const availableLangs = pageEntryLanguages();
+    const authoredNow = currentAuthoredLanguage();
+    if (availableLangs.includes(targetLanguage)) {
+      if (authoredNow !== targetLanguage && !fromInit) {
+        const link = authoredLinkFor(targetLanguage);
+        if (link?.href) {
+          location.assign(link.href);
+          return;
+        }
+        const nextURL = new URL(location.href);
+        nextURL.searchParams.set("lang", targetLanguage);
+        location.assign(nextURL.toString());
+        return;
+      }
+      if (authoredNow === targetLanguage) {
+        const suffix = persisted ? "，並以 Cookie 記住。" : "。";
+        setGlobalStatus(`已載入原生「${label}」版本${suffix}`);
+        syncArticleUIForGlobal(targetLanguage, true, "原生語言版本");
+        return;
+      }
+    }
+
+    const local = chineseLocales.has(targetLanguage);
+    if (!local && !nativeTranslation) {
+      const suffix = persisted
+        ? `已記住偏好語言（${label}）。有提供此語言版本的文章會自動載入；此頁目前僅提供原文版本。`
+        : `目前僅提供原文版本；瀏覽器不支援自動翻譯至 ${label}。`;
+      setGlobalStatus(suffix);
+      syncArticleUIForGlobal("", false, "");
+      return;
+    }
 
     const controller = new AbortController();
     globalActive = controller;
-    const local = chineseLocales.has(targetLanguage);
     setGlobalStatus(local ? "載入站內簡繁字典…" : "準備瀏覽器翻譯模型…");
     if (articleUI) {
       articleUI.start.disabled = true;
@@ -648,13 +709,18 @@
     }
   }
 
+  // Persist selected language cookie when clicking inline authored language pills.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("[data-entry-lang-link]");
+    if (!link) return;
+    const lang = link.dataset.entryLangLink || "";
+    if (lang === "original") writeCookieLanguage("");
+    else if (supportedLanguages.has(lang)) writeCookieLanguage(lang);
+  });
+
   // Initialize global settings controls (in /settings and floating settings dialog).
+  // Keep all supported languages selectable so native multilingual entry versions work in every browser.
   for (const select of globalSelects) {
-    if (!nativeTranslation) {
-      for (const option of [...select.options]) {
-        if (option.value && !chineseLocales.has(option.value)) option.remove();
-      }
-    }
     select.addEventListener("change", () => {
       setGlobalLanguage(select.value, { persist: true });
     });
@@ -665,12 +731,6 @@
 
   // Initialize floating-dock quick language switcher.
   if (floatingGroup && floatingToggle && floatingMenu) {
-    if (!nativeTranslation) {
-      for (const option of floatingOptions) {
-        const value = option.dataset.floatingTranslationOption ?? "";
-        if (value && !chineseLocales.has(value)) option.remove();
-      }
-    }
     floatingGroup.hidden = false;
     syncGlobalSelects(globalLanguage);
 
@@ -917,7 +977,7 @@
   // Auto-apply saved global translation preference from cookie on page load.
   const initialCookieLanguage = readCookieLanguage();
   if (initialCookieLanguage && isSupportedLanguage(initialCookieLanguage) && preferencesAllowed()) {
-    setGlobalLanguage(initialCookieLanguage, { persist: false });
+    setGlobalLanguage(initialCookieLanguage, { persist: false, fromInit: true });
   }
 
   window.HoshikiTranslation = Object.freeze({

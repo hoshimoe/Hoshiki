@@ -337,7 +337,8 @@ async function testGlobalTranslationCookieAndNonArticlePages() {
   assert.equal(w.document.querySelector(".search-note").textContent, "搜尋已公開的文章與說明頁面。");
   w.close();
 
-  // Without window.Translator, floating dock keeps only original + Chinese conversion options.
+  // Without window.Translator, floating dock still keeps all languages selectable
+  // so visitors can prefer native authored language versions without external APIs.
   const noNativeDom = new JSDOM(nonArticleHTML, {
     url: "https://blog.example/account",
     runScripts: "outside-only",
@@ -348,7 +349,12 @@ async function testGlobalTranslationCookieAndNonArticlePages() {
   const remaining = [...nw.document.querySelectorAll("[data-floating-translation-option]")].map(
     (el) => el.dataset.floatingTranslationOption,
   );
-  assert.deepEqual(remaining, ["", "zh-Hant", "zh"]);
+  assert.deepEqual(remaining, ["", "zh-Hant", "zh", "en", "ja", "ko"]);
+  nw.document.querySelector('[data-floating-translation-toggle]').click();
+  nw.document.querySelector('[data-floating-translation-option="en"]').click();
+  await tick();
+  assert.match(nw.document.cookie, /hoshiki\.translation=en/);
+  assert.match(nw.document.querySelector("[data-global-translation-status]").textContent, /English/);
   nw.close();
 }
 

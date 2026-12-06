@@ -16,6 +16,8 @@ home_page_size: 7
 search_mode: client
 themes_dir: /etc/hoshiki/themes
 # plugins_dir: /etc/hoshiki/plugins
+# Optional built-in modules to disable while retaining any stored data (e.g. [friends]).
+# disabled_modules: []
 single_node: true
 development: false
 trusted_proxies:

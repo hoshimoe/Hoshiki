@@ -33,6 +33,10 @@ type SiteLayout struct {
 	FooterText    string           `json:"footer_text"`
 	FooterLinks   []SiteLayoutLink `json:"footer_links"`
 	HomePageID    string           `json:"home_page_id"`
+	HeroKicker    string           `json:"hero_kicker,omitempty"`
+	HeroLinks     []SiteLayoutLink `json:"hero_links,omitempty"`
+	FeedHeading   string           `json:"feed_heading,omitempty"`
+	HideBrandSeal bool             `json:"hide_brand_seal,omitempty"`
 }
 
 // SiteLayoutRepository optionally manages public navigation and the homepage.
@@ -88,8 +92,13 @@ func decodeSiteLayout(raw []byte) (SiteLayout, error) {
 func normalizeSiteLayout(layout SiteLayout) (SiteLayout, error) {
 	layout.HeaderTitle = strings.TrimSpace(layout.HeaderTitle)
 	layout.FooterText = strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(layout.FooterText))
+	layout.HeroKicker = strings.TrimSpace(layout.HeroKicker)
+	layout.FeedHeading = strings.TrimSpace(layout.FeedHeading)
 	if layout.Revision < 1 || layout.Revision == math.MaxInt64 || len(layout.HeaderTitle) > 400 || len(layout.FooterText) > 4000 ||
-		!validLayoutText(layout.HeaderTitle, false) || !validLayoutText(layout.FooterText, true) || !validLayoutPageID(layout.HomePageID) {
+		len(layout.HeroKicker) > 240 || len(layout.FeedHeading) > 160 ||
+		!validLayoutText(layout.HeaderTitle, false) || !validLayoutText(layout.FooterText, true) ||
+		!validLayoutText(layout.HeroKicker, false) || !validLayoutText(layout.FeedHeading, false) ||
+		!validLayoutPageID(layout.HomePageID) {
 		return SiteLayout{}, ErrInvalid
 	}
 	var err error
@@ -100,6 +109,12 @@ func normalizeSiteLayout(layout SiteLayout) (SiteLayout, error) {
 	layout.FooterLinks, err = normalizeSiteLinks(layout.FooterLinks)
 	if err != nil {
 		return SiteLayout{}, err
+	}
+	if len(layout.HeroLinks) > 0 {
+		layout.HeroLinks, err = normalizeSiteLinks(layout.HeroLinks)
+		if err != nil {
+			return SiteLayout{}, err
+		}
 	}
 	return layout, nil
 }
@@ -156,7 +171,7 @@ func verifyLayoutPages(ctx context.Context, q querier, layout SiteLayout) error 
 	if layout.HomePageID != "" {
 		ids[layout.HomePageID] = true
 	}
-	for _, links := range [][]SiteLayoutLink{layout.HeaderLinks, layout.FooterLinks} {
+	for _, links := range [][]SiteLayoutLink{layout.HeaderLinks, layout.FooterLinks, layout.HeroLinks} {
 		for _, link := range links {
 			if link.PageID != "" {
 				ids[link.PageID] = true

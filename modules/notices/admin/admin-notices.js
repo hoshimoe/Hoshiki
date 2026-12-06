@@ -298,13 +298,21 @@
       updatePreview();
     }
 
-    function requestClose() {
+    async function requestClose() {
       if (!dialog.open) return true;
       if (busy) {
         setStatus(status, "正在儲存公告，請稍候。", "saving");
         return false;
       }
-      if (dirty && !confirm("還有未保存的公告變更，確定要放棄嗎？")) return false;
+      if (
+        dirty &&
+        !(await Admin.confirm({
+          title: "放棄公告變更",
+          message: "還有未保存的公告變更，確定要放棄嗎？",
+          confirmLabel: "確定放棄",
+          tone: "warning",
+        }))
+      ) return false;
       syncDirty(false);
       shutDialog();
       selected = null;
@@ -462,7 +470,14 @@
     if (deleteBtn) {
       deleteBtn.addEventListener("click", async () => {
         if (!selected || busy) return;
-        if (!confirm(`確定要刪除公告「${selected.title || selected.id}」嗎？`)) return;
+        if (
+          !(await Admin.confirm({
+            title: "刪除公告",
+            message: `確定要刪除公告「${selected.title || selected.id}」嗎？`,
+            confirmLabel: "確定刪除",
+            tone: "danger",
+          }))
+        ) return;
         busy = true;
         disable(true);
         setStatus(status, "正在刪除公告…", "saving");

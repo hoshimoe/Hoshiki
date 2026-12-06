@@ -64,6 +64,7 @@ type Config struct {
 	Theme                string    `yaml:"theme"`
 	ThemesDir            string    `yaml:"themes_dir"`
 	PluginsDir           string    `yaml:"plugins_dir"`
+	DisabledModules      []string  `yaml:"disabled_modules"`
 	HomePageSize         int       `yaml:"home_page_size"`
 	SearchMode           string    `yaml:"search_mode"`
 	TrustedProxies       []string  `yaml:"trusted_proxies"`
@@ -136,6 +137,9 @@ func Load(path, secretsPath string) (Config, error) {
 	}
 	c.PublicURL = strings.TrimSuffix(c.PublicURL, "/")
 	c.Setup.AdminEmail = strings.ToLower(strings.TrimSpace(c.Setup.AdminEmail))
+	for i := range c.DisabledModules {
+		c.DisabledModules[i] = strings.TrimSpace(c.DisabledModules[i])
+	}
 	return c, c.Validate()
 }
 
@@ -214,6 +218,13 @@ func (c Config) Validate() error {
 	}
 	if len(c.OIDC.DisplayName) > 80 || strings.ContainsAny(c.OIDC.DisplayName, "\r\n") {
 		return errors.New("oidc.display_name must be one line of at most 80 bytes")
+	}
+	seenDisabled := map[string]bool{}
+	for _, id := range c.DisabledModules {
+		if id == "" || seenDisabled[id] {
+			return errors.New("disabled_modules must contain unique non-empty module IDs")
+		}
+		seenDisabled[id] = true
 	}
 	if err := c.validateSetup(); err != nil {
 		return err

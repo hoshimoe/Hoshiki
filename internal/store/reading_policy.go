@@ -26,6 +26,8 @@ type ReadingPolicy struct {
 	DefaultCoverMediaID         string   `json:"default_cover_media_id"`
 	ArchiveSort                 string   `json:"archive_sort"`
 	ArchiveDirection            string   `json:"archive_direction"`
+	PostURLPrefix               string   `json:"post_url_prefix,omitempty"`
+	PostSlugMode                string   `json:"post_slug_mode,omitempty"`
 }
 
 type ReadingPolicyPatch struct {
@@ -47,13 +49,31 @@ type ReadingPolicyPatch struct {
 	DefaultCoverMediaID         *string   `json:"default_cover_media_id,omitempty"`
 	ArchiveSort                 *string   `json:"archive_sort,omitempty"`
 	ArchiveDirection            *string   `json:"archive_direction,omitempty"`
+	PostURLPrefix               *string   `json:"post_url_prefix,omitempty"`
+	PostSlugMode                *string   `json:"post_slug_mode,omitempty"`
+}
+
+func NormalizePostURLPrefix(v string) string {
+	if v == "archives" {
+		return "archives"
+	}
+	return "posts"
+}
+
+func NormalizePostSlugMode(v string) string {
+	switch v {
+	case "cid", "short_id", "date", "title", "date_id":
+		return v
+	default:
+		return "date_id"
+	}
 }
 
 func DefaultReadingPolicy(homeSize int) ReadingPolicy {
 	if homeSize < 1 || homeSize > 30 {
 		homeSize = 7
 	}
-	return ReadingPolicy{GravatarEnabled: true, HomePageSize: homeSize, AllowExternalTargetOverride: true, CommentOrder: "newest", CommentPageSize: 8, AllowedCommentOrders: []string{"oldest", "newest"}, LinksSort: "created", LinksDirection: "asc", AllowedLinksSorts: []string{"name", "created", "category", "random"}, AllowLinksDirectionOverride: true, AllowLinksCategoryFilter: true, LinksPageSize: 24, ArchiveSort: "date", ArchiveDirection: "desc"}
+	return ReadingPolicy{GravatarEnabled: true, HomePageSize: homeSize, AllowExternalTargetOverride: true, CommentOrder: "newest", CommentPageSize: 8, AllowedCommentOrders: []string{"oldest", "newest"}, LinksSort: "created", LinksDirection: "asc", AllowedLinksSorts: []string{"name", "created", "category", "random"}, AllowLinksDirectionOverride: true, AllowLinksCategoryFilter: true, LinksPageSize: 24, ArchiveSort: "date", ArchiveDirection: "desc", PostURLPrefix: "posts", PostSlugMode: "date_id"}
 }
 
 func validChoices(values, allowed []string, chosen string) bool {
@@ -78,6 +98,12 @@ func (p ReadingPolicy) Validate() error {
 		return ErrInvalid
 	}
 	if !contains([]string{"date", "title"}, p.ArchiveSort) || !contains([]string{"asc", "desc"}, p.ArchiveDirection) || (p.DefaultCoverMediaID != "" && !mediaIDPattern.MatchString(p.DefaultCoverMediaID)) {
+		return ErrInvalid
+	}
+	if p.PostURLPrefix != "" && !contains([]string{"posts", "archives"}, p.PostURLPrefix) {
+		return ErrInvalid
+	}
+	if p.PostSlugMode != "" && !contains([]string{"date_id", "cid", "short_id", "date", "title"}, p.PostSlugMode) {
 		return ErrInvalid
 	}
 	return nil

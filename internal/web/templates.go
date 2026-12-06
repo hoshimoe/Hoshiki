@@ -41,6 +41,9 @@ type entryView struct {
 	// ExplicitExcerpt reports an excerpt the author wrote; otherwise Excerpt
 	// repeats the start of the body, which a lede above the body would echo.
 	ExplicitExcerpt bool
+	ActiveLanguage  string
+	Languages       []entryLanguageOption
+	AvailableLangs  string
 }
 type notice struct {
 	Title string
@@ -114,6 +117,7 @@ type page struct {
 	Profile                                                                    *memberProfileView
 	Next, Previous                                                             string
 	AuthEnabled                                                                bool
+	FriendsEnabled                                                             bool
 	Notices                                                                    []notice
 	BannerNotices, HeroNotices, FullscreenNotices                              []siteNoticeView
 	ThemeID, ThemeAssetBase                                                    string
@@ -134,10 +138,12 @@ type page struct {
 	ExternalNewTab                                                             bool
 	FriendsPrevious, FriendsNext                                               string
 	SiteLayout                                                                 store.SiteLayout
-	HeaderNavigation, FooterNavigation                                         []navigationLink
+	HeaderNavigation, FooterNavigation, HeroNavigation                         []navigationLink
 	HeaderGroups, FooterGroups                                                 []navigationGroup
 	PageKind, PageURL                                                          string
 	IndependentCommentPage                                                     bool
+	ActiveLanguage                                                             string
+	AuthoredLanguage                                                           bool
 }
 
 // The built-in themes share one page template; each differs only in its stylesheets.

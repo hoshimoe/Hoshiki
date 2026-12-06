@@ -97,12 +97,32 @@ func (s *Server) emotePack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, 403, "forbidden")
 		return
 	}
+	packID := strings.TrimSpace(r.URL.Query().Get("pack_id"))
 	if r.Method == http.MethodPut {
 		var input struct {
-			Name string `json:"name"`
+			Name   string `json:"name"`
+			PackID string `json:"pack_id"`
 		}
 		if err := decode(r, &input); err != nil {
 			s.failure(w, r, err)
+			return
+		}
+		targetPack := packID
+		if strings.TrimSpace(input.PackID) != "" {
+			targetPack = strings.TrimSpace(input.PackID)
+		}
+		if targetPack != "" && targetPack != "default" {
+			repo, ok := s.db.(store.EmotePackRepository)
+			if !ok {
+				s.fail(w, r, 503, "storage_unavailable")
+				return
+			}
+			info, err := repo.RenameEmotePack(r.Context(), identity.MemberID, site, targetPack, input.Name, r.Header.Get("Idempotency-Key"))
+			if err != nil {
+				s.failure(w, r, err)
+				return
+			}
+			jsonResponse(w, 200, map[string]any{"id": info.ID, "name": info.Name, "pack": info})
 			return
 		}
 		name, err := s.db.SetEmotePackName(r.Context(), identity.MemberID, site, input.Name, r.Header.Get("Idempotency-Key"))
@@ -110,11 +130,34 @@ func (s *Server) emotePack(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, r, err)
 			return
 		}
-		jsonResponse(w, 200, map[string]string{"name": name})
+		jsonResponse(w, 200, map[string]string{"id": "default", "name": name})
 		return
 	}
 	const pageSize = 24
 	page := pageNumber(r)
+	if packID != "" && packID != "default" {
+		repo, ok := s.db.(store.EmotePackRepository)
+		if !ok {
+			s.fail(w, r, 503, "storage_unavailable")
+			return
+		}
+		info, items, total, err := repo.EmotePackByID(r.Context(), identity.MemberID, site, packID, page, pageSize)
+		if err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		result := make([]emoteCatalogItem, 0, len(items))
+		for _, item := range items {
+			result = append(result, emoteItem(item))
+		}
+		resp := map[string]any{"id": info.ID, "name": info.Name, "is_default": info.IsDefault, "items": result, "page": page, "page_size": pageSize, "total": total}
+		if packs, perr := repo.ListEmotePacks(r.Context(), identity.MemberID, site); perr == nil {
+			resp["packs"] = packs
+			resp["multi_pack"] = true
+		}
+		jsonResponse(w, 200, resp)
+		return
+	}
 	name, items, total, err := s.db.EmotePack(r.Context(), identity.MemberID, site, page, pageSize)
 	if err != nil {
 		s.failure(w, r, err)
@@ -124,7 +167,147 @@ func (s *Server) emotePack(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		result = append(result, emoteItem(item))
 	}
-	jsonResponse(w, 200, map[string]any{"name": name, "items": result, "page": page, "page_size": pageSize, "total": total})
+	resp := map[string]any{"id": "default", "name": name, "is_default": true, "items": result, "page": page, "page_size": pageSize, "total": total}
+	if repo, ok := s.db.(store.EmotePackRepository); ok {
+		if packs, perr := repo.ListEmotePacks(r.Context(), identity.MemberID, site); perr == nil {
+			resp["packs"] = packs
+			resp["multi_pack"] = true
+		}
+	}
+	jsonResponse(w, 200, resp)
+}
+
+func (s *Server) emotePacks(w http.ResponseWriter, r *http.Request) {
+	scope := r.URL.Query().Get("scope")
+	if scope != "site" && scope != "personal" {
+		s.fail(w, r, 422, "invalid_input")
+		return
+	}
+	site := scope == "site"
+	identity := s.identity(w, r, site, r.Method != http.MethodGet)
+	if identity == nil {
+		return
+	}
+	if (site || r.Method != http.MethodGet) && (!identity.CanAdmin || !permitted(identity, "emotes.manage")) {
+		s.fail(w, r, 403, "forbidden")
+		return
+	}
+	repo, ok := s.db.(store.EmotePackRepository)
+	if r.Method == http.MethodPost {
+		if !ok {
+			s.fail(w, r, 503, "storage_unavailable")
+			return
+		}
+		var input struct {
+			Name string `json:"name"`
+		}
+		if err := decode(r, &input); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		pack, err := repo.CreateEmotePack(r.Context(), identity.MemberID, site, input.Name, r.Header.Get("Idempotency-Key"))
+		if err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		jsonResponse(w, 201, map[string]any{"pack": pack})
+		return
+	}
+	if ok {
+		packs, err := repo.ListEmotePacks(r.Context(), identity.MemberID, site)
+		if err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		jsonResponse(w, 200, map[string]any{"items": packs, "multi_pack": true})
+		return
+	}
+	name, _, total, err := s.db.EmotePack(r.Context(), identity.MemberID, site, 1, 1)
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]any{
+		"items": []store.EmotePackInfo{{ID: "default", Scope: scope, Name: name, Count: total, IsDefault: true}},
+		"multi_pack": false,
+	})
+}
+
+func (s *Server) emotePackByID(w http.ResponseWriter, r *http.Request) {
+	scope := r.URL.Query().Get("scope")
+	if scope != "site" && scope != "personal" {
+		s.fail(w, r, 422, "invalid_input")
+		return
+	}
+	site := scope == "site"
+	identity := s.identity(w, r, site, true)
+	if identity == nil {
+		return
+	}
+	if !identity.CanAdmin || !permitted(identity, "emotes.manage") {
+		s.fail(w, r, 403, "forbidden")
+		return
+	}
+	repo, ok := s.db.(store.EmotePackRepository)
+	if !ok {
+		s.fail(w, r, 503, "storage_unavailable")
+		return
+	}
+	packID := r.PathValue("id")
+	if r.Method == http.MethodDelete {
+		if err := repo.DeleteEmotePack(r.Context(), identity.MemberID, site, packID, r.Header.Get("Idempotency-Key")); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		jsonResponse(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &input); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	pack, err := repo.RenameEmotePack(r.Context(), identity.MemberID, site, packID, input.Name, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]any{"pack": pack})
+}
+
+func (s *Server) moveEmotePack(w http.ResponseWriter, r *http.Request) {
+	i := s.requirePermission(w, r, "emotes.manage", true)
+	if i == nil {
+		return
+	}
+	if !i.CanAdmin {
+		s.fail(w, r, 403, "forbidden")
+		return
+	}
+	repo, ok := s.db.(store.EmotePackRepository)
+	if !ok {
+		s.fail(w, r, 503, "storage_unavailable")
+		return
+	}
+	var input struct {
+		Scope  string `json:"scope"`
+		PackID string `json:"pack_id"`
+	}
+	if err := decode(r, &input); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	if input.Scope != "site" && input.Scope != "personal" {
+		s.fail(w, r, 422, "invalid_input")
+		return
+	}
+	if err := repo.SetEmotePack(r.Context(), i.MemberID, input.Scope == "site", r.PathValue("id"), input.PackID, r.Header.Get("Idempotency-Key")); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) emoteFile(w http.ResponseWriter, r *http.Request) {
@@ -276,6 +459,14 @@ func (s *Server) uploadEmote(w http.ResponseWriter, r *http.Request) {
 		if readErr != nil {
 			s.failure(w, r, readErr)
 			return
+		}
+	}
+	if packID := strings.TrimSpace(r.FormValue("pack_id")); packID != "" && packID != "default" {
+		if repo, ok := s.db.(store.EmotePackRepository); ok {
+			if err := repo.SetEmotePack(r.Context(), i.MemberID, siteOwned, item.ID, packID, r.Header.Get("Idempotency-Key")+"-pack"); err != nil {
+				s.failure(w, r, err)
+				return
+			}
 		}
 	}
 	item.CanDelete = true

@@ -502,7 +502,15 @@
       // Only a deletion (the text is gone for good) or a change to several comments
       // at once asks first. Publishing, hiding or flagging one comment is easy to
       // undo, and the toast reports what happened.
-      if ((state === "deleted" || ids.length > 1) && !confirm("確定將 " + ids.length + " 則留言設為" + WORDS[state] + "？")) return;
+      if (
+        (state === "deleted" || ids.length > 1) &&
+        !(await Admin.confirm({
+          title: state === "deleted" ? "刪除留言" : "批次更新留言",
+          message: "確定將 " + ids.length + " 則留言設為" + WORDS[state] + "？",
+          confirmLabel: state === "deleted" ? "確定刪除" : "確定套用",
+          tone: state === "deleted" ? "danger" : "warning",
+        }))
+      ) return;
       const row = trigger?.closest?.(".hk-comment");
       const index = row ? [...list.children].indexOf(row) : -1;
       mutating = true;
@@ -542,7 +550,14 @@
     }
 
     async function unrestrict(item, trigger) {
-      if (mutating || !confirm("確定解除此帳號的禁言？")) return;
+      if (
+        mutating ||
+        !(await Admin.confirm({
+          title: "解除禁言",
+          message: "確定解除此帳號的禁言？",
+          confirmLabel: "解除禁言",
+        }))
+      ) return;
       const index = [...list.children].indexOf(trigger?.closest?.(".hk-comment"));
       mutating = true;
       syncControls();

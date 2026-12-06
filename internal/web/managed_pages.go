@@ -77,6 +77,12 @@ func (s *Server) publicEntry(r *http.Request) (store.Entry, error) {
 	if errors.Is(err, store.ErrNotFound) && r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
 		e, err = s.db.FindEntry(r.Context(), strings.TrimRight(r.URL.Path, "/"), true)
 	}
+	if errors.Is(err, store.ErrNotFound) && strings.HasPrefix(r.URL.Path, "/archives/") {
+		slug := strings.Trim(strings.TrimPrefix(r.URL.Path, "/archives/"), "/")
+		if slug != "" && !strings.Contains(slug, "/") {
+			e, err = s.db.FindEntry(r.Context(), "/posts/"+slug, true)
+		}
+	}
 	return e, err
 }
 
@@ -100,8 +106,25 @@ func (s *Server) serveEntry(w http.ResponseWriter, r *http.Request, e store.Entr
 // prepareEntryPage supplies content only. Presentation is shared by the UI
 // renderer, including previews, rather than tied to a particular page slug.
 func (s *Server) prepareEntryPage(r *http.Request, e store.Entry) (page, error) {
-	v := s.entryView(e)
-	p := page{View: "entry", Title: e.Title, Description: e.Excerpt, Canonical: s.cfg.PublicURL + v.URL, Entry: &v, PageKind: managedPageKind(e), PageURL: r.URL.Path, ClientSearch: s.clientSearch()}
+	desiredLang, _ := preferredLanguage(r)
+	prefix := s.postURLPrefix(r.Context())
+	localized, activeLang, authoredMatch, langOptions := localizeEntry(e, entryURLWithPrefix(e, prefix), desiredLang)
+	v := s.entryViewForLang(e, desiredLang)
+	v.URL = entryURLWithPrefix(localized, prefix)
+	v.Languages = langOptions
+	v.AvailableLangs = availableLanguageCodes(langOptions)
+	p := page{
+		View:             "entry",
+		Title:            v.Title,
+		Description:      v.Excerpt,
+		Canonical:        s.cfg.PublicURL + v.URL,
+		Entry:            &v,
+		PageKind:         managedPageKind(e),
+		PageURL:          r.URL.Path,
+		ClientSearch:     s.clientSearch(),
+		ActiveLanguage:   activeLang,
+		AuthoredLanguage: authoredMatch,
+	}
 	if p.PageKind == "home" || p.PageKind == "section" || p.PageKind == "archive" {
 		p.SearchTaxonomy, p.SearchTaxonomyKind = pageCategory(e), "category"
 	}
@@ -286,5 +309,5 @@ func (s *Server) pageTemplatesAPI(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	jsonResponse(w, 200, map[string]any{"items": pageTemplateOptions(selected)})
+	jsonResponse(w, 200, map[string]any{"items": pageTemplateOptions(selected, s.links != nil)})
 }

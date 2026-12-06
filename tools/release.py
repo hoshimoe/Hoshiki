@@ -81,9 +81,9 @@ EMBEDDED_NOTICES = (
     (
         "OpenCC.js 1.4.2 and its OpenCC dictionaries",
         (
-            "internal/web/assets/vendor/opencc/1.4.2/LICENSE",
-            "internal/web/assets/vendor/opencc/1.4.2/Apache-2.0.txt",
-            "internal/web/assets/vendor/opencc/1.4.2/THIRD_PARTY_LICENSES.md",
+            "internal/web/assets/lib/opencc/1.4.2/LICENSE",
+            "internal/web/assets/lib/opencc/1.4.2/Apache-2.0.txt",
+            "internal/web/assets/lib/opencc/1.4.2/THIRD_PARTY_LICENSES.md",
         ),
     ),
 )

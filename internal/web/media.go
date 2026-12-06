@@ -235,7 +235,15 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	jsonResponse(w, 201, map[string]any{"id": stored.ID, "name": stored.Name, "url": "/media/" + stored.ID + "/" + url.PathEscape(stored.Name), "size": stored.Size, "mime": stored.MIME})
+	groupID := strings.TrimSpace(r.FormValue("group_id"))
+	if groupID != "" && groupID != "ungrouped" {
+		if repo, ok := s.db.(store.MediaGroupRepository); ok {
+			if err := repo.SetMediaGroup(r.Context(), identity.MemberID, []string{stored.ID}, groupID, r.Header.Get("Idempotency-Key")+"-group"); err == nil {
+				stored.GroupID = groupID
+			}
+		}
+	}
+	jsonResponse(w, 201, map[string]any{"id": stored.ID, "name": stored.Name, "url": "/media/" + stored.ID + "/" + url.PathEscape(stored.Name), "size": stored.Size, "mime": stored.MIME, "group_id": stored.GroupID})
 }
 
 type mediaItem struct {
@@ -245,12 +253,14 @@ type mediaItem struct {
 	MIME      string            `json:"mime"`
 	Size      int64             `json:"size"`
 	CreatedAt time.Time         `json:"created_at"`
+	GroupID   string            `json:"group_id,omitempty"`
+	GroupName string            `json:"group_name,omitempty"`
 	Variants  map[string]string `json:"variants"`
 }
 
 func mediaDTO(m store.Media) mediaItem {
 	url := "/media/" + m.ID + "/" + url.PathEscape(m.Name)
-	item := mediaItem{ID: m.ID, Name: m.Name, URL: url, MIME: m.MIME, Size: m.Size, CreatedAt: m.CreatedAt, Variants: map[string]string{}}
+	item := mediaItem{ID: m.ID, Name: m.Name, URL: url, MIME: m.MIME, Size: m.Size, CreatedAt: m.CreatedAt, GroupID: m.GroupID, GroupName: m.GroupName, Variants: map[string]string{}}
 	if m.MIME == "image/jpeg" || m.MIME == "image/png" || m.MIME == "image/gif" || m.MIME == "image/webp" {
 		for _, width := range thumbnailWidths {
 			value := strconv.Itoa(width)
@@ -274,12 +284,13 @@ func (s *Server) mediaList(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
+	groupID := strings.TrimSpace(r.URL.Query().Get("group_id"))
 	var rows []store.Media
 	var total int
 	var err error
 	if repo, ok := s.db.(store.AdminQueryRepository); ok {
-		rows, total, err = repo.AdminMedia(r.Context(), store.AdminMediaOptions{Page: page, Limit: limit, Kind: r.URL.Query().Get("kind"), Query: r.URL.Query().Get("q")})
-	} else if r.URL.Query().Get("kind") != "" || r.URL.Query().Get("q") != "" {
+		rows, total, err = repo.AdminMedia(r.Context(), store.AdminMediaOptions{Page: page, Limit: limit, Kind: r.URL.Query().Get("kind"), Query: r.URL.Query().Get("q"), GroupID: groupID})
+	} else if r.URL.Query().Get("kind") != "" || r.URL.Query().Get("q") != "" || groupID != "" {
 		s.fail(w, r, 503, "storage_unavailable")
 		return
 	} else {
@@ -293,7 +304,112 @@ func (s *Server) mediaList(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		items = append(items, mediaDTO(row))
 	}
-	jsonResponse(w, 200, map[string]any{"items": items, "total": total, "page": page, "limit": limit})
+	response := map[string]any{"items": items, "total": total, "page": page, "limit": limit}
+	if grepo, ok := s.db.(store.MediaGroupRepository); ok {
+		if groups, ungrouped, gerr := grepo.ListMediaGroups(r.Context()); gerr == nil {
+			response["groups"] = groups
+			response["ungrouped"] = ungrouped
+			response["groups_supported"] = true
+		}
+	}
+	jsonResponse(w, 200, response)
+}
+
+func (s *Server) mediaGroups(w http.ResponseWriter, r *http.Request) {
+	i := s.identity(w, r, true, r.Method != http.MethodGet)
+	if i == nil {
+		return
+	}
+	repo, ok := s.db.(store.MediaGroupRepository)
+	if r.Method == http.MethodPost {
+		if !ok {
+			s.fail(w, r, 503, "storage_unavailable")
+			return
+		}
+		var input struct {
+			Name string `json:"name"`
+		}
+		if err := decode(r, &input); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		group, err := repo.CreateMediaGroup(r.Context(), i.MemberID, input.Name, r.Header.Get("Idempotency-Key"))
+		if err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		jsonResponse(w, 201, map[string]any{"group": group})
+		return
+	}
+	if !ok {
+		jsonResponse(w, 200, map[string]any{"items": []store.MediaGroup{}, "ungrouped": 0, "supported": false})
+		return
+	}
+	groups, ungrouped, err := repo.ListMediaGroups(r.Context())
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]any{"items": groups, "ungrouped": ungrouped, "supported": true})
+}
+
+func (s *Server) mediaGroupByID(w http.ResponseWriter, r *http.Request) {
+	i := s.identity(w, r, true, true)
+	if i == nil {
+		return
+	}
+	repo, ok := s.db.(store.MediaGroupRepository)
+	if !ok {
+		s.fail(w, r, 503, "storage_unavailable")
+		return
+	}
+	id := r.PathValue("id")
+	if r.Method == http.MethodDelete {
+		if err := repo.DeleteMediaGroup(r.Context(), i.MemberID, id, r.Header.Get("Idempotency-Key")); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		jsonResponse(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &input); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	group, err := repo.RenameMediaGroup(r.Context(), i.MemberID, id, input.Name, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]any{"group": group})
+}
+
+func (s *Server) assignMediaGroup(w http.ResponseWriter, r *http.Request) {
+	i := s.identity(w, r, true, true)
+	if i == nil {
+		return
+	}
+	repo, ok := s.db.(store.MediaGroupRepository)
+	if !ok {
+		s.fail(w, r, 503, "storage_unavailable")
+		return
+	}
+	var input struct {
+		MediaIDs []string `json:"media_ids"`
+		GroupID  string   `json:"group_id"`
+	}
+	if err := decode(r, &input); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	if err := repo.SetMediaGroup(r.Context(), i.MemberID, input.MediaIDs, input.GroupID, r.Header.Get("Idempotency-Key")); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) saveUploadedMedia(ctx context.Context, actor string, m store.Media, key string) (store.Media, error) {

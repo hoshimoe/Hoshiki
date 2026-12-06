@@ -792,7 +792,127 @@
       if (download) download((field("slug").value || "draft") + suffix, field("body").value);
     }
 
+    const LANG_LABELS = {
+      "zh-Hant": "繁體中文",
+      zh: "简体中文",
+      en: "English",
+      ja: "日本語",
+      ko: "한국어",
+    };
+    const langTabsContainer = one("[data-editor-lang-tabs]", form);
+    const langAddSelect = one("[data-editor-lang-add]", form);
+    const langRemoveBtn = one("[data-editor-lang-remove]", form);
+    let activeLangTab = ""; // "" = primary version; otherwise BCP-47 lang code
+    let primaryDraft = { title: "", excerpt: "", body: "" };
+    let translationDrafts = new Map(); // lang -> { lang, title, excerpt, body, format }
+
+    function langDisplayName(code) {
+      return LANG_LABELS[code] || code || "原文";
+    }
+
+    function flushActiveLangTab() {
+      const current = {
+        title: field("title")?.value || "",
+        excerpt: field("excerpt")?.value || "",
+        body: field("body")?.value || "",
+      };
+      if (!activeLangTab) {
+        primaryDraft = current;
+      } else {
+        const existing = translationDrafts.get(activeLangTab) || { lang: activeLangTab, format: "markdown" };
+        translationDrafts.set(activeLangTab, { ...existing, ...current, lang: activeLangTab });
+      }
+    }
+
+    function loadLangTabToFields(lang) {
+      activeLangTab = lang || "";
+      const source = activeLangTab ? translationDrafts.get(activeLangTab) || { title: "", excerpt: "", body: "" } : primaryDraft;
+      if (field("title")) field("title").value = source.title || "";
+      if (field("excerpt")) field("excerpt").value = source.excerpt || "";
+      if (field("body")) field("body").value = source.body || "";
+      renderLangTabs();
+      syncEditorUI();
+      if (mode !== "write") renderPreview();
+    }
+
+    function renderLangTabs() {
+      if (!langTabsContainer) return;
+      const primaryCode = field("language")?.value || "";
+      const primaryLabel = primaryCode ? `原文 (${langDisplayName(primaryCode)})` : "原文";
+      const tabs = [{ code: "", label: primaryLabel }];
+      for (const [code] of translationDrafts) {
+        tabs.push({ code, label: langDisplayName(code) });
+      }
+      langTabsContainer.replaceChildren(
+        ...tabs.map((tab) => {
+          const btn = el("button", {
+            type: "button",
+            role: "tab",
+            class: "hk-tab",
+            "aria-selected": tab.code === activeLangTab ? "true" : "false",
+            "aria-pressed": tab.code === activeLangTab ? "true" : "false",
+            dataset: { editorLangTab: tab.code },
+          }, tab.label);
+          btn.addEventListener("click", () => {
+            if (tab.code === activeLangTab) return;
+            flushActiveLangTab();
+            loadLangTabToFields(tab.code);
+          });
+          return btn;
+        }),
+      );
+      if (langRemoveBtn) langRemoveBtn.hidden = !activeLangTab;
+      if (langAddSelect) {
+        for (const option of [...langAddSelect.options]) {
+          if (!option.value) continue;
+          option.disabled = option.value === primaryCode || translationDrafts.has(option.value);
+        }
+        langAddSelect.value = "";
+      }
+    }
+
+    langAddSelect?.addEventListener("change", () => {
+      const code = langAddSelect.value;
+      langAddSelect.value = "";
+      if (!code) return;
+      const primaryCode = field("language")?.value || "";
+      if (code === primaryCode) {
+        A.toast("該語言已是主要原文語言。", "info");
+        return;
+      }
+      flushActiveLangTab();
+      if (!translationDrafts.has(code)) {
+        translationDrafts.set(code, {
+          lang: code,
+          title: primaryDraft.title || "",
+          excerpt: "",
+          body: "",
+          format: "markdown",
+        });
+      }
+      loadLangTabToFields(code);
+      changed();
+      A.toast(`已新增「${langDisplayName(code)}」語言版本，請填入對應譯文後保存。`, "info");
+    });
+
+    langRemoveBtn?.addEventListener("click", async () => {
+      if (!activeLangTab) return;
+      const target = activeLangTab;
+      const ok = await A.confirm({
+        title: "刪除語言版本",
+        message: `確定刪除「${langDisplayName(target)}」語言版本？`,
+        confirmLabel: "確定刪除",
+        tone: "danger",
+      });
+      if (!ok || activeLangTab !== target) return;
+      translationDrafts.delete(target);
+      loadLangTabToFields("");
+      changed();
+      A.toast(`已刪除「${langDisplayName(target)}」語言版本。`, "success");
+    });
+
     function values() {
+      flushActiveLangTab();
       const terms = (fieldName, kind) => {
         const names = [...new Set(field(fieldName).value.split(",").map((value) => value.trim()).filter(Boolean))];
         return names.map((name) => {
@@ -809,12 +929,27 @@
       } else {
         categoryTaxonomies = terms("categories", "category");
       }
+      const primaryLang = field("language")?.value || "";
+      const translations = [];
+      for (const [code, tr] of translationDrafts) {
+        if (!code || code === primaryLang) continue;
+        if (!String(tr.title || "").trim() && !String(tr.body || "").trim()) continue;
+        translations.push({
+          lang: code,
+          title: String(tr.title || primaryDraft.title || "").trim(),
+          excerpt: String(tr.excerpt || ""),
+          body: String(tr.body || ""),
+          format: tr.format || "markdown",
+        });
+      }
       return {
         kind,
-        title: field("title").value,
+        ...(primaryLang ? { language: primaryLang } : {}),
+        title: primaryDraft.title,
         slug: field("slug").value,
-        body: field("body").value,
-        excerpt: field("excerpt").value,
+        body: primaryDraft.body,
+        excerpt: primaryDraft.excerpt,
+        ...(translations.length ? { translations } : {}),
         format: bodyFormat(),
         visibility: field("visibility").value,
         published_at: field("published_at").value ? new Date(field("published_at").value).toISOString() : defaultPublishedAt,
@@ -846,9 +981,28 @@
 
     function fillFields(data, defaultKind = "post") {
       form.reset();
-      for (const name of ["title", "slug", "body", "excerpt", "kind", "format", "visibility", "pinned", "priority", "cover_media_id"]) {
+      activeLangTab = "";
+      primaryDraft = {
+        title: data?.title || "",
+        excerpt: data?.excerpt || "",
+        body: data?.body || "",
+      };
+      translationDrafts = new Map();
+      for (const tr of Array.isArray(data?.translations) ? data.translations : []) {
+        if (tr?.lang) {
+          translationDrafts.set(tr.lang, {
+            lang: tr.lang,
+            title: tr.title || "",
+            excerpt: tr.excerpt || "",
+            body: tr.body || "",
+            format: tr.format || "markdown",
+          });
+        }
+      }
+      for (const name of ["title", "slug", "body", "excerpt", "kind", "language", "format", "visibility", "pinned", "priority", "cover_media_id"]) {
         if (data?.[name] !== undefined && field(name)) field(name).value = data[name];
       }
+      renderLangTabs();
       if (field("is_pinned")) field("is_pinned").checked = (Number(field("pinned")?.value) || 0) > 0;
       if (!data && field("kind")) field("kind").value = defaultKind;
       if (data && data.cover_media_id === undefined && field("cover_media_id")) field("cover_media_id").value = "";
@@ -887,10 +1041,30 @@
 
     // ----- Header, buttons and card summaries -----
 
+    function configuredPostPrefix() {
+      const prefix = A.readingPolicy?.current?.post_url_prefix || document.body?.dataset?.postUrlPrefix || "posts";
+      return prefix === "archives" ? "/archives/" : "/posts/";
+    }
+
+    function configuredSlugModeLabel() {
+      const mode = A.readingPolicy?.current?.post_slug_mode || document.body?.dataset?.postSlugMode || "date_id";
+      return (
+        {
+          date_id: "日期 + 短碼",
+          cid: "自動編號 CID",
+          short_id: "隨機短碼",
+          date: "發佈日期",
+          title: "依標題產生",
+        }[mode] || "日期 + 短碼"
+      );
+    }
+
     function syncEditorUI() {
       const isPage = field("kind")?.value === "page";
+      const slugInput = field("slug");
+      if (slugInput) slugInput.required = isPage;
       const titleValue = field("title")?.value.trim() || "";
-      const slugValue = field("slug")?.value.trim() || "";
+      const slugValue = slugInput?.value.trim() || "";
       const statusValue = entry ? entry.status || "draft" : "new";
       const listKind = entry?.kind || (opened ? (isPage ? "page" : "post") : newDraftKind);
       const back = one("[data-editor-back]", form);
@@ -974,14 +1148,20 @@
       }
       const slugHint = one("[data-editor-slug-hint]", form);
       if (slugHint) {
-        const path = !slugValue ? "" : isPage ? "/" + slugValue : entry?.legacy_id ? "/archives/" + entry.legacy_id + "/" : "/posts/" + slugValue;
-        slugHint.textContent = path ? "公開網址：" + path : "公開網址的最後一段，必填。";
+        const prefix = configuredPostPrefix();
+        const path = !slugValue ? "" : isPage ? "/" + slugValue : entry?.legacy_id ? "/archives/" + entry.legacy_id + "/" : prefix + slugValue;
+        slugHint.textContent = path
+          ? "公開網址：" + path
+          : isPage
+            ? "獨立頁面的公開網址路徑，必填。"
+            : `留空將在保存時自動產生（目前規則：${prefix}<${configuredSlugModeLabel()}>）。`;
       }
       const url = one('[data-editor-summary="url"]', form);
       if (url) {
-        const parts = [slugValue ? "/" + slugValue : "尚未填寫網址 slug", isPage ? "頁面" : "文章", bodyFormat() === "html" ? "HTML" : "Markdown"];
+        const parts = [slugValue ? "/" + slugValue : isPage ? "尚未填寫網址 slug" : "自動產生網址", isPage ? "頁面" : "文章"];
+        if (bodyFormat() === "html") parts.push("HTML");
         if (isPage && templateSelect?.selectedOptions?.[0]?.textContent) parts.push(templateSelect.selectedOptions[0].textContent);
-        url.dataset.missingSlug = slugValue ? "false" : "true";
+        url.dataset.missingSlug = isPage && !slugValue ? "true" : "false";
         url.textContent = parts.join(" · ");
       }
       const taxonomy = one('[data-editor-summary="taxonomy"]', form);
@@ -1027,24 +1207,16 @@
       if (library?.open) library.close();
       if (categoryDialog?.open) categoryDialog.close();
       const recovery = offerRecovery ? readDraft(draftKey()) : null;
-      if (recovery?.owner === owner && recovery.values && confirm("這個分頁有尚未保存的恢復稿，要載入嗎？")) {
-        fillFields(recovery.values, newDraftKind);
-        if (entry) entry = { ...entry, revision: recovery.baseRevision };
-        pending = recovery.pending || null;
-        dirty = true;
-        status("恢復稿已載入，請核對後保存。", "dirty");
-      } else {
-        status(
-          hasUnpublishedChanges(data)
-            ? "已載入工作稿（有未發佈修改，站前仍顯示上次公開版本）。"
-            : data
-              ? "已載入工作稿"
-              : newDraftKind === "page"
-                ? "新頁面"
-                : "新文章",
-          "idle",
-        );
-      }
+      status(
+        hasUnpublishedChanges(data)
+          ? "已載入工作稿（有未發佈修改，站前仍顯示上次公開版本）。"
+          : data
+            ? "已載入工作稿"
+            : newDraftKind === "page"
+              ? "新頁面"
+              : "新文章",
+        "idle",
+      );
       A.setDirty(form, dirty);
       syncEditorUI();
       notifyEditorState();
@@ -1052,14 +1224,47 @@
         if (!data) setMode("write");
         else renderPreview();
       }
+      if (recovery?.owner === owner && recovery.values) {
+        const currentGen = editorGeneration;
+        const currentEdits = editGeneration;
+        A.confirm({
+          title: "載入恢復稿",
+          message: "這個分頁有尚未保存的恢復稿，要載入嗎？",
+          confirmLabel: "載入恢復稿",
+          cancelLabel: "略過",
+          tone: "info",
+        }).then((accepted) => {
+          if (!accepted || currentGen !== editorGeneration || currentEdits !== editGeneration) return;
+          fillFields(recovery.values, newDraftKind);
+          if (entry) entry = { ...entry, revision: recovery.baseRevision };
+          pending = recovery.pending || null;
+          dirty = true;
+          status("恢復稿已載入，請核對後保存。", "dirty");
+          A.setDirty(form, dirty);
+          syncEditorUI();
+          notifyEditorState();
+          if (mode !== "write") renderPreview();
+        });
+      }
     }
 
-    function canSwitch() {
+    async function canSwitch() {
       if (saving || actionBusy || actionRequested) {
         status("正在處理目前文章，請稍候。", "saving");
         return false;
       }
-      if (dirty && !confirm("目前有未保存文字，將保留此分頁的恢復稿。仍要切換文章嗎？")) return false;
+      if (
+        dirty &&
+        !(await A.confirm({
+          title: "切換文章",
+          message: "目前有未保存文字，將保留此分頁的恢復稿。仍要切換文章嗎？",
+          confirmLabel: "仍要切換",
+          cancelLabel: "留下編輯",
+          tone: "warning",
+        }))
+      ) {
+        return false;
+      }
       if (dirty) remember();
       return true;
     }
@@ -1077,7 +1282,7 @@
     }
 
     async function openEntry(id, ctx) {
-      if (!canSwitch()) {
+      if (!(await canSwitch())) {
         refuse(ctx);
         return;
       }
@@ -1102,7 +1307,7 @@
         loadingID = "";
         // Ask again only when something happened during the request.
         let allowed = true;
-        if (editGeneration !== approvedEdits || saving || actionBusy || actionRequested) allowed = canSwitch();
+        if (editGeneration !== approvedEdits || saving || actionBusy || actionRequested) allowed = await canSwitch();
         else if (dirty) remember();
         if (!allowed) {
           if (!saving && !actionBusy && !actionRequested) status(dirty ? "尚未保存" : entry ? "已載入工作稿" : "", dirty ? "dirty" : "idle");
@@ -1269,10 +1474,14 @@
             invalidateLists();
             return true;
           }
-          const latest = values();
           const wasNew = !request.id;
           entry = saved;
           pending = null;
+          if (!request.payload.slug && saved?.slug && field("slug") && !field("slug").value.trim()) {
+            field("slug").value = saved.slug;
+            request.payload.slug = saved.slug;
+          }
+          const latest = values();
           setDirtyFlag(!sameContent(latest, request.payload));
           if (dirty) {
             if (remember() && originalKey !== draftKey()) removeDraft(originalKey);
@@ -1403,7 +1612,18 @@
       // Taking an entry out of the trash only brings it back as a draft, so it
       // runs at once; every other action changes what readers see or replaces
       // the working copy.
-      if (name !== "restore" && !confirm("確認" + label + "？")) return;
+      if (
+        name !== "restore" &&
+        !(await A.confirm({
+          title: label,
+          message: "確認" + label + "？",
+          confirmLabel: label,
+          cancelLabel: "取消",
+          tone: name === "trash" || name === "withdraw" ? "danger" : "default",
+        }))
+      ) {
+        return;
+      }
       actionRequested = true;
       syncEditorUI();
       try {
@@ -1489,6 +1709,152 @@
       dispatchInput(target);
     }
 
+    let uploadSeq = 0;
+
+    const UPLOAD_MIME_EXT = {
+      "image/png": ".png",
+      "image/jpeg": ".jpg",
+      "image/gif": ".gif",
+      "image/webp": ".webp",
+      "application/pdf": ".pdf",
+      "text/plain": ".txt",
+      "application/zip": ".zip",
+    };
+    const UPLOAD_EXT_VALID = {
+      "image/png": [".png"],
+      "image/jpeg": [".jpg", ".jpeg"],
+      "image/gif": [".gif"],
+      "image/webp": [".webp"],
+      "application/pdf": [".pdf"],
+      "text/plain": [".txt"],
+      "application/zip": [".zip"],
+    };
+
+    function formatMediaMarkup(media, altText = "") {
+      const alt = String(altText ?? "");
+      const inline = !media.mime || INLINE_MIME.includes(media.mime);
+      if (bodyFormat() === "html") {
+        const tag = document.createElement(inline ? "img" : "a");
+        tag.setAttribute(inline ? "src" : "href", media.url);
+        if (inline) tag.alt = alt;
+        else tag.textContent = alt || media.name || media.url;
+        return tag.outerHTML;
+      }
+      return (inline ? "!" : "") + "[" + alt.replace(/[\\\[\]\r\n]/g, "") + "](" + media.url + ")";
+    }
+
+    function normalizeEditorUploadFile(file, { imagesOnly = false } = {}) {
+      if (!file) return { error: "無法讀取檔案。" };
+      const mime = String(file.type || "").toLowerCase().split(";")[0].trim();
+      const rawName = String(file.name || "").trim();
+      const dot = rawName.lastIndexOf(".");
+      const rawExt = dot > 0 ? rawName.slice(dot).toLowerCase() : "";
+      let ext = "";
+      if (mime && UPLOAD_MIME_EXT[mime]) {
+        const allowed = UPLOAD_EXT_VALID[mime] || [];
+        ext = allowed.includes(rawExt) ? rawExt : UPLOAD_MIME_EXT[mime];
+      } else if (rawExt) {
+        const matched = Object.entries(UPLOAD_EXT_VALID).find(([, list]) => list.includes(rawExt));
+        if (matched) ext = rawExt;
+      }
+      const isImage = INLINE_MIME.includes(mime) || [".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(ext);
+      if (!ext || (imagesOnly && !isImage)) {
+        return { error: imagesOnly ? "僅支援貼上 PNG、JPEG、GIF 或 WebP 圖片。" : `不支援「${rawName || "檔案"}」的格式。` };
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        return { error: `檔案「${rawName || "圖片"}」超過 10 MB 上限。` };
+      }
+      const stamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
+      const base = dot > 0 ? rawName.slice(0, dot).trim() : rawName;
+      const stem = !base || /^(blob|image|clipboard)$/i.test(base) ? `pasted-${stamp}-${++uploadSeq}` : base;
+      const filename = stem.toLowerCase().endsWith(ext) ? stem : stem + ext;
+      return { file, filename, isImage };
+    }
+
+    function replaceBodyToken(target, token, replacement) {
+      if (!target) return false;
+      const idx = target.value.indexOf(token);
+      if (idx < 0) return false;
+      const prevStart = target.selectionStart;
+      const prevEnd = target.selectionEnd;
+      const before = target.value.slice(0, idx);
+      const after = target.value.slice(idx + token.length);
+      target.value = before + replacement + after;
+      const delta = replacement.length - token.length;
+      const nextStart = prevStart > idx + token.length ? prevStart + delta : prevStart >= idx ? idx + replacement.length : prevStart;
+      const nextEnd = prevEnd > idx + token.length ? prevEnd + delta : prevEnd >= idx ? idx + replacement.length : prevEnd;
+      try {
+        target.setSelectionRange(Math.max(0, nextStart), Math.max(0, nextEnd));
+      } catch {}
+      return true;
+    }
+
+    async function uploadAndInsertFiles(fileList, { imagesOnly = false } = {}) {
+      const files = [...(fileList || [])].filter(Boolean);
+      if (!files.length) return;
+      if (!opened || !canApplyEditorMedia()) return;
+      if (!A.can("media.manage")) {
+        const message = "你沒有上傳圖片或媒體的權限。";
+        status(message, "error");
+        A.toast(message, "error");
+        return;
+      }
+      const body = field("body");
+      if (!body) return;
+      const currentGeneration = editorGeneration;
+      const prepared = [];
+      for (const file of files) {
+        const check = normalizeEditorUploadFile(file, { imagesOnly });
+        if (check.error) {
+          status(check.error, "error");
+          A.toast(check.error, "error");
+          continue;
+        }
+        prepared.push(check);
+      }
+      if (!prepared.length) return;
+      for (const item of prepared) {
+        if (editorGeneration !== currentGeneration) return;
+        const seq = ++uploadSeq;
+        const safeLabel = item.filename.replace(/[\\\[\]\r\n]/g, "");
+        const token = bodyFormat() === "html" ? `<!-- uploading:${seq}:${safeLabel} -->` : `![上傳中：${safeLabel}…](uploading:${seq})`;
+        const start = typeof body.selectionStart === "number" ? body.selectionStart : body.value.length;
+        const end = typeof body.selectionEnd === "number" ? body.selectionEnd : start;
+        const prefix = start > 0 && body.value[start - 1] !== "\n" && body.value[start - 1] !== " " ? "\n" : "";
+        const suffix = end < body.value.length && body.value[end] !== "\n" ? "\n" : "";
+        body.setRangeText(prefix + token + suffix, start, end, "end");
+        status(`正在上傳「${item.filename}」…`, "saving");
+        const payload = new FormData();
+        payload.append("file", item.file, item.filename);
+        try {
+          const result = await mutate("/api/v1/admin/media", { method: "POST", body: payload });
+          mediaByID.set(result.id, result);
+          if (editorGeneration !== currentGeneration) {
+            A.toast(`「${result.name || item.filename}」已上傳至媒體庫。`, "info");
+            return;
+          }
+          if (actionBusy || actionRequested) {
+            replaceBodyToken(body, token, "");
+            status("圖片已上傳，文章處理完成後可在圖片庫中選取。", "saving");
+            return;
+          }
+          const markup = formatMediaMarkup(result, result.name || item.filename);
+          if (!replaceBodyToken(body, token, markup)) {
+            body.setRangeText(markup, body.selectionStart, body.selectionEnd, "end");
+          }
+          changed();
+          A.toast(`已插入「${result.name || item.filename}」。`, "success");
+        } catch (error) {
+          if (editorGeneration === currentGeneration) {
+            replaceBodyToken(body, token, "");
+          }
+          const msg = errorText(error);
+          status(msg, "error");
+          A.toast(msg, "error");
+        }
+      }
+    }
+
     function attachMarkdownToolbar(target) {
       if (!target || target.dataset.markdownToolbar) return;
       target.dataset.markdownToolbar = "ready";
@@ -1504,8 +1870,26 @@
         node.dataset.markdownAction = "";
         toolbar.append(node);
       }
+      const quickFileInput = el("input", {
+        type: "file",
+        accept: "image/jpeg,image/png,image/gif,image/webp",
+        multiple: true,
+        hidden: true,
+        tabIndex: -1,
+        "aria-hidden": "true",
+      });
+      quickFileInput.addEventListener("change", async (event) => {
+        const selected = [...(event.target.files || [])];
+        event.target.value = "";
+        if (selected.length) await uploadAndInsertFiles(selected, { imagesOnly: true });
+      });
+      const imageBtn = A.button("圖片", () => quickFileInput.click(), { size: "sm", title: "上傳圖片到游標位置（也支援直接貼上或拖放圖片）" });
+      imageBtn.dataset.requires = "media.manage";
+      imageBtn.dataset.editorUploadImage = "";
+      toolbar.append(imageBtn, quickFileInput);
       const label = target.parentElement?.tagName === "LABEL" ? target.parentElement : target;
       label.before(toolbar);
+      A.applyPermissions(toolbar);
       const attachEmojiButton = optional("attachEmojiButton");
       if (attachEmojiButton) {
         try {
@@ -1517,6 +1901,64 @@
           }
         } catch {}
       }
+      const hint = el("span", { class: "hk-md-toolbar__hint", "aria-hidden": "true" }, "支援貼上或拖放圖片");
+      hint.dataset.requires = "media.manage";
+      toolbar.append(hint);
+      A.applyPermissions(toolbar);
+    }
+
+    function attachDirectMediaUpload(target, dropZone) {
+      if (!target || target.dataset.directUploadBound) return;
+      target.dataset.directUploadBound = "ready";
+      target.addEventListener("paste", (event) => {
+        const clipboard = event.clipboardData;
+        if (!clipboard) return;
+        const files = [];
+        for (const item of [...(clipboard.items || [])]) {
+          if (item.kind === "file" && /^image\//i.test(item.type || "")) {
+            const file = item.getAsFile?.();
+            if (file) files.push(file);
+          }
+        }
+        if (!files.length) {
+          for (const file of [...(clipboard.files || [])]) {
+            if (/^image\//i.test(file.type || "")) files.push(file);
+          }
+        }
+        if (!files.length) return;
+        event.preventDefault();
+        uploadAndInsertFiles(files, { imagesOnly: true });
+      });
+
+      const zone = dropZone || target;
+      let dragDepth = 0;
+      const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes("Files");
+      zone.addEventListener("dragenter", (event) => {
+        if (!hasFiles(event) || !A.can("media.manage")) return;
+        event.preventDefault();
+        dragDepth++;
+        zone.dataset.dropActive = "true";
+      });
+      zone.addEventListener("dragover", (event) => {
+        if (!hasFiles(event) || !A.can("media.manage")) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+        zone.dataset.dropActive = "true";
+      });
+      zone.addEventListener("dragleave", (event) => {
+        if (!hasFiles(event)) return;
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) delete zone.dataset.dropActive;
+      });
+      zone.addEventListener("drop", (event) => {
+        if (!hasFiles(event)) return;
+        dragDepth = 0;
+        delete zone.dataset.dropActive;
+        const files = [...(event.dataTransfer?.files || [])];
+        if (!files.length) return;
+        event.preventDefault();
+        uploadAndInsertFiles(files, { imagesOnly: false });
+      });
     }
 
     function attachPluginShortcodes(target) {
@@ -1623,14 +2065,17 @@
       A.setStatus(previewStatus, "正在產生預覽…", "loading");
       try {
         const current = values();
+        const previewTitle = field("title")?.value || current.title;
+        const previewExcerpt = field("excerpt")?.value || current.excerpt;
+        const previewBody = field("body")?.value ?? current.body;
         const result = await api("/api/v1/admin/preview", {
           method: "POST",
           body: {
-            body: current.body,
+            body: previewBody,
             format: current.format,
             kind: current.kind,
-            title: current.title,
-            excerpt: current.excerpt,
+            title: previewTitle,
+            excerpt: previewExcerpt,
             slug: current.slug,
             taxonomies: current.taxonomies,
             page_template: current.kind === "page" ? current.page_template || "" : "",
@@ -1686,23 +2131,38 @@
       changed();
     }
 
-    function insertMedia(media) {
+    async function insertMedia(media, { promptAlt = true } = {}) {
       if (!opened || !canApplyEditorMedia()) return false;
-      const alt = prompt("圖片替代文字", media.name) ?? "";
-      const inline = !media.mime || INLINE_MIME.includes(media.mime);
-      let markup;
-      if (bodyFormat() === "html") {
-        const tag = document.createElement(inline ? "img" : "a");
-        tag.setAttribute(inline ? "src" : "href", media.url);
-        if (inline) tag.alt = alt;
-        else tag.textContent = alt;
-        markup = tag.outerHTML;
-      } else {
-        markup = (inline ? "!" : "") + "[" + alt.replace(/[\\\[\]\r\n]/g, "") + "](" + media.url + ")";
+      let alt = media.name || "";
+      if (promptAlt) {
+        const entered = await A.prompt(
+          {
+            title: "插入圖片或附件",
+            message: "圖片替代文字",
+            placeholder: "留空則使用空白替代文字",
+            confirmLabel: "插入",
+            cancelLabel: "略過",
+          },
+          media.name || "",
+        );
+        alt = entered ?? "";
       }
+      if (!opened || !canApplyEditorMedia()) return false;
+      const markup = formatMediaMarkup(media, alt);
       const body = field("body");
       body.setRangeText(markup, body.selectionStart, body.selectionEnd, "end");
       changed();
+    }
+
+    function insertEmote(emote) {
+      if (!opened || !canApplyEditorMedia()) return false;
+      if (!emote || !/^[a-f0-9]{32}$/.test(String(emote.id || ""))) return false;
+      const body = field("body");
+      if (!body) return false;
+      const token = ":emote_" + emote.id + ":";
+      body.setRangeText(token, body.selectionStart, body.selectionEnd, "end");
+      changed();
+      return true;
     }
 
     // ----- Category dialog -----
@@ -1759,6 +2219,7 @@
     // ----- Wiring -----
 
     attachMarkdownToolbar(field("body"));
+    attachDirectMediaUpload(field("body"), sourcePane);
     attachPluginShortcodes(field("body"));
 
     form.addEventListener("input", (event) => {
@@ -1773,6 +2234,7 @@
         field("is_pinned").checked = (Number(event.target.value) || 0) > 0;
       }
       if (event.target.name === "format") syncFormatTools();
+      if (event.target.name === "language") renderLangTabs();
       if (event.target === templateSelect && templateSelect.value === "builtin-section") openAncestorDetails(pageCategorySelect);
       changed();
     });
@@ -1824,7 +2286,18 @@
     one("#export-draft", form)?.addEventListener("click", downloadDraft);
     reload?.addEventListener("click", async () => {
       if (!entry || saving || actionBusy) return;
-      if (dirty && !confirm("目前文字將先下載為原稿，再載入伺服器版本。繼續嗎？")) return;
+      if (
+        dirty &&
+        !(await A.confirm({
+          title: "重新載入伺服器版本",
+          message: "目前文字將先下載為原稿，再載入伺服器版本。繼續嗎？",
+          confirmLabel: "繼續載入",
+          cancelLabel: "取消",
+          tone: "warning",
+        }))
+      ) {
+        return;
+      }
       if (dirty) downloadDraft();
       const loading = ++loadGeneration;
       const generation = editorGeneration;
@@ -1852,6 +2325,12 @@
       }
       field("slug").value = slug;
       dispatchInput(field("slug"));
+    });
+    one("[data-editor-slug-auto]", form)?.addEventListener("click", () => {
+      const slug = field("slug");
+      if (!slug) return;
+      slug.value = "";
+      dispatchInput(slug);
     });
 
     modeGroup?.addEventListener("click", (event) => {
@@ -1888,34 +2367,10 @@
     });
     const upload = one("#upload", form);
     upload?.addEventListener("change", async (event) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        status("圖片需小於 10 MB。", "error");
-        event.target.value = "";
-        return;
-      }
-      const currentGeneration = editorGeneration;
-      const body = new FormData();
-      body.append("file", file);
-      status("正在上傳圖片…", "saving");
-      try {
-        const result = await mutate("/api/v1/admin/media", { method: "POST", body });
-        mediaByID.set(result.id, result);
-        if (editorGeneration !== currentGeneration) {
-          status("圖片已上傳，可在圖片庫中選取。", "idle");
-          return;
-        }
-        if (actionBusy || actionRequested) {
-          status("圖片已上傳，文章處理完成後可在圖片庫中選取。", "saving");
-          return;
-        }
-        insertMedia(result);
-      } catch (error) {
-        status(errorText(error), "error");
-      } finally {
-        event.target.value = "";
-      }
+      const files = [...(event.target.files || [])];
+      event.target.value = "";
+      if (!files.length) return;
+      await uploadAndInsertFiles(files, { imagesOnly: false });
     });
 
     const syncSelectedCategory = () => {
@@ -1956,6 +2411,7 @@
 
     categories.subscribe(renderCategoryControls);
     pageTemplates.subscribe(() => selectPageTemplate(templateSelect?.value || entry?.page_template || ""));
+    A.readingPolicy?.subscribe?.(() => syncEditorUI());
     renderCategoryControls();
     pageTemplates.load();
     categories.load().catch(() => {});
@@ -1968,13 +2424,24 @@
     A.onRelogin(() => {
       if (dirty || saving) remember();
     });
-    A.onLogout(() => {
+    A.onLogout(async () => {
       if (saving || actionBusy || actionRequested) {
         status("正在處理目前文章，請稍候。", "saving");
         A.toast("正在處理目前文章，請稍候再登出。", "info");
         return false;
       }
-      if (dirty && !confirm("未保存文字會保留在此帳號的恢復稿。確定登出？")) return false;
+      if (
+        dirty &&
+        !(await A.confirm({
+          title: "確定登出",
+          message: "未保存文字會保留在此帳號的恢復稿。確定登出？",
+          confirmLabel: "確定登出",
+          cancelLabel: "取消",
+          tone: "warning",
+        }))
+      ) {
+        return false;
+      }
       if (dirty) {
         remember();
         // The draft is preserved, so the runtime's generic unsaved prompt
@@ -2012,7 +2479,7 @@
             syncEditorUI();
             return;
           }
-          if (!canSwitch()) {
+          if (!(await canSwitch())) {
             refuse(ctx);
             return;
           }
@@ -2042,6 +2509,7 @@
         };
       },
       insertMedia,
+      insertEmote,
       chooseCover,
       route,
       refreshCategories: renderCategoryControls,

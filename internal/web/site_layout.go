@@ -36,6 +36,16 @@ func (s *Server) loadSiteLayout(ctx context.Context) (store.SiteLayout, error) {
 		if layout.FooterText == "" {
 			layout.FooterText = "© " + s.cfg.Author
 		}
+		if s.links == nil && len(layout.HeaderLinks) > 0 {
+			filtered := make([]store.SiteLayoutLink, 0, len(layout.HeaderLinks))
+			for _, link := range layout.HeaderLinks {
+				if link.PageID == "" && link.URL == "/links" {
+					continue
+				}
+				filtered = append(filtered, link)
+			}
+			layout.HeaderLinks = filtered
+		}
 	}
 	return layout, nil
 }
@@ -118,9 +128,15 @@ func (s *Server) applySiteLayout(ctx context.Context, current string, p *page) e
 	} else {
 		layout.FooterText = ""
 	}
+	if len(layout.HeroLinks) > 0 {
+		p.HeroNavigation, _, err = s.resolveNavigation(ctx, layout.HeroLinks, current, layout.HomePageID)
+		if err != nil {
+			return err
+		}
+	}
 	// Templates receive only resolved public navigation. Raw draft references
 	// and their configured labels stay inside the authenticated settings API.
-	layout.HeaderLinks, layout.FooterLinks = nil, nil
+	layout.HeaderLinks, layout.FooterLinks, layout.HeroLinks = nil, nil, nil
 	layout.HomePageID = ""
 	p.SiteLayout = layout
 	return nil

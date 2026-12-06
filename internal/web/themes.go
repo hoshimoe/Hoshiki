@@ -24,6 +24,7 @@ func ThemeRegistry(cfg config.Config) (*theme.Registry, error) {
 		&theme.TemplateTheme{Info: theme.Metadata{ID: "paper", Name: "Paper 紙頁", Version: "2.0", Description: "素淨紙面與墨色的純文字閱讀版面", Styles: []string{"base.css", "site.css"}, ColorModes: []string{"auto", "light", "dark"}}, Templates: templates, TemplateName: "page", Files: static},
 		&theme.TemplateTheme{Info: theme.Metadata{ID: "midnight", Name: "Midnight 夜讀", Version: "2.0", Description: "紙頁的純文字版面，配上深藍夜空與星光", Styles: []string{"base.css", "site.css", "midnight.css"}, ColorModes: []string{"auto", "light", "dark"}}, Templates: templates, TemplateName: "page", Files: static},
 		&theme.TemplateTheme{Info: theme.Metadata{ID: "lumen", Name: "Lumen 流光", Version: "3.0", Description: "紙色、暮光與朱印的雙色閱讀主題", Styles: []string{"base.css", "lumen.css"}, ColorModes: []string{"auto", "light", "dark"}, Emotes: []theme.Emote{{ID: "moon", Label: "月色", Text: "☾"}, {ID: "sparkles", Label: "星光", Text: "✧･ﾟ"}}}, Templates: templates, TemplateName: "page", Files: static},
+		&theme.TemplateTheme{Info: theme.Metadata{ID: "forum", Name: "Forum 社群與支援", Version: "1.0", Description: "論壇、板塊討論與幫助中心專用的結構化社群主題", Styles: []string{"base.css", "forum.css"}, ColorModes: []string{"auto", "light", "dark"}}, Templates: templates, TemplateName: "page", Files: static},
 	}
 	registry, err := theme.New(builtins, cfg.ThemesDir, commonTemplate, appearanceTemplate, visitorSettingsTemplate)
 	if err != nil {
@@ -97,7 +98,7 @@ func (s *Server) themeList(w http.ResponseWriter, r *http.Request) {
 	items := make([]choice, 0, len(metadatas))
 	for _, metadata := range metadatas {
 		bundle, _ := s.themes.Get(metadata.ID)
-		items = append(items, choice{Metadata: metadata, Layouts: pageTemplateOptions(bundle)})
+		items = append(items, choice{Metadata: metadata, Layouts: pageTemplateOptions(bundle, s.links != nil)})
 	}
 	jsonResponse(w, 200, map[string]any{"items": items, "selected": t.Metadata().ID})
 }

@@ -123,6 +123,9 @@ func (s *Store) Migrate() error {
 	if _, err = s.db.Exec(emotePacksSchema); err != nil {
 		return err
 	}
+	if _, err = s.db.Exec(mediaGroupsSchema); err != nil {
+		return err
+	}
 	if _, err = s.db.Exec(friendsSchema); err != nil {
 		return err
 	}

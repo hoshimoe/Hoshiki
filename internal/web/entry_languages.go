@@ -1,0 +1,152 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/hoshimoe/hoshiki/internal/store"
+)
+
+type entryLanguageOption struct {
+	Lang    string
+	Label   string
+	URL     string
+	Current bool
+	Primary bool
+}
+
+// preferredLanguage determines the reader's desired display language from:
+// 1. Explicit ?lang= query parameter ("original" forces the entry's primary version)
+// 2. Site-wide hoshiki.translation cookie
+// 3. Accept-Language request header (used only when an entry actually provides an authored version)
+func preferredLanguage(r *http.Request) (lang string, explicit bool) {
+	if r == nil {
+		return "", false
+	}
+	if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
+		if strings.EqualFold(q, "original") {
+			return "original", true
+		}
+		if norm := store.NormalizeLanguageTag(q); norm != "" {
+			return norm, true
+		}
+	}
+	if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {
+		if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
+			if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
+				return norm, true
+			}
+		}
+	}
+	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
+		tag, _, _ := strings.Cut(part, ";")
+		if norm := store.NormalizeLanguageTag(tag); norm != "" {
+			return norm, false
+		}
+	}
+	return "", false
+}
+
+// localizeEntry swaps Title, Excerpt, Body, and Format to the matching authored
+// translation when available, and builds the ordered list of language switcher options.
+func localizeEntry(e store.Entry, baseURL, desired string) (localized store.Entry, activeLang string, authoredMatch bool, options []entryLanguageOption) {
+	localized = e
+	primaryLang := store.NormalizeLanguageTag(e.Language)
+	activeLang = primaryLang
+	if len(e.Translations) == 0 {
+		return localized, activeLang, false, nil
+	}
+
+	buildURL := func(code string, isPrimary bool) string {
+		if baseURL == "" {
+			return ""
+		}
+		u, err := url.Parse(baseURL)
+		if err != nil {
+			return baseURL
+		}
+		q := u.Query()
+		if isPrimary && code == "" {
+			q.Set("lang", "original")
+		} else if isPrimary {
+			q.Set("lang", code)
+		} else {
+			q.Set("lang", code)
+		}
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+
+	matchedIndex := -1
+	if desired != "" && desired != "original" {
+		if primaryLang != "" && primaryLang == desired {
+			authoredMatch = true
+		} else {
+			for i, tr := range e.Translations {
+				if store.NormalizeLanguageTag(tr.Lang) == desired {
+					matchedIndex = i
+					authoredMatch = true
+					break
+				}
+			}
+		}
+	}
+
+	if matchedIndex >= 0 {
+		tr := e.Translations[matchedIndex]
+		localized.Title = tr.Title
+		localized.Body = tr.Body
+		localized.Excerpt = tr.Excerpt
+		if tr.Format != "" {
+			localized.Format = tr.Format
+		} else {
+			localized.Format = "markdown"
+		}
+		activeLang = store.NormalizeLanguageTag(tr.Lang)
+	}
+
+	primaryCode := primaryLang
+	if primaryCode == "" {
+		primaryCode = "original"
+	}
+	primaryLabel := store.LanguageLabel(primaryLang)
+	if primaryLang == "" {
+		primaryLabel = "原文"
+	}
+	options = make([]entryLanguageOption, 0, 1+len(e.Translations))
+	options = append(options, entryLanguageOption{
+		Lang:    primaryCode,
+		Label:   primaryLabel,
+		URL:     buildURL(primaryLang, true),
+		Current: matchedIndex < 0,
+		Primary: true,
+	})
+	for i, tr := range e.Translations {
+		code := store.NormalizeLanguageTag(tr.Lang)
+		if code == "" {
+			continue
+		}
+		options = append(options, entryLanguageOption{
+			Lang:    code,
+			Label:   store.LanguageLabel(code),
+			URL:     buildURL(code, false),
+			Current: i == matchedIndex,
+			Primary: false,
+		})
+	}
+	return localized, activeLang, authoredMatch, options
+}
+
+func availableLanguageCodes(options []entryLanguageOption) string {
+	if len(options) == 0 {
+		return ""
+	}
+	codes := make([]string, 0, len(options))
+	for _, opt := range options {
+		if opt.Lang != "" {
+			codes = append(codes, opt.Lang)
+		}
+	}
+	return strings.Join(codes, ",")
+}

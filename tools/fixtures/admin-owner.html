@@ -31,7 +31,7 @@
   <script defer src="/assets/admin-settings.js"></script>
   
 </head>
-<body class="hk-admin" data-admin-app data-default-route="entries/posts" data-site-title="Hoshiki">
+<body class="hk-admin" data-admin-app data-default-route="entries/posts" data-site-title="Hoshiki" data-post-url-prefix="posts" data-post-slug-mode="date_id">
   <a class="hk-skip" href="#hk-main">跳至內容</a>
   <header class="hk-topbar" data-admin-topbar>
     <div class="hk-topbar__inner">
@@ -283,10 +283,18 @@
   <p id="save-status" class="hk-editor__status" role="status" data-save-state="idle">尚未編輯</p>
   <div class="hk-editor__layout">
     <div class="hk-editor__main">
+      <div class="hk-lang-bar" data-editor-lang-bar>
+        <div class="hk-tabs" role="tablist" aria-label="文章語言版本" data-editor-lang-tabs></div>
+        <div class="hk-lang-bar__controls">
+          <label class="hk-lang-bar__primary"><span class="hk-sr">主要語言</span><select class="hk-select hk-lang-bar__select" name="language" title="主要語言"><option value="">原文語言（自動）</option><option value="zh-Hant">繁體中文</option><option value="zh">简体中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option></select></label>
+          <select class="hk-select hk-lang-bar__select" data-editor-lang-add aria-label="新增語言版本"><option value="">+ 新增語言版本…</option><option value="zh-Hant">繁體中文 (zh-Hant)</option><option value="zh">简体中文 (zh)</option><option value="en">English (en)</option><option value="ja">日本語 (ja)</option><option value="ko">한국어 (ko)</option></select>
+          <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-editor-lang-remove hidden>刪除此語言版本</button>
+        </div>
+      </div>
       <label class="hk-editor__title-field"><span class="hk-sr">標題</span><input class="hk-editor__title-input" name="title" required maxlength="300" placeholder="輸入標題" autocomplete="off"></label>
       <div class="hk-editor__panes" data-editor-panes data-mode="write">
         <div class="hk-editor__source" data-editor-source>
-          <label class="hk-editor__body"><span class="hk-sr">內容</span><textarea name="body" rows="24" spellcheck="false" placeholder="開始寫作…支援 Markdown"></textarea></label>
+          <label class="hk-editor__body"><span class="hk-sr">內容</span><textarea name="body" rows="24" spellcheck="false" placeholder="開始寫作…支援 Markdown 與 HTML 語法，可直接貼上或拖放圖片"></textarea></label>
           <details id="editor-plugins" class="hk-disclosure"><summary>外掛短碼</summary><div id="editor-plugin-list" class="hk-row"></div><p id="editor-plugin-status" class="hk-status" role="status"></p></details>
         </div>
         <section id="editor-preview-panel" class="hk-editor__preview" aria-labelledby="editor-preview-title" hidden>
@@ -313,20 +321,23 @@
           </div>
         </div>
       </details>
-      <details id="editor-group-url" class="hk-card hk-card--collapsible" open>
-        <summary class="hk-card__head"><span class="hk-card__title">網址與格式</span><span class="hk-card__summary" data-editor-summary="url"></span></summary>
+      <details id="editor-group-url" class="hk-card hk-card--collapsible">
+        <summary class="hk-card__head"><span class="hk-card__title">網址與類型</span><span class="hk-card__summary" data-editor-summary="url"></span></summary>
         <div class="hk-card__body hk-stack">
-          <label class="hk-field"><span class="hk-field__label">網址 slug</span><span class="hk-input-group"><span class="hk-input-group__prefix" aria-hidden="true">/</span><input class="hk-input hk-mono" name="slug" required maxlength="180" autocomplete="off"></span><span class="hk-field__hint" data-editor-slug-hint>公開網址的最後一段，必填。</span></label>
-          <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-editor-slug-from-title>由標題產生</button>
+          <label class="hk-field"><span class="hk-field__label">網址 slug</span><span class="hk-input-group"><span class="hk-input-group__prefix" aria-hidden="true">/</span><input class="hk-input hk-mono" name="slug" maxlength="180" placeholder="留空將自動產生" autocomplete="off"></span><span class="hk-field__hint" data-editor-slug-hint>留空將在保存時依網站預設規則自動產生。</span></label>
+          <div class="hk-row">
+            <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-editor-slug-from-title>由標題產生</button>
+            <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-editor-slug-auto>使用自動產生</button>
+          </div>
           <label class="hk-field"><span class="hk-field__label">類型</span><select class="hk-select" name="kind"><option value="post">文章</option><option value="page">頁面</option></select></label>
-          <label class="hk-field"><span class="hk-field__label">正文格式</span><select class="hk-select" name="format"><option value="markdown">Markdown</option><option value="html">HTML</option></select></label>
+          <input type="hidden" name="format" value="markdown">
           <label class="hk-field" hidden><span class="hk-field__label">頁面樣板</span><select class="hk-select" name="page_template">
             <option value="">一般頁面（主題預設）</option><option value="builtin-home">首頁</option><option value="builtin-archive">歸檔</option><option value="builtin-friends">友鏈</option><option value="builtin-about">關於</option><option value="builtin-section">分類／板塊</option><option value="wide">寬版</option><option value="landing">封面頁</option>
           </select></label>
           <p id="page-template-hint" class="hk-field__hint" hidden></p>
         </div>
       </details>
-      <details id="editor-group-taxonomy" class="hk-card hk-card--collapsible" open>
+      <details id="editor-group-taxonomy" class="hk-card hk-card--collapsible">
         <summary class="hk-card__head"><span class="hk-card__title">分類、標籤與摘要</span><span class="hk-card__summary" data-editor-summary="taxonomy"></span></summary>
         <div class="hk-card__body hk-stack">
           <label class="hk-field" data-categories-freeform><span class="hk-field__label">分類</span><input class="hk-input" name="categories" placeholder="以逗號分隔" list="editor-category-suggestions" autocomplete="off"></label>
@@ -339,7 +350,7 @@
           <label class="hk-field"><span class="hk-field__label">摘要</span><textarea class="hk-textarea" name="excerpt" rows="3" placeholder="留空時自動擷取正文開頭"></textarea></label>
         </div>
       </details>
-      <details id="editor-group-media" class="hk-card hk-card--collapsible" open>
+      <details id="editor-group-media" class="hk-card hk-card--collapsible">
         <summary class="hk-card__head"><span class="hk-card__title">封面與附件</span><span class="hk-card__summary" data-editor-summary="media"></span></summary>
         <div class="hk-card__body hk-stack">
           <input type="hidden" name="cover_media_id">
@@ -519,6 +530,14 @@
     <span class="hk-dropzone__file" data-dropzone-file></span>
     <button type="button" class="hk-btn hk-btn--primary" data-dropzone-choose>選擇檔案</button>
   </form>
+  <div class="hk-group-bar" data-media-groups hidden>
+    <div class="hk-tabs" role="group" aria-label="媒體分組" data-media-group-tabs></div>
+    <div class="hk-group-bar__actions">
+      <button type="button" class="hk-btn hk-btn--sm" data-media-group-add>+ 新增分組</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-media-group-rename hidden>重新命名</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-media-group-delete hidden>刪除分組</button>
+    </div>
+  </div>
   <form id="admin-media-filters" class="hk-filters" role="search" aria-label="搜尋媒體">
     <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋檔名</span><input class="hk-input" name="q" type="search" maxlength="160" autocomplete="off"></label>
     <label class="hk-field"><span class="hk-field__label">類型</span><select class="hk-select" name="kind"><option value="">全部媒體</option><option value="image">圖片</option><option value="audio">音訊</option><option value="video">影片</option><option value="document">文件與其他</option></select></label>
@@ -541,12 +560,18 @@
       <p class="hk-page__desc">網站共用的貼圖組，讀者留言時可在表情選單使用。</p>
     </div>
   </header>
+  <div class="hk-group-bar" data-emote-packs hidden>
+    <div class="hk-tabs" role="group" aria-label="貼圖分組" data-emote-pack-tabs></div>
+    <div class="hk-group-bar__actions">
+      <button type="button" class="hk-btn hk-btn--sm" data-emote-pack-add>+ 新增貼圖組</button>
+    </div>
+  </div>
   <div class="hk-split hk-split--aside">
     <div class="hk-stack">
       <form class="hk-card" data-emote-name>
         <header class="hk-card__head"><h2 class="hk-card__title">貼圖組名稱</h2></header>
         <div class="hk-card__body"><label class="hk-field"><span class="hk-sr">貼圖組名稱</span><input class="hk-input" name="name" maxlength="64" placeholder="本站貼圖" required></label></div>
-        <footer class="hk-card__foot"><button type="submit" class="hk-btn">儲存名稱</button></footer>
+        <footer class="hk-card__foot"><button type="submit" class="hk-btn">儲存名稱</button><button type="button" class="hk-btn hk-btn--danger hk-btn--sm" data-emote-pack-delete hidden>刪除此貼圖組</button></footer>
       </form>
       <form class="hk-card" data-emote-upload>
         <header class="hk-card__head"><h2 class="hk-card__title">上傳貼圖</h2></header>
@@ -573,12 +598,18 @@
       <p class="hk-page__desc">你個人的貼圖組，會以貼圖組名稱列在公開表情選單。</p>
     </div>
   </header>
+  <div class="hk-group-bar" data-emote-packs hidden>
+    <div class="hk-tabs" role="group" aria-label="貼圖分組" data-emote-pack-tabs></div>
+    <div class="hk-group-bar__actions">
+      <button type="button" class="hk-btn hk-btn--sm" data-emote-pack-add>+ 新增貼圖組</button>
+    </div>
+  </div>
   <div class="hk-split hk-split--aside">
     <div class="hk-stack">
       <form class="hk-card" data-emote-name>
         <header class="hk-card__head"><h2 class="hk-card__title">貼圖組名稱</h2></header>
         <div class="hk-card__body"><label class="hk-field"><span class="hk-sr">貼圖組名稱</span><input class="hk-input" name="name" maxlength="64" placeholder="我的貼圖" required></label></div>
-        <footer class="hk-card__foot"><button type="submit" class="hk-btn">儲存名稱</button></footer>
+        <footer class="hk-card__foot"><button type="submit" class="hk-btn">儲存名稱</button><button type="button" class="hk-btn hk-btn--danger hk-btn--sm" data-emote-pack-delete hidden>刪除此貼圖組</button></footer>
       </form>
       <form class="hk-card" data-emote-upload>
         <header class="hk-card__head"><h2 class="hk-card__title">上傳貼圖</h2></header>
@@ -965,6 +996,14 @@
           <p id="site-layout-page-options-status" class="hk-form-status" role="status"></p>
           <label class="hk-field"><span class="hk-field__label">首頁顯示</span><select class="hk-select" name="home_page_id" id="site-layout-home-page"><option value="">預設文章列表首頁</option></select></label>
           <p id="site-layout-home-hint" class="hk-field__hint" role="status"></p>
+          <div class="hk-form-grid">
+            <label class="hk-field"><span class="hk-field__label">首頁標語（Kicker）</span><input class="hk-input" name="hero_kicker" maxlength="240" placeholder="留空則不顯示（預設個人部落格樣式才顯示）"></label>
+            <label class="hk-field"><span class="hk-field__label">列表區標題</span><input class="hk-input" name="feed_heading" maxlength="160" placeholder="例如：最新主題、最新公告"></label>
+          </div>
+          <label class="hk-check"><input type="checkbox" name="hide_brand_seal"><span>隱藏品牌「星記」朱印標記（適合論壇、幫助中心或品牌站）</span></label>
+          <div class="hk-field"><span class="hk-field__label">首頁快速連結按鈕</span><span class="hk-field__hint">取代預設的搜尋／歸檔／關於／RSS 快捷按鈕；可連結到站內板塊或頁面。</span></div>
+          <div id="site-layout-hero-links" class="hk-nav-editor" data-layout-links="hero"></div>
+          <div class="hk-row"><button type="button" id="site-layout-add-hero-link" class="hk-btn hk-btn--sm">新增首頁快速連結</button></div>
         </div>
       </fieldset>
       <fieldset class="hk-card"><legend class="hk-card__legend">頂部導覽列</legend>
@@ -1012,6 +1051,12 @@
         <div class="hk-form-grid">
           <label class="hk-field"><span class="hk-field__label">排序方式</span><select class="hk-select" name="archive_sort"><option value="date">發佈日期</option><option value="title">文章標題</option></select></label>
           <label class="hk-field"><span class="hk-field__label">排列順序</span><select class="hk-select" name="archive_direction"><option value="desc">降序</option><option value="asc">升序</option></select></label>
+        </div>
+      </fieldset>
+      <fieldset class="hk-fieldset"><legend class="hk-legend">文章網址與 Slug 預設規則</legend>
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">文章網址前綴</span><select class="hk-select" name="post_url_prefix"><option value="posts">/posts/（預設）</option><option value="archives">/archives/</option></select><span class="hk-field__hint">決定文章的公開網址路徑前綴（既有連結仍可存取）。</span></label>
+          <label class="hk-field"><span class="hk-field__label">留空時自動產生 Slug</span><select class="hk-select" name="post_slug_mode"><option value="date_id">日期 + 短碼（如 20261206-a1b2c3）</option><option value="cid">自動編號 CID（如 1、2、3）</option><option value="short_id">隨機短碼（如 a1b2c3d4）</option><option value="date">發佈日期（如 2026-12-06）</option><option value="title">依標題產生（失敗時回退日期短碼）</option></select><span class="hk-field__hint">新增文章時不需手動填寫 slug，留空即依此規則產生唯一網址。</span></label>
         </div>
       </fieldset>
       <fieldset class="hk-fieldset"><legend class="hk-legend">頭像</legend>
@@ -1067,6 +1112,7 @@
   <dialog id="media-library" class="hk-dialog hk-dialog--wide media-library" aria-labelledby="media-library-title">
     <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><span aria-hidden="true">×</span></button></header>
     <div class="hk-dialog__body">
+      <div id="media-library-groups" class="hk-tabs hk-group-bar" role="group" aria-label="媒體分組" hidden></div>
       <div id="media-library-items" class="hk-media-grid hk-media-grid--compact"></div>
       <p id="media-library-status" class="hk-status" role="status"></p>
     </div>

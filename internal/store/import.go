@@ -134,6 +134,9 @@ func (s *Store) ImportSnapshot(ctx context.Context, snapshot Snapshot) (ImportRe
 		}
 		report.Media++
 	}
+	if err = importMediaGroups(ctx, tx, snapshot.MediaGroups, snapshot.MediaGroupItems); err != nil {
+		return report, err
+	}
 	if err = importEmotePackNames(ctx, tx, snapshot.EmotePackNames); err != nil {
 		return report, err
 	}
@@ -349,6 +352,10 @@ func (s *Store) exportSnapshot(ctx context.Context, publicOnly bool) (Snapshot, 
 		return out, err
 	}
 	out.EmotePackNames, err = s.exportEmotePackNames(ctx, publicOnly)
+	if err != nil {
+		return out, err
+	}
+	out.MediaGroups, out.MediaGroupItems, err = s.exportMediaGroups(ctx, publicOnly)
 	if err != nil {
 		return out, err
 	}

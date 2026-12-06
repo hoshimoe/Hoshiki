@@ -15,7 +15,20 @@ async function testComments() {
   let deleted = false;
   let sends = 0;
   const requests = [];
-  w.confirm = () => true;
+  w.confirm = () => {
+    throw new Error("unexpected native window.confirm");
+  };
+  w.HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  w.HTMLDialogElement.prototype.close = function () {
+    const wasOpen = this.hasAttribute("open");
+    this.removeAttribute("open");
+    if (wasOpen) this.dispatchEvent(new w.Event("close"));
+  };
+  w.document.addEventListener("hoshiki:dialog-open", (event) => {
+    event.detail?.dialog?.querySelector("[data-hoshiki-dialog-confirm]")?.click();
+  });
   w.fetch = async (url, options = {}) => {
     requests.push({ url, options });
     if (url === "/api/v1/me")
@@ -193,15 +206,28 @@ function interactiveWindow(html, url = "https://blog.example/posts/example") {
   const { JSDOM } = require("jsdom");
   const dom = new JSDOM(html, { url, runScripts: "outside-only" });
   const w = dom.window;
-  w.confirm = () => true;
-  w.prompt = () => "description";
+  w.confirm = () => {
+    throw new Error("unexpected native window.confirm");
+  };
+  w.prompt = () => {
+    throw new Error("unexpected native window.prompt");
+  };
   w.HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
+    this.setAttribute("open", "");
   };
   w.HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-    this.dispatchEvent(new w.Event("close"));
+    const wasOpen = this.hasAttribute("open");
+    this.removeAttribute("open");
+    if (wasOpen) this.dispatchEvent(new w.Event("close"));
   };
+  w.document.addEventListener("hoshiki:dialog-open", (event) => {
+    const detail = event.detail || {};
+    if (detail.kind === "prompt") {
+      const input = detail.dialog?.querySelector("[data-hoshiki-dialog-input]");
+      if (input) input.value = "description";
+    }
+    detail.dialog?.querySelector("[data-hoshiki-dialog-confirm]")?.click();
+  });
   return w;
 }
 
@@ -1282,7 +1308,6 @@ async function testEmoteUploadTransport() {
   const id = "fedcba9876543210fedcba9876543210";
   let uploaded = false;
   let deleted = false;
-  w.confirm = () => true;
   w.fetch = async (url, options = {}) => {
     if (url === "/api/v1/reading-settings")
       return okResponse(fixtureReadingPolicy());
