@@ -582,8 +582,27 @@
 
   function hasServerMultilingualContent() {
     return Boolean(
-      document.querySelector(".post-list, .lead, .reading, .managed-page, [data-entry-lang-link]"),
+      document.querySelector(
+        "main#main :is(.post-list, .lead, .archive, .managed-page, article.reading), [data-entry-lang-link]",
+      ),
     );
+  }
+
+  function hasServerListingContent() {
+    return Boolean(
+      !document.querySelector("main#main article.reading, [data-article-translation]") &&
+        document.querySelector("main#main :is(.post-list, .lead, .archive, .managed-page)"),
+    );
+  }
+
+  function reloadWithoutLangParam() {
+    const nextURL = new URL(location.href);
+    if (nextURL.searchParams.has("lang")) {
+      nextURL.searchParams.delete("lang");
+      location.assign(nextURL.toString());
+    } else {
+      location.reload();
+    }
   }
 
   async function setGlobalLanguage(targetLanguage, { persist = true, fromInit = false } = {}) {
@@ -600,9 +619,7 @@
         (new URLSearchParams(location.search).has("lang") ||
           (initialCookieLanguage && hasServerMultilingualContent()))
       ) {
-        const nextURL = new URL(location.href);
-        nextURL.searchParams.delete("lang");
-        location.assign(nextURL.toString());
+        reloadWithoutLangParam();
       }
       return;
     }
@@ -651,25 +668,20 @@
       !chineseLocales.has(initialCookieLanguage) &&
       hasServerMultilingualContent()
     ) {
-      const nextURL = new URL(location.href);
-      nextURL.searchParams.delete("lang");
-      location.assign(nextURL.toString());
+      reloadWithoutLangParam();
       return;
     }
-    // Prefer server-rendered native multilingual entries on listing/feed pages
-    // (such as `/` or board pages) even when the browser also exposes Translator API.
+    // Prefer server-rendered native multilingual entries on listing/feed/archive pages
+    // (such as `/`, board, or category pages) even when the browser also exposes Translator API.
     if (
       !local &&
       !fromInit &&
       persisted &&
       targetLanguage !== initialCookieLanguage &&
-      !document.querySelector(".reading") &&
-      document.querySelector(".post-list, .lead, .managed-page")
+      hasServerListingContent()
     ) {
       setGlobalStatus(`正在切換至「${label}」…`);
-      const nextURL = new URL(location.href);
-      nextURL.searchParams.delete("lang");
-      location.assign(nextURL.toString());
+      reloadWithoutLangParam();
       return;
     }
     if (!local && !nativeTranslation) {
@@ -735,6 +747,13 @@
     } catch (error) {
       if (controller.signal.aborted) return;
       restoreGlobalTranslations();
+      if (!local && hasServerMultilingualContent() && persisted) {
+        globalLanguage = targetLanguage;
+        syncGlobalSelects(targetLanguage);
+        setGlobalStatus(`已優先顯示站內「${label}」原生版本。`);
+        syncArticleUIForGlobal(targetLanguage, true, "原生語言版本");
+        return;
+      }
       globalLanguage = "";
       syncGlobalSelects("");
       if (local) setGlobalStatus("簡繁轉換暫時無法載入，請重新整理後再試。");

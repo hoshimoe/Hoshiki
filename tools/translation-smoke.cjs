@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const { JSDOM } = require("jsdom");
+const { JSDOM, VirtualConsole } = require("jsdom");
 
 const web = path.join(__dirname, "../internal/web");
 const common = readFileSync(path.join(web, "templates/common.gohtml"), "utf8");
@@ -356,6 +356,81 @@ async function testGlobalTranslationCookieAndNonArticlePages() {
   assert.match(nw.document.cookie, /hoshiki\.translation=en/);
   assert.match(nw.document.querySelector("[data-global-translation-status]").textContent, /English/);
   nw.close();
+
+  // Listing/feed page with the global `#settings-dialog .reading.settings-page` present:
+  // selecting English via the floating menu must trigger an SSR reload instead of falling through
+  // to browser machine translation, and resetting back to default must also trigger an SSR reload.
+  const listingHTML = `<!doctype html><html lang="zh-Hant"><head><title>Hoshivel 幫助與支援</title></head><body>
+    <header class="site-header"><a class="wordmark" href="/"><span class="wordmark-name">Hoshivel 幫助與支援</span></a></header>
+    <main id="main">
+      <article class="lead"><h2 class="lead-title"><a href="/posts/welcome">歡迎來到幫助中心</a></h2></article>
+      <div class="post-list"><article><h3><a href="/posts/faq">常見問題</a></h3></article></div>
+    </main>
+    ${floatingBlock}
+    <dialog id="settings-dialog"><section class="reading settings-page" id="visitor-settings"><section class="settings-section" data-global-translation>${globalSection}</section></section></dialog>
+  </body></html>`;
+
+  let translatorCalled = 0;
+  let reloadHits = 0;
+  const vc1 = new VirtualConsole();
+  vc1.on("jsdomError", (err) => {
+    if (/Not implemented: navigation/i.test(err?.message || "")) reloadHits++;
+  });
+  const feedDom = new JSDOM(listingHTML, {
+    url: "https://help.example/",
+    runScripts: "outside-only",
+    virtualConsole: vc1,
+  });
+  const fw = feedDom.window;
+  fw.Translator = {
+    async create() {
+      translatorCalled++;
+      throw new fw.DOMException("Unavailable", "NotSupportedError");
+    },
+  };
+  fw.eval(assets("consent.js"));
+  fw.eval(assets("translation.js"));
+  fw.document.querySelector("[data-floating-translation-toggle]").click();
+  fw.document.querySelector('[data-floating-translation-option="en"]').click();
+  await tick();
+  assert.match(fw.document.cookie, /hoshiki\.translation=en/);
+  assert.equal(translatorCalled, 0, "listing page must prefer SSR reload over window.Translator");
+  assert.equal(reloadHits, 1, "selecting English on listing page must trigger SSR reload even when #visitor-settings has .reading");
+  fw.close();
+
+  let resetReloadHits = 0;
+  const vc2 = new VirtualConsole();
+  vc2.on("jsdomError", (err) => {
+    if (/Not implemented: navigation/i.test(err?.message || "")) resetReloadHits++;
+  });
+  const enFeedDom = new JSDOM(listingHTML, {
+    url: "https://help.example/",
+    runScripts: "outside-only",
+    virtualConsole: vc2,
+  });
+  const efw = enFeedDom.window;
+  efw.document.cookie = "hoshiki.translation=en; Path=/; SameSite=Lax";
+  efw.Translator = {
+    async create() {
+      throw new efw.DOMException("Unavailable", "NotSupportedError");
+    },
+  };
+  efw.eval(assets("consent.js"));
+  efw.eval(assets("translation.js"));
+  await tick();
+  await tick();
+  assert.equal(
+    efw.document.querySelector('[data-floating-translation-option="en"]').getAttribute("aria-checked"),
+    "true",
+    "English remains checked on multilingual listing page even if browser Translator throws",
+  );
+  assert.equal(efw.document.querySelector("[data-global-translation-select]").value, "en");
+  efw.document.querySelector("[data-floating-translation-toggle]").click();
+  efw.document.querySelector('[data-floating-translation-option=""]').click();
+  await tick();
+  assert.equal(efw.document.cookie.includes("hoshiki.translation="), false);
+  assert.equal(resetReloadHits, 1, "resetting to default on multilingual listing page must trigger SSR reload");
+  efw.close();
 }
 
 (async () => {
