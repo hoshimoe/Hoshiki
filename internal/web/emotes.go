@@ -228,7 +228,7 @@ func (s *Server) emotePacks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, 200, map[string]any{
-		"items": []store.EmotePackInfo{{ID: "default", Scope: scope, Name: name, Count: total, IsDefault: true}},
+		"items":      []store.EmotePackInfo{{ID: "default", Scope: scope, Name: name, Count: total, IsDefault: true}},
 		"multi_pack": false,
 	})
 }

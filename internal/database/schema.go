@@ -21,6 +21,8 @@ var indexedWidths = map[string]map[string]int{
 	"restrictions":               {"member_id": 160},
 	"media":                      {"id": 160, "storage_key": 240},
 	"media_refs":                 {"revision_id": 160, "media_id": 160},
+	"media_groups":               {"id": 160, "name": 160},
+	"media_group_items":          {"media_id": 160, "group_id": 160},
 	"taxonomies":                 {"id": 160, "kind": 16, "slug": 240},
 	"settings":                   {"key": 160},
 	"idempotency":                {"actor": 160, "operation": 64, "key": 160},

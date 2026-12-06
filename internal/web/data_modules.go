@@ -30,9 +30,9 @@ func (s *Server) dataModuleList(w http.ResponseWriter, r *http.Request) {
 		storageMode = "external"
 	}
 	jsonResponse(w, http.StatusOK, map[string]any{
-		"items":                   items,
-		"disabled":                disabled,
-		"storage":                 storageMode,
+		"items":                    items,
+		"disabled":                 disabled,
+		"storage":                  storageMode,
 		"data_retained_on_disable": true,
 	})
 }
