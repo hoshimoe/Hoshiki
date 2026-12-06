@@ -1413,7 +1413,7 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 				payload.Slug = current.Slug
 			}
 		} else if _, isLocalSQL := s.db.(*store.Store); !isLocalSQL {
-			// External repositories (such as hoshi-data) may not generate empty slugs internally;
+			// External repositories may not generate empty slugs internally;
 			// compute one from the site's ReadingPolicy here so auto-slug works identically everywhere.
 			policy, _ := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize)
 			var baseSeq int64 = 1
