@@ -37,14 +37,16 @@
   {{if $showHomeLead}}
   <section class="masthead managed-home-masthead" aria-labelledby="managed-home-title">
     <div class="masthead-intro">
-      <p class="masthead-kicker">{{if $categoryName}}{{$categoryName}}{{else}}{{or .Author .SiteTitle}} 的個人部落格{{end}}</p>
+      {{if .SiteLayout.HeroKicker}}<p class="masthead-kicker">{{.SiteLayout.HeroKicker}}</p>{{else if $categoryName}}<p class="masthead-kicker">{{$categoryName}}</p>{{else if and (eq .SiteLayout.Revision 0) (ne .ThemeID "forum")}}<p class="masthead-kicker">{{or .Author .SiteTitle}} 的個人部落格</p>{{end}}
       <h1 class="managed-home-title" id="managed-home-title">{{.Entry.Title}}</h1>
       {{if .Entry.Excerpt}}<p class="masthead-description">{{.Entry.Excerpt}}</p>{{else if .Description}}<p class="masthead-description">{{.Description}}</p>{{end}}
       {{if .Entry.HTML}}<div class="prose managed-page-intro">{{.Entry.HTML}}</div>{{end}}
-      <nav class="masthead-links" aria-label="快速連結">
-        <a class="chip" href="{{if .ClientSearch}}/search{{if .SearchTaxonomy}}?category={{.SearchTaxonomy}}{{end}}{{else}}#journal{{end}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>搜尋{{if $categoryName}}此分類{{end}}</span></a>
-        <a class="chip" href="/archives/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg><span>歸檔</span></a>
-      </nav>
+      {{if .HeroNavigation}}<nav class="masthead-links" aria-label="快速連結">
+        {{range .HeroNavigation}}<a class="chip" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}><span>{{.Label}}</span></a>{{end}}
+      </nav>{{else}}<nav class="masthead-links" aria-label="快速連結">
+        <a class="chip" href="{{if .ClientSearch}}/search{{if .SearchTaxonomy}}?category={{.SearchTaxonomy}}{{end}}{{else}}#journal{{end}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>搜尋{{if $categoryName}}此板塊{{end}}</span></a>
+        {{if and (eq .SiteLayout.Revision 0) (ne .ThemeID "forum")}}<a class="chip" href="/archives/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg><span>歸檔</span></a>{{end}}
+      </nav>{{end}}
     </div>
     {{if .Entries}}{{with index .Entries 0}}
     <article class="lead{{if .CoverURL}} has-cover{{end}}">
@@ -66,7 +68,7 @@
   {{end}}
   <section class="journal" id="journal" aria-labelledby="journal-title">
     <header class="section-head">
-      <h2 class="label" id="journal-title">{{if .SearchQuery}}搜尋<span class="label-en">Search</span>{{else if $categoryName}}{{$categoryName}}<span class="label-en">Journal</span>{{else}}文章<span class="label-en">Journal</span>{{end}}</h2>
+      <h2 class="label" id="journal-title">{{if .SearchQuery}}搜尋<span class="label-en">Search</span>{{else if .SiteLayout.FeedHeading}}{{.SiteLayout.FeedHeading}}{{else if $categoryName}}{{$categoryName}}{{else if eq .ThemeID "forum"}}最新主題{{else}}文章<span class="label-en">Journal</span>{{end}}</h2>
       <form class="search" action="{{if .ClientSearch}}/search{{else}}{{or .PageURL "/"}}{{end}}" method="get" role="search">{{if and .ClientSearch .SearchTaxonomy}}<input type="hidden" name="category" value="{{.SearchTaxonomy}}">{{end}}<label class="visually-hidden" for="managed-journal-search">搜尋文章</label><input id="managed-journal-search" name="q" type="search" placeholder="搜尋文章" value="{{.SearchQuery}}" autocomplete="off" enterkeyhint="search"><button type="submit" title="搜尋"><span class="visually-hidden">搜尋</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
     </header>
     {{template "entry-filters" .}}

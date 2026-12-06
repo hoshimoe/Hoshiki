@@ -6,7 +6,7 @@
 
   const Admin = window.HoshikiAdmin;
   if (!Admin) return;
-  const { el, button, setStatus, toast, setDirty, renderPager, emptyState, readingPolicy } = Admin;
+  const { el, button, setStatus, toast, confirm: confirmDialog, setDirty, renderPager, emptyState, readingPolicy } = Admin;
 
   const PAGE_SIZE = 20;
   // Coming back to the list after this long reloads the page being shown.
@@ -120,7 +120,7 @@
       }
     }
 
-    function canSwitch() {
+    async function canSwitch() {
       if (busy) {
         setStatus(status, "正在處理友鏈，請稍候。", "saving");
         return false;
@@ -129,7 +129,14 @@
         setStatus(status, "前次保存結果尚未確認，請先重試保存。", "error");
         return false;
       }
-      return !dirty || confirm("還有未保存的友鏈變更，仍要切換嗎？");
+      if (!dirty) return true;
+      return confirmDialog({
+        title: "放棄未保存變更",
+        message: "還有未保存的友鏈變更，仍要切換嗎？",
+        confirmLabel: "仍要切換",
+        cancelLabel: "繼續編輯",
+        tone: "warning",
+      });
     }
 
     function fill(item) {
@@ -157,9 +164,9 @@
     }
 
     // Asks before throwing away unsaved input; false keeps the dialog open.
-    function requestClose() {
+    async function requestClose() {
       if (!dialog.open) return true;
-      if (!canSwitch()) return false;
+      if (!(await canSwitch())) return false;
       closeDialog();
       return true;
     }
@@ -301,14 +308,14 @@
     }
 
     async function openRecord(id) {
-      if (!canSwitch()) return;
+      if (!(await canSwitch())) return;
       const current = ++generation;
       const version = editVersion;
       try {
         const record = await api("/api/v1/admin/links/" + encodeURIComponent(id));
         if (current !== generation) return;
         if (!isRecord(record) || typeof record.id !== "string") throw new Error("這筆友鏈暫時無法讀取。");
-        if (version !== editVersion && !canSwitch()) return;
+        if (version !== editVersion && !(await canSwitch())) return;
         fill(record);
         openDialog();
         markCurrent();
@@ -319,15 +326,23 @@
     }
 
     create.addEventListener("click", () => {
-      if (!canSwitch()) return;
-      generation++;
-      fill(null);
-      openDialog();
-      field("name").focus();
+      const openFresh = () => {
+        generation++;
+        fill(null);
+        openDialog();
+        field("name").focus();
+      };
+      if (!busy && !uncertainSave && !dirty) {
+        openFresh();
+        return;
+      }
+      canSwitch().then((allowed) => {
+        if (allowed) openFresh();
+      });
     });
 
     reloadButton?.addEventListener("click", async () => {
-      if (!selected || !canSwitch()) return;
+      if (!selected || !(await canSwitch())) return;
       const current = ++generation;
       const version = editVersion;
       setStatus(status, "正在重新載入這筆鏈接…", "loading");
@@ -335,7 +350,7 @@
         const record = await api("/api/v1/admin/links/" + encodeURIComponent(selected.id));
         if (current !== generation) return;
         if (!isRecord(record) || typeof record.id !== "string") throw new Error("這筆友鏈暫時無法讀取。");
-        if (version !== editVersion && !canSwitch()) return;
+        if (version !== editVersion && !(await canSwitch())) return;
         fill(record);
         setStatus(status, "已重新載入這筆鏈接。", "saved");
       } catch (error) {
@@ -396,7 +411,15 @@
     });
 
     deleteButton?.addEventListener("click", async () => {
-      if (!selected || busy || !confirm("確定刪除友鏈「" + selected.name + "」？")) return;
+      if (!selected || busy) return;
+      const ok = await confirmDialog({
+        title: "刪除友情鏈接",
+        message: "確定刪除友鏈「" + selected.name + "」？",
+        confirmLabel: "刪除",
+        cancelLabel: "取消",
+        tone: "danger",
+      });
+      if (!ok || !selected || busy) return;
       const record = selected;
       busy = true;
       disable(true);
@@ -440,7 +463,7 @@
       hide() {
         if (dialog.open) closeDialog();
       },
-      canLeave() {
+      async canLeave() {
         if (!dialog.open) return true;
         if (busy) {
           toast("正在處理友鏈，請稍候。", "info");
@@ -450,7 +473,14 @@
           toast("前次保存結果尚未確認，請先重試保存。", "error");
           return false;
         }
-        return !dirty || confirm("還有未保存的友鏈變更，仍要離開嗎？");
+        if (!dirty) return true;
+        return confirmDialog({
+          title: "尚未保存的變更",
+          message: "還有未保存的友鏈變更，仍要離開嗎？",
+          confirmLabel: "仍要離開",
+          cancelLabel: "留下編輯",
+          tone: "warning",
+        });
       },
     };
   }

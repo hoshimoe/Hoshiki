@@ -62,6 +62,7 @@ type Server struct {
 	adminAPIPermissions map[string]string
 	adminTemplate       *template.Template
 	dataModules         []modules.Manifest
+	disabledDataModules []modules.Manifest
 	moduleRuntime       *modules.Runtime
 	adminContributions  map[string]*adminui.Contribution
 	moduleTemplates     map[string]*template.Template
@@ -153,10 +154,6 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 			s.noticesRepo = nil
 		}
 		s.SetDataModules(manifests)
-	} else if _, ok := db.(moduledata.Provider); ok {
-		for _, registration := range modules.Builtins() {
-			s.dataModules = append(s.dataModules, registration.Manifest)
-		}
 	}
 	if enableFriends {
 		links, err := resolveFriends(ctx, db)
@@ -171,6 +168,17 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 			return nil, err
 		}
 		s.noticesRepo = repo
+	}
+	if !explicit {
+		_, hasModuleData := db.(moduledata.Provider)
+		for _, registration := range modules.Builtins() {
+			if hasModuleData || (registration.Manifest.ID == "friends" && s.links != nil) || (registration.Manifest.ID == notices.ModuleID && s.noticesRepo != nil) {
+				s.dataModules = append(s.dataModules, registration.Manifest)
+			}
+		}
+	}
+	if s.links == nil {
+		delete(s.adminContributions, "friends")
 	}
 	if s.noticesRepo == nil {
 		delete(s.adminContributions, notices.ModuleID)
@@ -265,6 +273,11 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("PUT /api/v1/admin/comment-policy", s.commentPolicy)
 	s.mux.HandleFunc("POST /api/v1/admin/media", s.upload)
 	s.mux.HandleFunc("GET /api/v1/admin/media", s.mediaList)
+	s.mux.HandleFunc("PUT /api/v1/admin/media/group", s.assignMediaGroup)
+	s.mux.HandleFunc("GET /api/v1/admin/media-groups", s.mediaGroups)
+	s.mux.HandleFunc("POST /api/v1/admin/media-groups", s.mediaGroups)
+	s.mux.HandleFunc("PUT /api/v1/admin/media-groups/{id}", s.mediaGroupByID)
+	s.mux.HandleFunc("DELETE /api/v1/admin/media-groups/{id}", s.mediaGroupByID)
 	s.mux.HandleFunc("GET /media/{id}/{name}", s.media)
 	s.mux.HandleFunc("GET /usr/uploads/", s.legacyMedia)
 	s.mux.HandleFunc("GET /attachment/{id}", s.attachment)
@@ -290,6 +303,11 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("POST /api/v1/emotes/upload", s.uploadEmote)
 	s.mux.HandleFunc("GET /api/v1/emotes/pack", s.emotePack)
 	s.mux.HandleFunc("PUT /api/v1/emotes/pack", s.emotePack)
+	s.mux.HandleFunc("GET /api/v1/emotes/packs", s.emotePacks)
+	s.mux.HandleFunc("POST /api/v1/emotes/packs", s.emotePacks)
+	s.mux.HandleFunc("PUT /api/v1/emotes/packs/{id}", s.emotePackByID)
+	s.mux.HandleFunc("DELETE /api/v1/emotes/packs/{id}", s.emotePackByID)
+	s.mux.HandleFunc("PUT /api/v1/emotes/items/{id}/pack", s.moveEmotePack)
 	s.mux.HandleFunc("DELETE /api/v1/emotes/{id}", s.deleteEmote)
 	s.mux.HandleFunc("GET /emotes/{id}", s.emoteFile)
 	s.mux.HandleFunc("GET /themes/{theme}/assets/{path...}", s.themeAsset)
@@ -715,6 +733,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		return
 	}
 	p.Reading = reading
+	p.FriendsEnabled = s.links != nil
 	p.ClientSearch = s.clientSearch()
 	p.SearchPageSize = reading.HomePageSize
 	if p.View != "admin" {
@@ -732,11 +751,16 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		return
 	}
 	for index := range p.Entries {
+		p.Entries[index].URL = entryURLWithPrefix(p.Entries[index].Entry, reading.PostURLPrefix)
 		if !p.Entries[index].ExplicitCover && reading.DefaultCoverMediaID != "" {
 			p.Entries[index].CoverURL = "/media/" + reading.DefaultCoverMediaID + "/cover"
 		}
 	}
 	if p.Entry != nil {
+		p.Entry.URL = entryURLWithPrefix(p.Entry.Entry, reading.PostURLPrefix)
+		if r.URL.Path != "/" {
+			p.Canonical = s.cfg.PublicURL + p.Entry.URL
+		}
 		if !p.Entry.ExplicitCover && reading.DefaultCoverMediaID != "" {
 			p.Entry.CoverURL = "/media/" + reading.DefaultCoverMediaID + "/cover"
 		}
@@ -784,12 +808,16 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	}
 	if p.View == "search" {
 		switch t.Metadata().ID {
-		case "paper", "midnight", "lumen", "celestia":
+		case "paper", "midnight", "lumen", "celestia", "forum":
 		default:
 			// External themes may predate the search view. The core template
 			// guarantees a usable search shell without changing their contract.
 			t, _ = s.themes.Get("paper")
 		}
+	}
+	if p.Entry != nil && len(p.Entry.Languages) > 1 {
+		w.Header().Add("Vary", "Cookie")
+		w.Header().Add("Vary", "Accept-Language")
 	}
 	setThemeFields(&p, t)
 	p.PageBody, err = renderManagedPageTemplate(t, &p)
@@ -806,29 +834,54 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	w.WriteHeader(status)
 	w.Write(body.Bytes())
 }
+func entryURLWithPrefix(e store.Entry, prefix string) string {
+	return store.EntryPathWithPrefix(e, prefix)
+}
+
 func entryURL(e store.Entry) string {
-	u := store.Path(e)
-	if e.Kind == "post" && e.LegacyID != "" {
-		u = "/archives/" + e.LegacyID + "/"
+	return store.EntryPathWithPrefix(e, "posts")
+}
+
+func (s *Server) postURLPrefix(ctx context.Context) string {
+	policy, err := s.db.ReadingPolicy(ctx, s.cfg.HomePageSize)
+	if err != nil {
+		return "posts"
 	}
-	return u
+	return store.NormalizePostURLPrefix(policy.PostURLPrefix)
 }
 
 func (s *Server) entryView(e store.Entry) entryView {
+	return s.entryViewForLang(e, "")
+}
+
+func (s *Server) entryViewForLang(e store.Entry, desiredLang string) entryView {
+	baseURL := entryURL(e)
+	localized, activeLang, _, langOptions := localizeEntry(e, baseURL, desiredLang)
 	location, _ := time.LoadLocation(s.cfg.Timezone)
-	e.PublishedAt = e.PublishedAt.In(location)
-	e.CreatedAt = e.CreatedAt.In(location)
-	e.UpdatedAt = e.UpdatedAt.In(location)
-	body := responsiveImages(s.renderer.HTML(e.Body, e.Format), s.cfg.PublicURL)
-	explicitExcerpt := strings.TrimSpace(e.Excerpt) != ""
-	if e.Excerpt == "" {
-		e.Excerpt = contentExcerpt(string(body), 140)
+	localized.PublishedAt = localized.PublishedAt.In(location)
+	localized.CreatedAt = localized.CreatedAt.In(location)
+	localized.UpdatedAt = localized.UpdatedAt.In(location)
+	body := responsiveImages(s.renderer.HTML(localized.Body, localized.Format), s.cfg.PublicURL)
+	explicitExcerpt := strings.TrimSpace(localized.Excerpt) != ""
+	if localized.Excerpt == "" {
+		localized.Excerpt = contentExcerpt(string(body), 140)
 	}
 	cover := firstMediaImage(string(body), s.cfg.PublicURL)
-	if e.CoverMediaID != "" {
-		cover = "/media/" + e.CoverMediaID + "/cover"
+	if localized.CoverMediaID != "" {
+		cover = "/media/" + localized.CoverMediaID + "/cover"
 	}
-	return entryView{Entry: e, URL: entryURL(e), HTML: body, Date: e.PublishedAt.Format("2006.01.02"), CoverURL: cover, ExplicitCover: e.CoverMediaID != "", ExplicitExcerpt: explicitExcerpt}
+	return entryView{
+		Entry:           localized,
+		URL:             baseURL,
+		HTML:            body,
+		Date:            localized.PublishedAt.Format("2006.01.02"),
+		CoverURL:        cover,
+		ExplicitCover:   localized.CoverMediaID != "",
+		ExplicitExcerpt: explicitExcerpt,
+		ActiveLanguage:  activeLang,
+		Languages:       langOptions,
+		AvailableLangs:  availableLanguageCodes(langOptions),
+	}
 }
 
 func (s *Server) public(w http.ResponseWriter, r *http.Request) {
@@ -1034,8 +1087,9 @@ func (s *Server) public(w http.ResponseWriter, r *http.Request) {
 	if p.PageNumber > 1 {
 		p.Canonical = s.cfg.PublicURL + queryPageURL(r.URL.Path, baseQuery, p.PageNumber)
 	}
+	desiredLang, _ := preferredLanguage(r)
 	for _, e := range entries {
-		p.Entries = append(p.Entries, s.entryView(e))
+		p.Entries = append(p.Entries, s.entryViewForLang(e, desiredLang))
 	}
 	if p.View == "home" {
 		p.Notices, err = s.notices(r)
@@ -1117,8 +1171,10 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request, title string, f
 		}
 	}
 	location, _ := time.LoadLocation(s.cfg.Timezone)
+	desiredLang, _ := preferredLanguage(r)
 	for _, entry := range entries {
-		p.Entries = append(p.Entries, entryView{Entry: entry, URL: entryURL(entry), Date: entry.PublishedAt.In(location).Format("2006.01.02")})
+		localized, _, _, _ := localizeEntry(entry, entryURL(entry), desiredLang)
+		p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURL(localized), Date: localized.PublishedAt.In(location).Format("2006.01.02")})
 	}
 	s.view(w, r, p, 200)
 }
@@ -1332,11 +1388,56 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 			payload.AuthorName = current.AuthorName
 		}
 	}
-	payload.MediaIDs = mediaReferences(payload.Body)
+	refs := mediaReferences(payload.Body)
+	for _, tr := range payload.Translations {
+		for _, id := range mediaReferences(tr.Body) {
+			found := false
+			for _, existing := range refs {
+				if existing == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				refs = append(refs, id)
+			}
+		}
+	}
+	payload.MediaIDs = refs
+	if payload.Kind == "" {
+		payload.Kind = "post"
+	}
+	if strings.TrimSpace(payload.Slug) == "" && payload.Kind == "post" {
+		if id := r.PathValue("id"); id != "" {
+			if current, readErr := s.db.Entry(r.Context(), id, false); readErr == nil && current.Slug != "" {
+				payload.Slug = current.Slug
+			}
+		} else if _, isLocalSQL := s.db.(*store.Store); !isLocalSQL {
+			// External repositories (such as hoshi-data) may not generate empty slugs internally;
+			// compute one from the site's ReadingPolicy here so auto-slug works identically everywhere.
+			policy, _ := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize)
+			var baseSeq int64 = 1
+			if store.NormalizePostSlugMode(policy.PostSlugMode) == "cid" {
+				if _, total, listErr := s.db.ListEntries(r.Context(), store.ListOptions{Kind: "post", Page: 1, Limit: 1}); listErr == nil && total >= 0 {
+					baseSeq = int64(total) + 1
+				}
+			}
+			payload.Slug = store.GenerateAutoSlug(policy.PostSlugMode, payload.Title, payload.PublishedAt, baseSeq, store.ID())
+		}
+	}
 	var e store.Entry
 	var err error
 	if r.PathValue("id") == "" {
 		e, err = s.db.CreateEntry(r.Context(), i.MemberID, payload.EntryInput, r.Header.Get("Idempotency-Key"))
+		if errors.Is(err, store.ErrConflict) && payload.Kind == "post" && strings.TrimSpace(payload.Slug) != "" {
+			if _, isLocalSQL := s.db.(*store.Store); !isLocalSQL {
+				policy, _ := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize)
+				for attempt := int64(2); attempt <= 8 && errors.Is(err, store.ErrConflict); attempt++ {
+					payload.Slug = store.GenerateAutoSlug(policy.PostSlugMode, payload.Title, payload.PublishedAt, attempt, store.ID())
+					e, err = s.db.CreateEntry(r.Context(), i.MemberID, payload.EntryInput, r.Header.Get("Idempotency-Key"))
+				}
+			}
+		}
 	} else {
 		e, err = s.db.SaveEntry(r.Context(), i.MemberID, r.PathValue("id"), payload.Revision, payload.EntryInput, r.Header.Get("Idempotency-Key"))
 	}
@@ -1616,9 +1717,10 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
+	prefix := s.postURLPrefix(r.Context())
 	for _, e := range entries {
 		if e.AllowFeed {
-			url := s.cfg.PublicURL + entryURL(e)
+			url := s.cfg.PublicURL + entryURLWithPrefix(e, prefix)
 			guid := url
 			if e.LegacyID != "" {
 				guid = s.cfg.PublicURL + "/archives/" + e.LegacyID + "/"
@@ -1645,8 +1747,9 @@ func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
+	prefix := s.postURLPrefix(r.Context())
 	for _, e := range entries {
-		v.URLs = append(v.URLs, node{s.cfg.PublicURL + entryURL(e), e.UpdatedAt.Format(time.RFC3339)})
+		v.URLs = append(v.URLs, node{s.cfg.PublicURL + entryURLWithPrefix(e, prefix), e.UpdatedAt.Format(time.RFC3339)})
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Write([]byte(xml.Header))

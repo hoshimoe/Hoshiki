@@ -9,6 +9,7 @@ const READING = {
   comment_order: "oldest", allowed_comment_orders: ["oldest", "newest"], comment_page_size: 20, show_comment_time: false,
   links_page_size: 24, links_sort: "name", links_direction: "asc", allowed_links_sorts: ["name", "created", "category", "random"],
   allow_links_direction_override: true, allow_links_category_filter: true,
+  post_url_prefix: "posts", post_slug_mode: "date_id",
 };
 const media = n => ({ id: "m" + n, name: "Media " + n, url: "/media/m" + n + "/picture.png", mime: "image/png", size: 1024, created_at: "2026-11-30T00:00:00Z" });
 const friend = (id, extra = {}) => ({ id, revision: 1, name: "Friend " + id, url: "https://example.org/" + id, category: "Friends", description: "Description", avatar_url: "", icon_url: "", preview_url: "", rss_url: "https://example.org/feed.xml", card_template: "", sort_order: 1, visible: true, ...extra });
@@ -271,7 +272,7 @@ async function settingsCardsRetryKeepScopesAndDirtyInput() {
     h.type(field("open_external_new_tab"), true); await h.go("settings/home"); await h.go("settings/reading");
     assert.equal(field("open_external_new_tab").checked, true, "visiting another settings card keeps edits");
     send(h, form); await settle();
-    assert.deepEqual(Object.keys(h.api.last("PUT", "/api/v1/admin/reading-settings").body).sort(), ["allow_external_target_override", "archive_direction", "archive_sort", "gravatar_enabled", "open_external_new_tab"]);
+    assert.deepEqual(Object.keys(h.api.last("PUT", "/api/v1/admin/reading-settings").body).sort(), ["allow_external_target_override", "archive_direction", "archive_sort", "gravatar_enabled", "open_external_new_tab", "post_slug_mode", "post_url_prefix"]);
     assert.equal(reading.home_page_size, 7); assert.equal(reading.comment_page_size, 20);
     await h.go("settings/home"); h.type("#home-page-size", "31"); h.click("#reading-settings-save"); await settle();
     assert.match(h.text("#reading-settings-status"), /1.*30/); assert.equal(reading.home_page_size, 7);
@@ -458,11 +459,13 @@ async function removingRoleColumnsAndSavingAnEmptyPolicy() {
     const [, editor, member] = heads(h);
     h.dialogs.answers.push(false);
     h.click(member.querySelector("[data-role-remove]"));
+    await settle();
     assert.equal(heads(h).length, 3, "declining keeps the column");
     assert.equal(h.dialogs.confirms.at(-1), "移除角色？仍被成員使用的角色無法移除。");
     assert.equal(h.w.HoshikiAdmin.hasUnsaved(), false);
 
     h.click(member.querySelector("[data-role-remove]"));
+    await settle();
     assert.equal(heads(h).length, 2); assert.equal(h.$$('[data-role-matrix] input[name="permission"]').length, 30, "its whole column of boxes is gone");
     assert.ok(h.$$("tr[data-permission]").every(row => row.querySelectorAll("input[name='permission']").length === 2));
     assert.ok(h.$$("[data-role-matrix] .hk-matrix__fill").every(fill => fill.colSpan === 2));
@@ -474,7 +477,10 @@ async function removingRoleColumnsAndSavingAnEmptyPolicy() {
     assert.equal(h.w.HoshikiAdmin.hasUnsaved(), false);
 
     // Removing the last column leaves a hint; nothing can be saved until a role exists.
-    for (const card of heads(h)) h.click(card.querySelector("[data-role-remove]"));
+    for (const card of heads(h)) {
+      h.click(card.querySelector("[data-role-remove]"));
+      await settle();
+    }
     assert.equal(heads(h).length, 0);
     assert.equal(h.$(".hk-matrix-wrap").hidden, true);
     assert.equal(h.text("[data-role-empty]"), "目前沒有角色組，請先新增一個。");
@@ -553,6 +559,7 @@ async function modulePermissionsAndDormantGrantsInTheMatrix() {
     assert.ok(permissionBox(h, added, "oldnotes.read").disabled && !permissionBox(h, added, "oldnotes.read").checked, "a new role cannot receive a dormant permission");
     assert.ok(!permissionBox(h, added, "notes.read").disabled);
     h.click(added.querySelector("[data-role-remove]"));
+    await settle();
 
     send(h, h.$("#role-form")); await settle();
     const body = h.api.last("PUT", "/api/v1/admin/roles").body;

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -17,6 +18,61 @@ import (
 var mediaReference = regexp.MustCompile(`/media/([a-f0-9]{32})(?:[/"\s)?]|$)`)
 var mediaIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var pageTemplateID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
+var langTagPattern = regexp.MustCompile(`^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$`)
+
+// NormalizeLanguageTag canonicalizes common BCP-47 language codes used across
+// Hoshiki multilingual entries and browser preferences.
+func NormalizeLanguageTag(tag string) string {
+	raw := strings.TrimSpace(strings.ReplaceAll(tag, "_", "-"))
+	if raw == "" || len(raw) > 16 {
+		return ""
+	}
+	lower := strings.ToLower(raw)
+	switch {
+	case lower == "zh" || lower == "zh-cn" || lower == "zh-sg" || lower == "zh-hans" || strings.HasPrefix(lower, "zh-hans-"):
+		return "zh"
+	case lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo" || lower == "zh-hant" || strings.HasPrefix(lower, "zh-hant-"):
+		return "zh-Hant"
+	}
+	parts := strings.Split(lower, "-")
+	switch parts[0] {
+	case "en", "ja", "ko", "fr", "de", "es", "pt", "ru", "vi", "th", "id":
+		if len(parts) == 1 {
+			return parts[0]
+		}
+		return parts[0]
+	}
+	if !langTagPattern.MatchString(raw) {
+		return ""
+	}
+	return lower
+}
+
+func LanguageLabel(tag string) string {
+	switch NormalizeLanguageTag(tag) {
+	case "zh-Hant":
+		return "繁體中文"
+	case "zh":
+		return "简体中文"
+	case "en":
+		return "English"
+	case "ja":
+		return "日本語"
+	case "ko":
+		return "한국어"
+	case "fr":
+		return "Français"
+	case "de":
+		return "Deutsch"
+	case "es":
+		return "Español"
+	default:
+		if tag == "" {
+			return "原文"
+		}
+		return tag
+	}
+}
 
 func ValidPageTemplate(id string) bool {
 	return id != "default" && pageTemplateID.MatchString(id)
@@ -101,12 +157,50 @@ func validateInput(in *EntryInput) error {
 			t.ID = LegacyID("taxonomy", t.Kind, t.Slug)
 		}
 	}
+	if in.Language != "" {
+		norm := NormalizeLanguageTag(in.Language)
+		if norm == "" {
+			return ErrInvalid
+		}
+		in.Language = norm
+	}
+	if len(in.Translations) > 20 {
+		return ErrInvalid
+	}
+	if len(in.Translations) > 0 {
+		cleaned := make([]EntryTranslation, 0, len(in.Translations))
+		seenLang := map[string]bool{}
+		for _, tr := range in.Translations {
+			lang := NormalizeLanguageTag(tr.Lang)
+			if lang == "" || (in.Language != "" && lang == in.Language) || seenLang[lang] {
+				return ErrInvalid
+			}
+			seenLang[lang] = true
+			tr.Lang = lang
+			tr.Title = strings.TrimSpace(tr.Title)
+			if tr.Format == "" {
+				tr.Format = "markdown"
+			}
+			if tr.Title == "" || len(tr.Title) > 1000 || len(tr.Body) > 2<<20 || len(tr.Excerpt) > 16000 || (tr.Format != "markdown" && tr.Format != "html") {
+				return ErrInvalid
+			}
+			cleaned = append(cleaned, tr)
+		}
+		in.Translations = cleaned
+	}
 	if in.MediaIDs == nil {
 		in.MediaIDs = []string{}
 	}
 	for _, m := range mediaReference.FindAllStringSubmatch(in.Body, -1) {
 		if !contains(in.MediaIDs, m[1]) {
 			in.MediaIDs = append(in.MediaIDs, m[1])
+		}
+	}
+	for _, tr := range in.Translations {
+		for _, m := range mediaReference.FindAllStringSubmatch(tr.Body, -1) {
+			if !contains(in.MediaIDs, m[1]) {
+				in.MediaIDs = append(in.MediaIDs, m[1])
+			}
 		}
 	}
 	return includeCoverReference(in)
@@ -119,6 +213,84 @@ func contains(values []string, value string) bool {
 	}
 	return false
 }
+func IsReservedSlug(slug string) bool {
+	switch slug {
+	case "account", "auth", "admin", "api", "media", "assets", "avatars", "write", "search", "healthz", "readyz", "posts", "feed", "sitemap.xml", "robots.txt", "archive", "archives", "category", "tag", "people":
+		return true
+	}
+	return false
+}
+
+func SlugifyTitle(title string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.TrimSpace(strings.ToLower(title)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+		if b.Len() >= 120 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" || IsReservedSlug(out) {
+		return ""
+	}
+	return out
+}
+
+func GenerateAutoSlug(mode, title string, when time.Time, seq int64, randomToken string) string {
+	if when.IsZero() {
+		when = time.Now().UTC()
+	}
+	token := strings.ToLower(strings.TrimSpace(randomToken))
+	if len(token) < 8 {
+		token = ID()
+	}
+	switch NormalizePostSlugMode(mode) {
+	case "cid":
+		if seq < 1 {
+			seq = 1
+		}
+		return strconv.FormatInt(seq, 10)
+	case "short_id":
+		return token[:8]
+	case "date":
+		base := when.UTC().Format("2006-01-02")
+		if seq > 1 {
+			return fmt.Sprintf("%s-%d", base, seq)
+		}
+		return base
+	case "title":
+		if slug := SlugifyTitle(title); slug != "" {
+			if seq > 1 {
+				return fmt.Sprintf("%s-%d", slug, seq)
+			}
+			return slug
+		}
+		return fmt.Sprintf("%s-%s", when.UTC().Format("20060102"), token[:6])
+	default: // date_id
+		return fmt.Sprintf("%s-%s", when.UTC().Format("20060102"), token[:6])
+	}
+}
+
+func EntryPathWithPrefix(e Entry, prefix string) string {
+	if e.Kind == "page" {
+		return "/" + e.Slug
+	}
+	if e.LegacyID != "" {
+		return "/archives/" + e.LegacyID + "/"
+	}
+	if NormalizePostURLPrefix(prefix) == "archives" {
+		return "/archives/" + e.Slug
+	}
+	return "/posts/" + e.Slug
+}
+
 func Path(e Entry) string {
 	if e.Kind == "page" {
 		return "/" + e.Slug
@@ -196,12 +368,65 @@ func (s *Store) AllTaxonomies(ctx context.Context) ([]Taxonomy, error) {
 	}
 	return out, rows.Err()
 }
+func nextNumericSlug(ctx context.Context, q querier) (int64, error) {
+	var count int64
+	if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM entries WHERE kind='post'").Scan(&count); err != nil {
+		return 1, err
+	}
+	if count < 0 {
+		count = 0
+	}
+	return count + 1, nil
+}
+
+func resolveAutoSlug(ctx context.Context, tx *database.Tx, in EntryInput, excludeID string) (string, error) {
+	policy, err := readingPolicy(ctx, tx, 7)
+	if err != nil {
+		policy = DefaultReadingPolicy(7)
+	}
+	mode := NormalizePostSlugMode(policy.PostSlugMode)
+	when := in.PublishedAt
+	if when.IsZero() {
+		when = time.Now().UTC()
+	}
+	var baseSeq int64 = 1
+	if mode == "cid" {
+		if n, err := nextNumericSlug(ctx, tx); err == nil {
+			baseSeq = n
+		}
+	}
+	for attempt := int64(0); attempt < 32; attempt++ {
+		seq := baseSeq + attempt
+		candidate := GenerateAutoSlug(mode, in.Title, when, seq, ID())
+		if candidate == "" || IsReservedSlug(candidate) {
+			continue
+		}
+		inCheck := in
+		inCheck.Slug = candidate
+		if err := checkRoute(ctx, tx, inputPath(inCheck), excludeID); err == nil {
+			var clash int
+			rowErr := tx.QueryRowContext(ctx, "SELECT 1 FROM entries WHERE kind=? AND slug=? AND id<>? LIMIT 1", in.Kind, candidate, excludeID).Scan(&clash)
+			if errors.Is(rowErr, sql.ErrNoRows) {
+				return candidate, nil
+			}
+		}
+	}
+	return fmt.Sprintf("%s-%s", when.UTC().Format("20060102"), ID()[:8]), nil
+}
+
 func (s *Store) CreateEntry(ctx context.Context, actor string, in EntryInput, key string) (Entry, error) {
 	if actor == "" {
 		return Entry{}, ErrForbidden
 	}
-	if err := validateInput(&in); err != nil {
-		return Entry{}, err
+	replayInput := in
+	if in.Kind == "" {
+		in.Kind = "post"
+	}
+	autoSlug := strings.TrimSpace(in.Slug) == "" && in.Kind == "post"
+	if !autoSlug {
+		if err := validateInput(&in); err != nil {
+			return Entry{}, err
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -209,8 +434,18 @@ func (s *Store) CreateEntry(ctx context.Context, actor string, in EntryInput, ke
 	}
 	defer tx.Rollback()
 	var result Entry
-	if ok, err := replay(ctx, tx, actor, "entry.create", key, in, &result); err != nil || ok {
+	if ok, err := replay(ctx, tx, actor, "entry.create", key, replayInput, &result); err != nil || ok {
 		return result, err
+	}
+	if autoSlug {
+		generated, genErr := resolveAutoSlug(ctx, tx, in, "")
+		if genErr != nil {
+			return Entry{}, genErr
+		}
+		in.Slug = generated
+		if err := validateInput(&in); err != nil {
+			return Entry{}, err
+		}
 	}
 	id, rid := ID(), ID()
 	if err = checkRoute(ctx, tx, inputPath(in), id); err != nil {
@@ -231,7 +466,7 @@ func (s *Store) CreateEntry(ctx context.Context, actor string, in EntryInput, ke
 	if err != nil {
 		return result, err
 	}
-	if err = remember(ctx, tx, actor, "entry.create", key, in, result); err != nil {
+	if err = remember(ctx, tx, actor, "entry.create", key, replayInput, result); err != nil {
 		return result, err
 	}
 	if err = audit(ctx, tx, actor, "entry.create", id, ""); err != nil {
@@ -243,21 +478,43 @@ func (s *Store) SaveEntry(ctx context.Context, actor, id string, expected int64,
 	if actor == "" {
 		return Entry{}, ErrForbidden
 	}
-	if err := validateInput(&in); err != nil {
-		return Entry{}, err
+	replayInput := in
+	if in.Kind == "" {
+		in.Kind = "post"
 	}
-	return s.changeEntry(ctx, actor, id, expected, "save", key, in, func(tx *database.Tx, current Entry) error {
-		if err := checkRoute(ctx, tx, inputPath(in), id); err != nil {
+	autoSlug := strings.TrimSpace(in.Slug) == "" && in.Kind == "post"
+	if !autoSlug {
+		if err := validateInput(&in); err != nil {
+			return Entry{}, err
+		}
+	}
+	return s.changeEntry(ctx, actor, id, expected, "save", key, replayInput, func(tx *database.Tx, current Entry) error {
+		effective := in
+		if autoSlug {
+			if current.Slug != "" {
+				effective.Slug = current.Slug
+			} else {
+				generated, genErr := resolveAutoSlug(ctx, tx, effective, id)
+				if genErr != nil {
+					return genErr
+				}
+				effective.Slug = generated
+			}
+			if err := validateInput(&effective); err != nil {
+				return err
+			}
+		}
+		if err := checkRoute(ctx, tx, inputPath(effective), id); err != nil {
 			return err
 		}
-		if in.PublishedAt.IsZero() {
-			in.PublishedAt = current.PublishedAt
+		if effective.PublishedAt.IsZero() {
+			effective.PublishedAt = current.PublishedAt
 		}
 		rid := ID()
-		if err := revisionInsert(ctx, tx, rid, id, actor, in); err != nil {
+		if err := revisionInsert(ctx, tx, rid, id, actor, effective); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE entries SET kind=?,slug=?,author_name=?,working_revision_id=?,revision=revision+1,updated_at=? WHERE id=?", in.Kind, in.Slug, in.AuthorName, rid, now(), id)
+		_, err := tx.ExecContext(ctx, "UPDATE entries SET kind=?,slug=?,author_name=?,working_revision_id=?,revision=revision+1,updated_at=? WHERE id=?", effective.Kind, effective.Slug, effective.AuthorName, rid, now(), id)
 		return constraint(err)
 	})
 }
@@ -392,7 +649,8 @@ func scanEntry(row scanner, public bool) (Entry, error) {
 	if err = json.Unmarshal([]byte(input), &in); err != nil {
 		return e, err
 	}
-	e.Kind, e.Slug, e.Title, e.Body, e.Format, e.Excerpt, e.Visibility = in.Kind, in.Slug, in.Title, in.Body, in.Format, in.Excerpt, in.Visibility
+	e.Kind, e.Slug, e.Language, e.Title, e.Body, e.Format, e.Excerpt, e.Visibility = in.Kind, in.Slug, in.Language, in.Title, in.Body, in.Format, in.Excerpt, in.Visibility
+	e.Translations = in.Translations
 	e.AuthorName = in.AuthorName
 	e.PageTemplate = in.PageTemplate
 	e.PublishedAt = in.PublishedAt

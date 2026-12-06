@@ -34,14 +34,14 @@
       <label>留言串順序<select name="comment_order" disabled><option value="">使用網站預設</option></select></label>
       <p class="muted" data-setting-note="comment_order"></p>
     </fieldset>
-    <fieldset><legend>友人帳</legend>
+    {{if .FriendsEnabled}}<fieldset><legend>友人帳</legend>
       <label>排序方式<select name="links_sort" disabled><option value="">使用網站預設</option></select></label>
       <p class="muted" data-setting-note="links_sort"></p>
       <label>排列順序<select name="links_direction" disabled><option value="">使用網站預設</option></select></label>
       <p class="muted" data-setting-note="links_direction"></p>
       <label>顯示分類<select name="links_category" disabled><option value="">所有分類</option></select></label>
       <p class="muted" data-setting-note="links_category"></p>
-    </fieldset>
+    </fieldset>{{end}}
     <p id="visitor-settings-status" class="form-status" role="status">正在讀取設定…</p>
     <button id="visitor-settings-reset" class="secondary" type="button">恢復網站預設</button>
   </form>

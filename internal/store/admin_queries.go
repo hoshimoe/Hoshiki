@@ -23,8 +23,8 @@ type AdminCommentOptions struct {
 	Status, EntryID, Query string
 }
 type AdminMediaOptions struct {
-	Page, Limit int
-	Kind, Query string
+	Page, Limit          int
+	Kind, Query, GroupID string
 }
 
 func (s *Store) AdminComments(ctx context.Context, o AdminCommentOptions) ([]Comment, int, error) {
@@ -90,17 +90,27 @@ func (s *Store) AdminMedia(ctx context.Context, o AdminMediaOptions) ([]Media, i
 	if len(o.Query) > 160 || !contains([]string{"", "image", "audio", "video", "document"}, o.Kind) {
 		return nil, 0, ErrInvalid
 	}
+	groupFilter := strings.TrimSpace(o.GroupID)
+	if groupFilter != "" && groupFilter != "ungrouped" && !mediaIDPattern.MatchString(groupFilter) {
+		return nil, 0, ErrInvalid
+	}
 	o.Page, o.Limit = boundedPage(o.Page, o.Limit)
 	where, args := "1=1", []any{}
 	if o.Kind == "document" {
-		where += " AND mime NOT LIKE 'image/%' AND mime NOT LIKE 'audio/%' AND mime NOT LIKE 'video/%'"
+		where += " AND media.mime NOT LIKE 'image/%' AND media.mime NOT LIKE 'audio/%' AND media.mime NOT LIKE 'video/%'"
 	} else if o.Kind != "" {
-		where += " AND mime LIKE ?"
+		where += " AND media.mime LIKE ?"
 		args = append(args, o.Kind+"/%")
 	}
 	if strings.TrimSpace(o.Query) != "" {
-		where += " AND LOWER(name) LIKE LOWER(?) ESCAPE '!'"
+		where += " AND LOWER(media.name) LIKE LOWER(?) ESCAPE '!'"
 		args = append(args, containing(o.Query))
+	}
+	if groupFilter == "ungrouped" {
+		where += " AND NOT EXISTS(SELECT 1 FROM media_group_items mg WHERE mg.media_id=media.id)"
+	} else if groupFilter != "" {
+		where += " AND EXISTS(SELECT 1 FROM media_group_items mg WHERE mg.media_id=media.id AND mg.group_id=?)"
+		args = append(args, groupFilter)
 	}
 	var total int
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM media WHERE "+where, args...).Scan(&total); err != nil {
@@ -131,6 +141,9 @@ func (s *Store) AdminMedia(ctx context.Context, o AdminMediaOptions) ([]Media, i
 			return nil, 0, err
 		}
 		result = append(result, m)
+	}
+	if err := s.hydrateMediaGroups(ctx, result); err != nil {
+		return nil, 0, err
 	}
 	return result, total, nil
 }

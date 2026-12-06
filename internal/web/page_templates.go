@@ -69,11 +69,17 @@ var builtInPageTemplates = []pageTemplateOption{
 	},
 }
 
-func pageTemplateOptions(selected theme.Theme) []pageTemplateOption {
+func pageTemplateOptions(selected theme.Theme, friendsEnabled bool) []pageTemplateOption {
 	if !supportsPageTemplates(selected.Metadata()) {
 		return []pageTemplateOption{}
 	}
-	options := append([]pageTemplateOption(nil), builtInPageTemplates...)
+	options := make([]pageTemplateOption, 0, len(builtInPageTemplates))
+	for _, option := range builtInPageTemplates {
+		if option.ID == "builtin-friends" && !friendsEnabled {
+			continue
+		}
+		options = append(options, option)
+	}
 	for _, layout := range selected.Metadata().PageTemplates {
 		if strings.HasPrefix(layout.ID, "builtin-") {
 			continue
@@ -88,7 +94,7 @@ func pageTemplateOptions(selected theme.Theme) []pageTemplateOption {
 
 func supportsPageTemplates(metadata theme.Metadata) bool {
 	switch metadata.ID {
-	case "celestia", "lumen", "paper", "midnight":
+	case "celestia", "lumen", "paper", "midnight", "forum":
 		return true
 	}
 	return metadata.PageTemplates != nil

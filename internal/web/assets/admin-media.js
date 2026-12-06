@@ -65,6 +65,11 @@
     const pageInfo = root.querySelector("#admin-media-page");
     const pager = more ? more.closest(".hk-pager") : null;
     const empty = root.querySelector("[data-media-empty]");
+    const groupBar = root.querySelector("[data-media-groups]");
+    const groupTabs = root.querySelector("[data-media-group-tabs]");
+    const groupAdd = root.querySelector("[data-media-group-add]");
+    const groupRename = root.querySelector("[data-media-group-rename]");
+    const groupDelete = root.querySelector("[data-media-group-delete]");
     if (!upload || !filters || !items || !status || !refresh || !previous || !more) return null;
     const query = filters.elements.namedItem("q");
     const kind = filters.elements.namedItem("kind");
@@ -78,13 +83,17 @@
     let total = 0;
     let pageSize = Number(limit.value) || 24;
     let list = [];
+    let groups = [];
+    let ungroupedCount = 0;
+    let groupsSupported = false;
+    let selectedGroup = "";
     let loading = null;
     let generation = 0;
     let loaded = false;
     let loadedAt = 0;
     // The filters of the last request. Pagination and refresh reuse them, so text
     // typed but not yet applied never changes which results a page belongs to.
-    let applied = { q: "", kind: "", limit: limit.value };
+    let applied = { q: "", kind: "", limit: limit.value, group: "" };
     let appliedKey = "";
     let renderedEditor = false;
     let uploading = false;
@@ -98,8 +107,86 @@
         return false;
       }
     };
-    const snapshot = () => ({ q: query.value.trim(), kind: kind.value, limit: limit.value });
+    const snapshot = () => ({ q: query.value.trim(), kind: kind.value, limit: limit.value, group: selectedGroup });
     const filterKey = () => Object.values(snapshot()).join("\u0000");
+
+    function renderGroupBar() {
+      if (!groupBar || !groupTabs) return;
+      if (!groupsSupported) {
+        groupBar.hidden = true;
+        return;
+      }
+      groupBar.hidden = false;
+      const chips = [
+        { id: "", label: "全部" },
+        { id: "ungrouped", label: `未分組 (${ungroupedCount})` },
+        ...groups.map((g) => ({ id: g.id, label: `${g.name} (${g.count || 0})` })),
+      ];
+      groupTabs.replaceChildren(
+        ...chips.map((chip) => {
+          const btn = el("button", { type: "button", class: "hk-tab", "aria-pressed": chip.id === selectedGroup ? "true" : "false", dataset: { mediaGroupId: chip.id } }, chip.label);
+          btn.addEventListener("click", () => {
+            if (selectedGroup === chip.id) return;
+            selectedGroup = chip.id;
+            renderGroupBar();
+            applyFilters(true);
+          });
+          return btn;
+        }),
+      );
+      const customActive = selectedGroup !== "" && selectedGroup !== "ungrouped" && groups.some((g) => g.id === selectedGroup);
+      if (groupRename) groupRename.hidden = !customActive;
+      if (groupDelete) groupDelete.hidden = !customActive;
+    }
+
+    groupAdd?.addEventListener("click", async () => {
+      const entered = await Admin.prompt({ title: "新增媒體分組", message: "請輸入分組名稱", placeholder: "例如：封面圖、教學截圖", confirmLabel: "建立分組" });
+      const trimmed = (entered || "").trim();
+      if (!trimmed) return;
+      try {
+        const res = await mutate("/api/v1/admin/media-groups", { method: "POST", body: { name: trimmed } });
+        if (res?.group?.id) selectedGroup = res.group.id;
+        toast(`已建立媒體分組「${trimmed}」。`, "success");
+        applyFilters(true);
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    });
+
+    groupRename?.addEventListener("click", async () => {
+      const current = groups.find((g) => g.id === selectedGroup);
+      if (!current) return;
+      const entered = await Admin.prompt({ title: "重新命名媒體分組", message: "新的分組名稱", confirmLabel: "儲存名稱" }, current.name);
+      const trimmed = (entered || "").trim();
+      if (!trimmed || trimmed === current.name) return;
+      try {
+        await mutate("/api/v1/admin/media-groups/" + encodeURIComponent(current.id), { method: "PUT", body: { name: trimmed } });
+        toast(`已將分組改名為「${trimmed}」。`, "success");
+        await load(page);
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    });
+
+    groupDelete?.addEventListener("click", async () => {
+      const current = groups.find((g) => g.id === selectedGroup);
+      if (!current) return;
+      const ok = await Admin.confirm({
+        title: "刪除媒體分組",
+        message: `確定刪除分組「${current.name}」？此操作不會刪除任何媒體檔案，原本的分組項目會移回「未分組」。`,
+        confirmLabel: "刪除分組",
+        tone: "danger",
+      });
+      if (!ok) return;
+      try {
+        await mutate("/api/v1/admin/media-groups/" + encodeURIComponent(current.id), { method: "DELETE" });
+        selectedGroup = "";
+        toast(`已刪除分組「${current.name}」。`, "success");
+        applyFilters(true);
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    });
 
     function openEditor(handler, media) {
       const editor = Admin.editor;
@@ -126,6 +213,28 @@
         actions.append(button(inline ? "插入目前文章" : "插入目前文章的下載連結", () => openEditor("insertMedia", media), { size: "sm" }));
         if (inline) actions.append(button("設為封面", () => openEditor("chooseCover", media), { size: "sm" }));
       }
+      if (groupsSupported && groups.length > 0) {
+        const select = el("select", { class: "hk-select hk-media-tile__group", "aria-label": `調整「${media.name}」的分組` },
+          el("option", { value: "" }, "未分組"),
+          ...groups.map((g) => el("option", { value: g.id }, g.name)),
+        );
+        select.value = media.group_id || "";
+        select.addEventListener("change", async () => {
+          const nextGroup = select.value;
+          select.disabled = true;
+          try {
+            await mutate("/api/v1/admin/media/group", { method: "PUT", body: { media_ids: [media.id], group_id: nextGroup } });
+            toast("已更新媒體分組。", "success");
+            await load(page);
+          } catch (error) {
+            select.value = media.group_id || "";
+            toast(errorText(error), "error");
+          } finally {
+            select.disabled = false;
+          }
+        });
+        actions.append(select);
+      }
       return el("article", { class: "hk-media-tile", dataset: { mediaId: media.id } },
         el("div", { class: "hk-media-tile__thumb" }, mediaThumb(media)),
         el("p", { class: "hk-media-tile__name", title: media.name }, media.name),
@@ -140,10 +249,12 @@
         holder = el("div", { class: "hk-empty__actions" });
         empty.append(holder);
       }
-      if (applied.q || applied.kind) {
+      if (applied.q || applied.kind || applied.group) {
         emptyState(empty, "沒有符合條件的媒體。", [button("清除篩選", () => {
           query.value = "";
           kind.value = "";
+          selectedGroup = "";
+          renderGroupBar();
           applyFilters(true);
           query.focus();
         }, { size: "sm" })]);
@@ -187,10 +298,21 @@
           const params = new URLSearchParams({ page: String(target) });
           if (applied.q) params.set("q", applied.q);
           if (applied.kind) params.set("kind", applied.kind);
+          if (applied.group) params.set("group_id", applied.group);
           params.set("limit", applied.limit);
           const result = await api("/api/v1/admin/media?" + params);
           if (request !== generation) return true;
           if (!isRecord(result) || !Array.isArray(result.items)) throw new Error("媒體庫暫時無法讀取。");
+          if (result.groups_supported) {
+            groupsSupported = true;
+            groups = Array.isArray(result.groups) ? result.groups : [];
+            ungroupedCount = Number.isInteger(result.ungrouped) ? result.ungrouped : 0;
+            if (selectedGroup && selectedGroup !== "ungrouped" && !groups.some((g) => g.id === selectedGroup)) {
+              selectedGroup = "";
+              applied.group = "";
+            }
+            renderGroupBar();
+          }
           const count = Number.isInteger(result.total) && result.total >= 0 ? result.total : result.items.length;
           const size = Number.isInteger(result.limit) && result.limit > 0 ? result.limit : Number(applied.limit) || 24;
           const pages = Math.max(1, Math.ceil(count / size));
@@ -307,6 +429,7 @@
           try {
             const body = new FormData();
             body.append("file", file);
+            if (selectedGroup && selectedGroup !== "ungrouped") body.append("group_id", selectedGroup);
             await mutate("/api/v1/admin/media", { method: "POST", body });
             result.added++;
           } catch (error) {
@@ -388,6 +511,10 @@
 
   function createStickers(root) {
     const scope = root.dataset.stickerManager || "site";
+    const packBar = root.querySelector("[data-emote-packs]");
+    const packTabs = root.querySelector("[data-emote-pack-tabs]");
+    const packAdd = root.querySelector("[data-emote-pack-add]");
+    const packDelete = root.querySelector("[data-emote-pack-delete]");
     const nameForm = root.querySelector("[data-emote-name]");
     const upload = root.querySelector("[data-emote-upload]");
     const grid = root.querySelector("[data-emote-items]");
@@ -399,7 +526,7 @@
     const label = upload.elements.namedItem("label");
     const file = upload.elements.namedItem("file");
     if (!name || !label || !file) return null;
-    const endpoint = "/api/v1/emotes/pack?scope=" + encodeURIComponent(scope);
+    const defaultLabel = scope === "site" ? "本站貼圖" : "我的貼圖";
 
     let page = 0;
     let total = 0;
@@ -407,14 +534,104 @@
     let busy = false;
     let started = false;
     let named = false;
+    let multiPack = false;
+    let packs = [];
+    let currentPackID = "default";
     const retry = button("重新載入", () => { firstLoad(); }, { size: "sm" });
     retry.hidden = true;
     retry.dataset.emoteRetry = "";
     status.after(retry);
 
+    function packEndpoint(extra = {}) {
+      const params = new URLSearchParams({ scope, ...extra });
+      if (currentPackID && currentPackID !== "default") params.set("pack_id", currentPackID);
+      return "/api/v1/emotes/pack?" + params;
+    }
+
     function setControls(disabled) {
-      const selector = "[data-emote-name] button, [data-emote-upload] button, [data-emote-more], .hk-sticker button, [data-emote-retry]";
+      const selector = "[data-emote-name] button, [data-emote-upload] button, [data-emote-more], .hk-sticker button, .hk-sticker select, [data-emote-retry], [data-emote-packs] button";
       for (const node of root.querySelectorAll(selector)) node.disabled = disabled;
+    }
+
+    function renderPackBar() {
+      if (!packBar || !packTabs) return;
+      if (!multiPack) {
+        packBar.hidden = true;
+        if (packDelete) packDelete.hidden = true;
+        return;
+      }
+      packBar.hidden = false;
+      packTabs.replaceChildren(
+        ...packs.map((pack) => {
+          const display = pack.name || defaultLabel;
+          const btn = el("button", {
+            type: "button",
+            class: "hk-tab",
+            "aria-pressed": pack.id === currentPackID ? "true" : "false",
+            dataset: { emotePackId: pack.id },
+          }, `${display} (${pack.count || 0})`);
+          btn.addEventListener("click", () => {
+            if (busy || currentPackID === pack.id) return;
+            currentPackID = pack.id;
+            named = false;
+            renderPackBar();
+            action(reload);
+          });
+          return btn;
+        }),
+      );
+      if (packDelete) packDelete.hidden = currentPackID === "default";
+    }
+
+    packAdd?.addEventListener("click", async () => {
+      if (busy) return;
+      const entered = await Admin.prompt({ title: "新增貼圖組", message: "請輸入新貼圖組名稱", placeholder: "例如：星穹表情包、日常互動", confirmLabel: "建立貼圖組" });
+      const trimmed = (entered || "").trim();
+      if (!trimmed) return;
+      action(async () => {
+        const created = await mutate("/api/v1/emotes/packs?scope=" + encodeURIComponent(scope), { method: "POST", body: { name: trimmed } });
+        if (created?.pack?.id) {
+          currentPackID = created.pack.id;
+          named = false;
+        }
+        return reload();
+      }, `已建立貼圖組「${trimmed}」。`);
+    });
+
+    packDelete?.addEventListener("click", async () => {
+      if (busy || currentPackID === "default") return;
+      const current = packs.find((p) => p.id === currentPackID);
+      const ok = await Admin.confirm({
+        title: "刪除貼圖組",
+        message: `確定刪除貼圖組「${current?.name || currentPackID}」？組內的貼圖不會消失，會移回「${defaultLabel}」。`,
+        confirmLabel: "刪除貼圖組",
+        tone: "danger",
+      });
+      if (!ok) return;
+      action(async () => {
+        await mutate("/api/v1/emotes/packs/" + encodeURIComponent(currentPackID) + "?scope=" + encodeURIComponent(scope), { method: "DELETE" });
+        currentPackID = "default";
+        named = false;
+        return reload();
+      }, "已刪除貼圖組，原貼圖已移回預設分組。");
+    });
+
+    async function useSticker(item) {
+      const token = ":emote_" + item.id + ":";
+      if (Admin.editor?.active?.() && typeof Admin.editor.insertEmote === "function") {
+        if (Admin.editor.insertEmote(item) !== false) {
+          toast(`已插入貼圖「${item.label || "貼圖"}」到目前文章。`, "success");
+          Admin.navigate(Admin.editor.route());
+          return;
+        }
+      }
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("clipboard unavailable");
+        await navigator.clipboard.writeText(token);
+        toast(`已複製貼圖「${item.label || "貼圖"}」，可直接貼上使用。`, "success");
+      } catch {
+        toast(`貼圖代碼：${token}`, "info");
+      }
     }
 
     // One operation at a time. operation may resolve to a note shown when no
@@ -446,12 +663,44 @@
       const url = emoteURL(item.url);
       if (!url || typeof item.id !== "string" || !/^[a-f0-9]{32}$/.test(item.id)) return null;
       const title = String(item.label ?? "");
-      const tile = el("div", { class: "hk-sticker", dataset: { emoteId: item.id } },
+      const hasEditor = !!(Admin.editor?.active?.());
+      const pick = el("button", {
+        type: "button",
+        class: "hk-sticker__pick",
+        title: hasEditor ? `點擊插入「${title}」到目前文章` : `點擊複製「${title}」貼圖代碼`,
+        "aria-label": hasEditor ? `插入貼圖「${title}」` : `複製貼圖「${title}」`,
+      },
         el("img", { src: url, alt: "", loading: "lazy", decoding: "async" }),
-        el("span", { class: "hk-sticker__label", title }, title));
+        el("span", { class: "hk-sticker__label", title }, title),
+      );
+      pick.addEventListener("click", () => useSticker(item));
+      const controls = el("div", { class: "hk-sticker__controls" });
+      if (multiPack && packs.length > 1 && item.can_delete) {
+        const move = el("select", { class: "hk-select hk-sticker__move", "aria-label": `移動貼圖「${title}」到其他分組` },
+          ...packs.map((pack) => el("option", { value: pack.id }, pack.name || defaultLabel)),
+        );
+        move.value = currentPackID;
+        move.addEventListener("change", () => {
+          const targetPack = move.value;
+          if (targetPack === currentPackID) return;
+          action(async () => {
+            await mutate("/api/v1/emotes/items/" + item.id + "/pack", { method: "PUT", body: { scope, pack_id: targetPack } });
+            await reload();
+          }, "已移動貼圖到所選分組。");
+        });
+        controls.append(move);
+      }
       if (item.can_delete) {
-        const remove = button("刪除", () => {
-          if (busy || !confirm(emoteDeleteMessage)) return;
+        const remove = button("刪除", async () => {
+          if (
+            busy ||
+            !(await Admin.confirm({
+              title: "刪除貼圖",
+              message: emoteDeleteMessage,
+              confirmLabel: "確定刪除",
+              tone: "danger",
+            }))
+          ) return;
           action(async () => {
             await mutate("/api/v1/emotes/" + item.id, { method: "DELETE" });
             await reload();
@@ -461,15 +710,21 @@
           });
         }, { variant: "danger", size: "sm", ariaLabel: "刪除貼圖「" + title + "」" });
         remove.disabled = busy;
-        tile.append(remove);
+        controls.append(remove);
       }
-      return tile;
+      return el("div", { class: "hk-sticker", dataset: { emoteId: item.id } }, pick, controls);
     }
 
     async function fetchPage(next) {
-      const pack = await api(endpoint + "&page=" + next);
+      const pack = await api(packEndpoint({ page: String(next) }));
       if (!isRecord(pack) || !Array.isArray(pack.items)) throw new Error("貼圖暫時無法讀取。");
       if (next === 1) {
+        if (pack.multi_pack && Array.isArray(pack.packs)) {
+          multiPack = true;
+          packs = pack.packs;
+          if (!packs.some((p) => p.id === currentPackID)) currentPackID = "default";
+          renderPackBar();
+        }
         // The name field keeps what the member is typing across later reloads.
         if (!named) {
           name.value = typeof pack.name === "string" ? pack.name : "";
@@ -515,8 +770,13 @@
         return;
       }
       action(async () => {
-        const result = await mutate(endpoint, { method: "PUT", body: { name: value } });
+        const result = await mutate(packEndpoint(), { method: "PUT", body: { name: value, pack_id: currentPackID } });
         name.value = isRecord(result) && typeof result.name === "string" ? result.name : value;
+        if (multiPack) {
+          const matched = packs.find((p) => p.id === currentPackID);
+          if (matched) matched.name = name.value;
+          renderPackBar();
+        }
       }, "已儲存貼圖組名稱。");
     });
     upload.addEventListener("submit", (event) => {
@@ -528,7 +788,7 @@
         return;
       }
       action(async () => {
-        await uploadEmote(scope, label.value, image);
+        await uploadEmote(scope, label.value, image, currentPackID);
         upload.reset();
         return reload();
       }, "貼圖已加入公開表情選單。");

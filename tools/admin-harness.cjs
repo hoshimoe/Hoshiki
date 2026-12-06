@@ -158,18 +158,50 @@ function createApi(w) {
   return api;
 }
 
-// installBrowserStubs fills in what jsdom lacks and records dialogs.
+// installBrowserStubs fills in what jsdom lacks and records custom HoshikiUI dialogs.
+// Native browser confirm/prompt/alert are flagged as errors to guarantee core UI handles them.
 function installBrowserStubs(w, { width = 1440, confirm = true } = {}) {
-  const dialogs = { confirms: [], prompts: [], alerts: [], answers: [] };
+  const dialogs = { confirms: [], prompts: [], alerts: [], answers: [], nativeCalls: [], manual: false };
   w.confirm = (message) => {
-    dialogs.confirms.push(String(message));
-    return dialogs.answers.length ? dialogs.answers.shift() : confirm;
+    dialogs.nativeCalls.push({ kind: "confirm", message: String(message) });
+    throw new Error("unexpected native window.confirm: " + message);
   };
-  w.prompt = (message, value = "") => {
-    dialogs.prompts.push(String(message));
-    return dialogs.answers.length ? dialogs.answers.shift() : value;
+  w.prompt = (message) => {
+    dialogs.nativeCalls.push({ kind: "prompt", message: String(message) });
+    throw new Error("unexpected native window.prompt: " + message);
   };
-  w.alert = (message) => { dialogs.alerts.push(String(message)); };
+  w.alert = (message) => {
+    dialogs.nativeCalls.push({ kind: "alert", message: String(message) });
+    throw new Error("unexpected native window.alert: " + message);
+  };
+  w.document.addEventListener("hoshiki:dialog-open", (event) => {
+    const detail = event.detail || {};
+    const { kind, dialog, message = "", defaultValue = "" } = detail;
+    if (dialogs.manual || !dialog) return;
+    if (kind === "confirm") {
+      dialogs.confirms.push(String(message));
+      const answer = dialogs.answers.length ? dialogs.answers.shift() : confirm;
+      const target = dialog.querySelector(answer ? "[data-hoshiki-dialog-confirm]" : "[data-hoshiki-dialog-cancel]");
+      target?.click();
+      return;
+    }
+    if (kind === "prompt") {
+      dialogs.prompts.push(String(message));
+      const answer = dialogs.answers.length ? dialogs.answers.shift() : defaultValue;
+      if (answer === null || answer === false) {
+        dialog.querySelector("[data-hoshiki-dialog-cancel]")?.click();
+      } else {
+        const input = dialog.querySelector("[data-hoshiki-dialog-input]");
+        if (input) input.value = String(answer);
+        dialog.querySelector("[data-hoshiki-dialog-confirm]")?.click();
+      }
+      return;
+    }
+    if (kind === "alert") {
+      dialogs.alerts.push(String(message));
+      dialog.querySelector("[data-hoshiki-dialog-confirm]")?.click();
+    }
+  });
   w.matchMedia = (query) => {
     const min = /min-width:\s*(\d+)px/.exec(query);
     const max = /max-width:\s*(\d+)px/.exec(query);
@@ -358,6 +390,7 @@ function makeHarness({ w, dom, document, api, dialogs, errors }) {
     },
     settle,
     assertNoErrors() {
+      assert.deepEqual(dialogs.nativeCalls, [], "native browser confirm/prompt/alert must not be used");
       assert.deepEqual(errors.map((error) => String(error?.stack || error)), [], "uncaught errors in the page");
     },
     close() {

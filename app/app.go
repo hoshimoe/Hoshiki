@@ -110,15 +110,35 @@ type Runtime struct {
 	moduleData    *modules.Runtime
 }
 
-func moduleRegistry(components Components) (*modules.Registry, error) {
+func externalBuiltinSupported(repo storage.Repository, id string) bool {
+	switch id {
+	case "friends":
+		_, ok := repo.(storage.FriendRepository)
+		return ok
+	case "notices":
+		_, ok := repo.(storage.NoticeRepository)
+		return ok
+	default:
+		return false
+	}
+}
+
+func assembleModules(cfgDisabled []string, components Components) (enabledReg *modules.Registry, disabledManifests []modules.Manifest, err error) {
 	registrations := []modules.Registration{}
-	if _, ok := components.Store.(moduledata.Provider); ok {
+	_, hasModuleData := components.Store.(moduledata.Provider)
+	if hasModuleData {
 		registrations = append(registrations, modules.Builtins()...)
+	} else {
+		for _, builtin := range modules.Builtins() {
+			if externalBuiltinSupported(components.Store, builtin.Manifest.ID) {
+				registrations = append(registrations, builtin)
+			}
+		}
 	}
 	registrations = append(registrations, components.Modules...)
 	complete, err := modules.New(registrations...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	known := map[string]bool{}
 	for _, entry := range complete.Manifests() {
@@ -127,17 +147,35 @@ func moduleRegistry(components Components) (*modules.Registry, error) {
 	disabled := map[string]bool{}
 	for _, id := range components.DisabledModules {
 		if !known[id] || disabled[id] {
-			return nil, fmt.Errorf("unknown or repeated disabled module %q", id)
+			return nil, nil, fmt.Errorf("unknown or repeated disabled module %q", id)
 		}
 		disabled[id] = true
 	}
-	enabled := registrations[:0]
+	for _, id := range cfgDisabled {
+		if !known[id] {
+			return nil, nil, fmt.Errorf("unknown disabled module %q", id)
+		}
+		disabled[id] = true
+	}
+	enabled := make([]modules.Registration, 0, len(registrations))
+	disabledManifests = []modules.Manifest{}
 	for _, entry := range registrations {
-		if !disabled[entry.Manifest.ID] {
+		if disabled[entry.Manifest.ID] {
+			disabledManifests = append(disabledManifests, entry.Manifest)
+		} else {
 			enabled = append(enabled, entry)
 		}
 	}
-	return modules.New(enabled...)
+	enabledReg, err = modules.New(enabled...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return enabledReg, disabledManifests, nil
+}
+
+func moduleRegistry(components Components) (*modules.Registry, error) {
+	reg, _, err := assembleModules(nil, components)
+	return reg, err
 }
 
 // Initialize is the explicit schema lifecycle for assembled applications.
@@ -146,17 +184,15 @@ func Initialize(ctx context.Context, components Components) error {
 	if components.Store == nil {
 		return errors.New("storage provider is required")
 	}
-	registry, err := moduleRegistry(components)
+	registry, _, err := assembleModules(nil, components)
 	if err != nil {
 		return err
 	}
 	if err := configureModulePermissions(components, registry); err != nil {
 		return err
 	}
-	if len(registry.Manifests()) > 0 {
-		if _, ok := components.Store.(moduledata.Provider); !ok {
-			return errors.New("registered modules require a module data provider")
-		}
+	if _, ok := components.Store.(moduledata.Provider); !ok && len(components.Modules) > 0 {
+		return errors.New("registered modules require a module data provider")
 	}
 	if err = ctx.Err(); err != nil {
 		return err
@@ -304,7 +340,7 @@ func newRuntime(ctx context.Context, cfg Config, components Components, publicOn
 	if components.Store == nil {
 		return nil, errors.New("storage provider is required")
 	}
-	registry, err := moduleRegistry(components)
+	registry, disabledManifests, err := assembleModules(cfg.DisabledModules, components)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +356,7 @@ func newRuntime(ctx context.Context, cfg Config, components Components, publicOn
 		if err != nil {
 			return nil, err
 		}
-	} else if len(registry.Manifests()) > 0 {
+	} else if len(components.Modules) > 0 {
 		return nil, errors.New("registered modules require a module data provider")
 	}
 	var owned *auth.Manager
@@ -337,6 +373,8 @@ func newRuntime(ctx context.Context, cfg Config, components Components, publicOn
 	var handler *web.Server
 	if dataModules != nil {
 		handler, err = web.NewContextWithExtensions(ctx, cfg, components.Store, identity, dataModules.Manifests(), registry.Administration(), publicOnly)
+	} else if len(registry.Manifests()) > 0 || len(disabledManifests) > 0 {
+		handler, err = web.NewContextWithExtensions(ctx, cfg, components.Store, identity, registry.Manifests(), registry.Administration(), publicOnly)
 	} else if publicOnly {
 		handler, err = web.NewPublicReadOnlyContext(ctx, cfg, components.Store, identity)
 	} else {
@@ -352,6 +390,7 @@ func newRuntime(ctx context.Context, cfg Config, components Components, publicOn
 	if dataModules != nil {
 		handler.SetModuleRuntime(dataModules)
 	}
+	handler.SetDisabledDataModules(disabledManifests)
 	if components.Media != nil {
 		handler.SetMediaStore(components.Media)
 	}

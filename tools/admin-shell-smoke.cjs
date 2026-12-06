@@ -369,7 +369,8 @@ async function unknownRoutesFallBackToTheDefault() {
     expectChrome(t, "entries/posts", titleOf("entries/posts"));
     assert.equal(t.w.location.hash, "#/entries/posts", "the address no longer shows the missing screen");
     assert.deepEqual(t.toasts(), ["找不到這個畫面，已回到預設頁面。×"]);
-    assert.equal(t.$("[data-admin-toasts] .hk-toast").className, "hk-toast hk-toast--info");
+    assert.equal(t.$("[data-admin-toasts] .hk-toast").classList.contains("hoshiki-toast--info"), true);
+    assert.equal(t.$("[data-admin-toasts] .hk-toast").classList.contains("hk-toast--info"), true);
   });
   await withShell({}, async (t) => {
     await t.go("comments/settings");
@@ -1124,7 +1125,8 @@ async function theNewTabReloginIsAdoptedWhenTheMemberComesBack() {
     assert.equal(banner.hidden, true);
     assert.equal(t.toasts().length, 1);
     assert.match(t.toasts()[0], /已重新登入/);
-    assert.equal(t.$("[data-admin-toasts] .hk-toast").className, "hk-toast hk-toast--success");
+    assert.equal(t.$("[data-admin-toasts] .hk-toast").classList.contains("hoshiki-toast--success"), true);
+    assert.equal(t.$("[data-admin-toasts] .hk-toast").classList.contains("hk-toast--success"), true);
     // The retried save uses the renewed token and succeeds; the page was never reloaded.
     const saved = await t.w.mutate("/api/v1/admin/notes", { method: "PUT", body: { text: "kept" } });
     assert.deepEqual(saved, { saved: true });
@@ -1294,7 +1296,8 @@ async function logoutGuardsAndLeaveHooks() {
     t.click("#logout");
     await t.waitFor(() => t.toasts().length === 1, { message: "the failure notice" });
     assert.match(t.toasts()[0], /網路連線失敗/);
-    assert.equal(t.$("[data-admin-toasts] .hk-toast").className, "hk-toast hk-toast--error");
+    assert.equal(t.$("[data-admin-toasts] .hk-toast").classList.contains("hoshiki-toast--error"), true);
+    assert.equal(t.$("[data-admin-toasts] .hk-toast").classList.contains("hk-toast--error"), true);
     assert.equal(admin.isLeaving(), false);
     assert.deepEqual(left, []);
     assert.equal(!t.w.dispatchEvent(new t.w.Event("beforeunload", { cancelable: true })), true, "a failed logout retains the dirty protection");
@@ -1329,7 +1332,14 @@ async function toastBehaviour() {
     admin.toast("完成", "success");
     admin.toast("失敗了", "error");
     const items = [...region.children];
-    assert.deepEqual(items.map((item) => item.className), ["hk-toast hk-toast--info", "hk-toast hk-toast--success", "hk-toast hk-toast--error"]);
+    assert.deepEqual(
+      items.map((item) => [...item.classList]),
+      [
+        ["hoshiki-toast", "hoshiki-toast--info", "hk-toast", "hk-toast--info"],
+        ["hoshiki-toast", "hoshiki-toast--success", "hk-toast", "hk-toast--success"],
+        ["hoshiki-toast", "hoshiki-toast--error", "hk-toast", "hk-toast--error"],
+      ],
+    );
     assert.deepEqual(items.map((item) => item.getAttribute("role")), [null, null, "alert"], "only errors interrupt a screen reader");
     assert.deepEqual(t.toasts(), ["已保存×", "完成×", "失敗了×"]);
     assert.equal(items[0].querySelector(".hk-toast__text").textContent, "已保存");

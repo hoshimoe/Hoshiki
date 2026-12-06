@@ -31,6 +31,9 @@ type adminPageData struct {
 	SessionIdle       string
 	SessionLimit      string
 	CanManageSettings bool
+	FriendsEnabled    bool
+	PostURLPrefix     string
+	PostSlugMode      string
 }
 
 type adminSectionData struct {
@@ -87,8 +90,22 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
 		s.renderForbidden(w, r, identity, "這個帳號目前沒有後臺管理權限。")
 		return
 	}
+	postPrefix, postSlugMode := "posts", "date_id"
+	if s.db != nil {
+		if policy, err := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize); err == nil {
+			if policy.PostURLPrefix != "" {
+				postPrefix = policy.PostURLPrefix
+			}
+			if policy.PostSlugMode != "" {
+				postSlugMode = policy.PostSlugMode
+			}
+		}
+	}
 	data := adminPageData{
 		CanManageSettings: permitted(identity, "settings.manage"),
+		FriendsEnabled:    s.links != nil,
+		PostURLPrefix:     postPrefix,
+		PostSlugMode:      postSlugMode,
 		SiteTitle:         s.cfg.Title,
 		DisplayName:       identity.DisplayName,
 		SessionIdle:       durationLabel(s.cfg.SessionIdleMinutes),

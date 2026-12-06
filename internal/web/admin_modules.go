@@ -151,7 +151,7 @@ func (e errDuplicateAdminSection) Error() string { return "duplicate admin modul
 // cannot take over their authorization.
 func coreAdminAPISegment(segment string) bool {
 	switch segment {
-	case "roles", "members", "comments", "media", "export", "site-layout", "page-options", "reading-settings",
+	case "roles", "members", "comments", "media", "media-groups", "export", "site-layout", "page-options", "reading-settings",
 		"security-policy", "comment-policy", "themes", "theme", "categories", "page-templates", "entries", "preview", "plugins", "modules":
 		return true
 	}
@@ -170,7 +170,7 @@ func (s *Server) backendPermission(path string) string {
 		return store.PermissionMembersRestrict
 	case p == "comments":
 		return store.PermissionCommentsModerate
-	case p == "media":
+	case p == "media" || p == "media/group" || p == "media-groups" || strings.HasPrefix(p, "media-groups/"):
 		return store.PermissionMediaManage
 	case p == "export":
 		return store.PermissionDataExport

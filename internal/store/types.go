@@ -15,56 +15,68 @@ var (
 	ErrInvalid     = errors.New("invalid input")
 )
 
+type EntryTranslation struct {
+	Lang    string `json:"lang"`
+	Title   string `json:"title"`
+	Excerpt string `json:"excerpt,omitempty"`
+	Body    string `json:"body"`
+	Format  string `json:"format,omitempty"`
+}
+
 type Entry struct {
-	ID                  string          `json:"id"`
-	Kind                string          `json:"kind"`
-	Slug                string          `json:"slug"`
-	Title               string          `json:"title"`
-	Body                string          `json:"body"`
-	Format              string          `json:"format"`
-	Excerpt             string          `json:"excerpt"`
-	AuthorID            string          `json:"author_id,omitempty"`
-	AuthorName          string          `json:"author_name"`
-	AuthorKey           string          `json:"author_key,omitempty"`
-	Visibility          string          `json:"visibility"`
-	Status              string          `json:"status"`
-	Revision            int64           `json:"revision"`
-	WorkingRevisionID   string          `json:"working_revision_id,omitempty"`
-	PublishedRevisionID string          `json:"published_revision_id,omitempty"`
-	PublishedAt         time.Time       `json:"published_at"`
-	CreatedAt           time.Time       `json:"created_at"`
-	UpdatedAt           time.Time       `json:"updated_at"`
-	AllowComments       bool            `json:"allow_comments"`
-	AllowFeed           bool            `json:"allow_feed"`
-	Pinned              int             `json:"pinned"`
-	Priority            int             `json:"priority,omitempty"`
-	Taxonomies          []Taxonomy      `json:"taxonomies"`
-	MediaIDs            []string        `json:"media_ids,omitempty"`
-	CoverMediaID        string          `json:"cover_media_id,omitempty"`
-	PageTemplate        string          `json:"page_template,omitempty"`
-	LegacyID            string          `json:"legacy_id,omitempty"`
-	LegacyMetadata      json.RawMessage `json:"legacy_metadata,omitempty"`
+	ID                  string             `json:"id"`
+	Kind                string             `json:"kind"`
+	Slug                string             `json:"slug"`
+	Language            string             `json:"language,omitempty"`
+	Title               string             `json:"title"`
+	Body                string             `json:"body"`
+	Format              string             `json:"format"`
+	Excerpt             string             `json:"excerpt"`
+	Translations        []EntryTranslation `json:"translations,omitempty"`
+	AuthorID            string             `json:"author_id,omitempty"`
+	AuthorName          string             `json:"author_name"`
+	AuthorKey           string             `json:"author_key,omitempty"`
+	Visibility          string             `json:"visibility"`
+	Status              string             `json:"status"`
+	Revision            int64              `json:"revision"`
+	WorkingRevisionID   string             `json:"working_revision_id,omitempty"`
+	PublishedRevisionID string             `json:"published_revision_id,omitempty"`
+	PublishedAt         time.Time          `json:"published_at"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+	AllowComments       bool               `json:"allow_comments"`
+	AllowFeed           bool               `json:"allow_feed"`
+	Pinned              int                `json:"pinned"`
+	Priority            int                `json:"priority,omitempty"`
+	Taxonomies          []Taxonomy         `json:"taxonomies"`
+	MediaIDs            []string           `json:"media_ids,omitempty"`
+	CoverMediaID        string             `json:"cover_media_id,omitempty"`
+	PageTemplate        string             `json:"page_template,omitempty"`
+	LegacyID            string             `json:"legacy_id,omitempty"`
+	LegacyMetadata      json.RawMessage    `json:"legacy_metadata,omitempty"`
 }
 
 type EntryInput struct {
-	Kind           string          `json:"kind"`
-	Slug           string          `json:"slug"`
-	Title          string          `json:"title"`
-	Body           string          `json:"body"`
-	Format         string          `json:"format"`
-	Excerpt        string          `json:"excerpt"`
-	AuthorName     string          `json:"author_name"`
-	Visibility     string          `json:"visibility"`
-	PublishedAt    time.Time       `json:"published_at"`
-	AllowComments  bool            `json:"allow_comments"`
-	AllowFeed      bool            `json:"allow_feed"`
-	Pinned         int             `json:"pinned"`
-	Priority       int             `json:"priority,omitempty"`
-	Taxonomies     []Taxonomy      `json:"taxonomies"`
-	MediaIDs       []string        `json:"media_ids"`
-	CoverMediaID   string          `json:"cover_media_id"`
-	PageTemplate   string          `json:"page_template,omitempty"`
-	LegacyMetadata json.RawMessage `json:"legacy_metadata,omitempty"`
+	Kind           string             `json:"kind"`
+	Slug           string             `json:"slug"`
+	Language       string             `json:"language,omitempty"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	Format         string             `json:"format"`
+	Excerpt        string             `json:"excerpt"`
+	Translations   []EntryTranslation `json:"translations,omitempty"`
+	AuthorName     string             `json:"author_name"`
+	Visibility     string             `json:"visibility"`
+	PublishedAt    time.Time          `json:"published_at"`
+	AllowComments  bool               `json:"allow_comments"`
+	AllowFeed      bool               `json:"allow_feed"`
+	Pinned         int                `json:"pinned"`
+	Priority       int                `json:"priority,omitempty"`
+	Taxonomies     []Taxonomy         `json:"taxonomies"`
+	MediaIDs       []string           `json:"media_ids"`
+	CoverMediaID   string             `json:"cover_media_id"`
+	PageTemplate   string             `json:"page_template,omitempty"`
+	LegacyMetadata json.RawMessage    `json:"legacy_metadata,omitempty"`
 }
 
 type Revision struct {
@@ -224,6 +236,8 @@ type Media struct {
 	CreatedBy  string    `json:"created_by,omitempty"`
 	LegacyPath string    `json:"legacy_path,omitempty"`
 	LegacyID   string    `json:"legacy_id,omitempty"`
+	GroupID    string    `json:"group_id,omitempty"`
+	GroupName  string    `json:"group_name,omitempty"`
 }
 
 type CommentPolicy struct {
@@ -251,6 +265,8 @@ type Snapshot struct {
 	Comments             []Comment                  `json:"comments"`
 	LegacyCommentAvatars map[string][]byte          `json:"legacy_comment_avatars,omitempty"`
 	Media                []Media                    `json:"media"`
+	MediaGroups          []MediaGroup               `json:"media_groups,omitempty"`
+	MediaGroupItems      map[string]string          `json:"media_group_items,omitempty"`
 	Aliases              []Alias                    `json:"aliases"`
 	Revisions            []Revision                 `json:"revisions,omitempty"`
 	Taxonomies           []Taxonomy                 `json:"taxonomies,omitempty"`

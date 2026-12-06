@@ -90,9 +90,15 @@
     return (value / 1024 / 1024).toFixed(1) + " MB";
   }
 
-  // ----- Toasts -------------------------------------------------------------
+  // ----- Toasts & Dialogs (delegated to HoshikiUI core) ---------------------
 
-  function toast(message, tone = "info", { timeout = tone === "error" ? 8000 : 4000 } = {}) {
+  function ui() {
+    return window.HoshikiUI || null;
+  }
+
+  function toast(message, tone = "info", options = {}) {
+    if (ui()?.notify) return ui().notify(message, { ...options, tone });
+    const timeout = typeof options.timeout === "number" ? options.timeout : tone === "error" ? 8000 : 4000;
     const region = document.querySelector("[data-admin-toasts]");
     if (!region || !message) return;
     const item = el("div", { class: "hk-toast hk-toast--" + tone, role: tone === "error" ? "alert" : undefined }, el("span", { class: "hk-toast__text" }, message));
@@ -101,6 +107,25 @@
     region.append(item);
     while (region.children.length > 4) region.firstElementChild.remove();
     if (timeout > 0) setTimeout(() => item.remove(), timeout);
+  }
+
+  function notify(message, options = {}) {
+    if (ui()?.notify) return ui().notify(message, options);
+    return toast(message, typeof options === "string" ? options : options?.tone || "info", typeof options === "object" ? options : {});
+  }
+
+  async function uiConfirm(input, options) {
+    if (ui()?.confirm) return ui().confirm(input, options);
+    return false;
+  }
+
+  async function uiPrompt(input, defaultValue = "") {
+    if (ui()?.prompt) return ui().prompt(input, defaultValue);
+    return null;
+  }
+
+  async function uiAlert(input, options) {
+    if (ui()?.alert) return ui().alert(input, options);
   }
 
   // ----- Permissions --------------------------------------------------------
@@ -286,9 +311,13 @@
     const ctx = context(resolved.route, resolved);
     if (currentView && currentView !== resolved.route) {
       const leaving = views.get(currentView);
-      if (leaving?.canLeave && leaving.canLeave(context(currentView, currentRoute)) === false) {
-        revert();
-        return;
+      if (leaving?.canLeave) {
+        const allowed = await leaving.canLeave(context(currentView, currentRoute));
+        if (serial !== renderSerial) return;
+        if (allowed === false) {
+          revert();
+          return;
+        }
       }
       leaving?.hide?.(context(currentView, currentRoute));
     }
@@ -392,7 +421,7 @@
   // ----- Media picker ---------------------------------------------------------
 
   const inlineMIME = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-  const pickerState = { page: 0, total: 0, busy: false, selecting: false, options: null, session: 0 };
+  const pickerState = { page: 0, total: 0, busy: false, selecting: false, options: null, session: 0, groupID: "" };
 
   function mediaThumb(media) {
     const inline = !media.mime || inlineMIME.includes(media.mime);
@@ -415,6 +444,7 @@
     try {
       const params = new URLSearchParams({ page: String(next), limit: "24" });
       if (pickerState.options?.imagesOnly) params.set("kind", "image");
+      if (pickerState.groupID) params.set("group_id", pickerState.groupID);
       let result;
       try {
         result = await api("/api/v1/admin/media?" + params);
@@ -424,7 +454,10 @@
         result = await api("/api/v1/admin/media?" + params);
       }
       if (session !== pickerState.session) return;
-      if (reset) items.replaceChildren();
+      if (reset) {
+        items.replaceChildren();
+        renderPickerGroups(result);
+      }
       for (const media of result.items || []) {
         const inline = !media.mime || inlineMIME.includes(media.mime);
         const actions = el("div", { class: "hk-media-tile__actions" });
@@ -474,6 +507,32 @@
     }
   }
 
+  function renderPickerGroups(data) {
+    const bar = document.querySelector("#media-library-groups");
+    if (!bar) return;
+    bar.replaceChildren();
+    if (!data?.groups_supported || !Array.isArray(data.groups) || !data.groups.length) {
+      bar.hidden = true;
+      return;
+    }
+    const options = [
+      { id: "", label: "全部" },
+      { id: "ungrouped", label: `未分組 (${data.ungrouped || 0})` },
+      ...data.groups.map((g) => ({ id: g.id, label: `${g.name} (${g.count || 0})` })),
+    ];
+    for (const opt of options) {
+      const chip = el("button", { type: "button", class: "hk-tab", "aria-pressed": opt.id === pickerState.groupID ? "true" : "false" }, opt.label);
+      chip.addEventListener("click", () => {
+        if (pickerState.groupID === opt.id) return;
+        pickerState.groupID = opt.id;
+        for (const sibling of bar.querySelectorAll("button")) sibling.setAttribute("aria-pressed", String(sibling === chip));
+        loadPicker(true);
+      });
+      bar.append(chip);
+    }
+    bar.hidden = false;
+  }
+
   // openMediaPicker({ title, actions: [{ label, handler(media), inlineOnly, primary }], generation, imagesOnly })
   function openMediaPicker(options) {
     const dialog = document.querySelector("#media-library");
@@ -481,10 +540,16 @@
     pickerState.session++;
     pickerState.busy = false;
     pickerState.selecting = false;
+    pickerState.groupID = "";
     pickerState.options = { ...options, openedAt: typeof options.generation === "function" ? options.generation() : undefined };
     const title = dialog.querySelector("#media-library-title");
     if (title) title.textContent = options.title || "圖片庫";
     document.querySelector("#media-library-items")?.replaceChildren();
+    const groupBar = document.querySelector("#media-library-groups");
+    if (groupBar) {
+      groupBar.replaceChildren();
+      groupBar.hidden = true;
+    }
     if (!dialog.open) dialog.showModal();
     loadPicker(true);
   }
@@ -781,9 +846,19 @@
     const logout = document.querySelector("#logout");
     logout?.addEventListener("click", async () => {
       for (const guard of logoutGuards) {
-        if (guard() === false) return;
+        if ((await guard()) === false) return;
       }
-      if (hasUnsaved() && !confirm("還有尚未保存的設定，登出後將失去這些變更。確定登出？")) return;
+      if (
+        hasUnsaved() &&
+        !(await uiConfirm({
+          title: "確定登出",
+          message: "還有尚未保存的設定，登出後將失去這些變更。確定登出？",
+          confirmLabel: "確定登出",
+          tone: "danger",
+        }))
+      ) {
+        return;
+      }
       logout.disabled = true;
       try {
         await signOut("/", () => {
@@ -845,6 +920,10 @@
     button: adminButton,
     setStatus,
     toast,
+    notify,
+    confirm: uiConfirm,
+    prompt: uiPrompt,
+    alert: uiAlert,
     can,
     canAny,
     applyPermissions,

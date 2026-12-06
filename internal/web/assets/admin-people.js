@@ -258,8 +258,16 @@
       if (focusInside) (saveButton || form).focus?.();
     }
 
-    function removeColumn(column) {
-      if (busy || !confirm("移除角色？仍被成員使用的角色無法移除。")) return;
+    async function removeColumn(column) {
+      if (
+        busy ||
+        !(await admin.confirm({
+          title: "移除角色組",
+          message: "移除角色？仍被成員使用的角色無法移除。",
+          confirmLabel: "確定移除",
+          tone: "danger",
+        }))
+      ) return;
       const index = columns.indexOf(column);
       if (index < 0) return;
       columns.splice(index, 1);
@@ -407,7 +415,14 @@
     let applied = { q: "", role: "" };
 
     const dirtyRows = () => [...list.querySelectorAll('tr[data-dirty="true"]')];
-    const confirmDiscard = () => !dirtyRows().length || confirm("還有未保存的成員角色變更，仍要繼續嗎？");
+    const confirmDiscard = async () =>
+      !dirtyRows().length ||
+      admin.confirm({
+        title: "放棄未保存變更",
+        message: "還有未保存的成員角色變更，仍要繼續嗎？",
+        confirmLabel: "仍要繼續",
+        tone: "warning",
+      });
 
     function populateRoleFilter() {
       if (!policyStore.policy || !roleSelect) return;
@@ -490,8 +505,8 @@
       }
     }
 
-    function goTo(target) {
-      if (target < 1 || !confirmDiscard()) return;
+    async function goTo(target) {
+      if (target < 1 || !(await confirmDiscard())) return;
       loadMembers(target);
     }
 
@@ -528,10 +543,10 @@
       }
     }
 
-    function apply() {
+    async function apply() {
       const query = queryInput.value.trim();
       const role = roleSelect.value;
-      if (!confirmDiscard()) {
+      if (!(await confirmDiscard())) {
         queryInput.value = applied.q;
         roleSelect.value = applied.role;
         return;

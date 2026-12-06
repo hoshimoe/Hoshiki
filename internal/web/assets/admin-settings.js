@@ -320,8 +320,10 @@
     const pageOptionsStatus = pick("#site-layout-page-options-status");
     const headerList = pick("#site-layout-header-links");
     const footerList = pick("#site-layout-footer-links");
+    const heroList = pick("#site-layout-hero-links");
     const addHeaderButton = pick("#site-layout-add-header-link");
     const addFooterButton = pick("#site-layout-add-footer-link");
+    const addHeroButton = pick("#site-layout-add-hero-link");
     const groupSuggestions = pick("#site-layout-group-suggestions");
     const saveButton = pick("#site-layout-save");
     const reloadButton = pick("#site-layout-reload");
@@ -330,6 +332,9 @@
     const headerTitle = form.elements.namedItem("header_title");
     const footerEnabled = form.elements.namedItem("footer_enabled");
     const footerText = form.elements.namedItem("footer_text");
+    const heroKicker = form.elements.namedItem("hero_kicker");
+    const feedHeading = form.elements.namedItem("feed_heading");
+    const hideBrandSeal = form.elements.namedItem("hide_brand_seal");
 
     const maxLinks = 64;
     const pageOptions = new Map();
@@ -369,6 +374,7 @@
       if (!value && currentLayout) {
         refreshLinkList(headerList, addHeaderButton);
         refreshLinkList(footerList, addFooterButton);
+        refreshLinkList(heroList, addHeroButton);
       }
     }
 
@@ -560,9 +566,13 @@
       if (headerTitle) headerTitle.value = layout.header_title || "";
       if (footerEnabled) footerEnabled.checked = !!layout.footer_enabled;
       if (footerText) footerText.value = layout.footer_text || "";
+      if (heroKicker) heroKicker.value = layout.hero_kicker || "";
+      if (feedHeading) feedHeading.value = layout.feed_heading || "";
+      if (hideBrandSeal) hideBrandSeal.checked = !!layout.hide_brand_seal;
       renderHomeOptions(layout.home_page_id || "");
       renderLinkContainer(headerList, addHeaderButton, layout.header_links || []);
       renderLinkContainer(footerList, addFooterButton, layout.footer_links || []);
+      renderLinkContainer(heroList, addHeroButton, layout.hero_links || []);
       syncDirty(false);
     }
 
@@ -686,6 +696,7 @@
     }
     addHeaderButton?.addEventListener("click", () => addRow(headerList, addHeaderButton));
     addFooterButton?.addEventListener("click", () => addRow(footerList, addFooterButton));
+    addHeroButton?.addEventListener("click", () => addRow(heroList, addHeroButton));
 
     pageSearchButton?.addEventListener("click", () => loadPageOptions(true));
     pageMoreButton?.addEventListener("click", () => loadPageOptions(false));
@@ -698,7 +709,15 @@
 
     reloadButton?.addEventListener("click", async () => {
       if (busy) return;
-      if (dirty && !confirm("目前有尚未保存的導覽變更，確定重新載入伺服器設定？")) return;
+      if (
+        dirty &&
+        !(await admin.confirm({
+          title: "重新載入設定",
+          message: "目前有尚未保存的導覽變更，確定重新載入伺服器設定？",
+          confirmLabel: "重新載入",
+          tone: "warning",
+        }))
+      ) return;
       await loadAll();
     });
 
@@ -709,6 +728,8 @@
       if (!headerLinks) return;
       const footerLinks = collectLinks(footerList, "頁尾導覽");
       if (!footerLinks) return;
+      const heroLinks = heroList ? collectLinks(heroList, "首頁快速連結") : [];
+      if (!heroLinks) return;
       const payload = {
         revision: currentLayout.revision,
         header_enabled: !!(headerEnabled && headerEnabled.checked),
@@ -718,6 +739,10 @@
         footer_text: footerText ? footerText.value.trim() : "",
         footer_links: footerLinks,
         home_page_id: homeSelect ? homeSelect.value : "",
+        ...(heroKicker && heroKicker.value.trim() ? { hero_kicker: heroKicker.value.trim() } : {}),
+        ...(feedHeading && feedHeading.value.trim() ? { feed_heading: feedHeading.value.trim() } : {}),
+        ...(hideBrandSeal && hideBrandSeal.checked ? { hide_brand_seal: true } : {}),
+        ...(heroLinks.length ? { hero_links: heroLinks } : {}),
       };
       setBusy(true);
       setStatus(status, "正在保存版面與導覽設定…", "saving");
@@ -750,6 +775,8 @@
         { name: "gravatar_enabled", type: "bool" },
         { name: "archive_sort", type: "select" },
         { name: "archive_direction", type: "select" },
+        { name: "post_url_prefix", type: "select" },
+        { name: "post_slug_mode", type: "select" },
       ],
       source: readingPolicy,
       savedMessage: "閱讀選項已保存。新的頁面會使用這些設定。",
@@ -836,26 +863,46 @@
         setStatus(status, "正在載入模組…", "loading");
         try {
           const result = await api("/api/v1/admin/modules");
-          list.replaceChildren(...result.items.map(item => {
-            const card = el("section", { class: "hk-card" });
+          const enabledItems = Array.isArray(result.items) ? result.items : [];
+          const disabledItems = Array.isArray(result.disabled) ? result.disabled : [];
+          const buildCard = (item, enabled) => {
+            const card = el("section", { class: "hk-card", dataset: { moduleId: item.id, moduleState: enabled ? "enabled" : "disabled" } });
+            const head = el("header", { class: "hk-card__head" },
+              el("h2", { class: "hk-card__title" }, item.name),
+              el("span", { class: "hk-badge" + (enabled ? "" : " hk-badge--muted") }, enabled ? "已啟用" : "已停用"));
             const body = el("div", { class: "hk-card__body" });
-            body.append(el("h2", { class: "hk-card__title" }, item.name));
-            body.append(el("p", {}, item.id + " · " + item.version + " · 資料版本 " + item.data.version));
-            body.append(el("p", { class: "hk-muted" }, "資料集：" + item.data.collections.map(collection => collection.name).join("、")));
+            const dataVersion = item.data?.version ? " · 資料版本 " + item.data.version : "";
+            body.append(el("p", {}, item.id + " · " + item.version + dataVersion));
+            const collections = Array.isArray(item.data?.collections) ? item.data.collections : [];
+            if (collections.length) {
+              body.append(el("p", { class: "hk-muted" }, "資料集：" + collections.map(collection => collection.name).join("、")));
+            }
             const operations = Array.isArray(item.operations) ? item.operations : [];
-            if (operations.length) {
-              const list = el("ul", {});
+            if (enabled && operations.length) {
+              const opList = el("ul", {});
               for (const operation of operations) {
                 const access = operation.access?.public ? "公開" : operation.access?.admin ? "需後臺權限" : "需登入";
-                list.append(el("li", {}, (operation.kind === "command" ? "操作：" : "查詢：") + operation.title + "（" + access + "）"));
+                opList.append(el("li", {}, (operation.kind === "command" ? "操作：" : "查詢：") + operation.title + "（" + access + "）"));
               }
-              body.append(list);
+              body.append(opList);
             }
-            if (item.events) body.append(el("p", { class: "hk-muted" }, "支援事件紀錄，可從 API 按游標讀取。"));
-            card.append(body);
+            if (enabled && item.events) body.append(el("p", { class: "hk-muted" }, "支援事件紀錄，可從 API 按游標讀取。"));
+            if (!enabled) body.append(el("p", { class: "hk-muted" }, "此模組已透過設定檔 disabled_modules 停用，其原有資料仍保留。"));
+            card.append(head, body);
             return card;
-          }));
-          setStatus(status, result.items.length ? "停用模組後，其資料仍會保留。" : "目前沒有啟用的資料模組。", "saved");
+          };
+          list.replaceChildren(
+            ...enabledItems.map(item => buildCard(item, true)),
+            ...disabledItems.map(item => buildCard(item, false)),
+          );
+          const total = enabledItems.length + disabledItems.length;
+          setStatus(
+            status,
+            total
+              ? `已啟用 ${enabledItems.length} 個模組${disabledItems.length ? `，已停用 ${disabledItems.length} 個模組` : ""}。停用模組後，其資料仍會保留。`
+              : "目前沒有啟用的資料模組。",
+            "saved",
+          );
         } catch (error) {
           setStatus(status, errorText(error), "error");
           retry.hidden = false;
