@@ -28,6 +28,7 @@
   --serif: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
 }
 
+:root[data-color-scheme="dark"],
 :root[data-color-mode="dark"] {
   --paper: #0b101b;
   --paper-soft: #111827;
@@ -49,7 +50,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-color-mode="light"]) {
+  :root:not([data-color-scheme="light"]):not([data-color-mode="light"]) {
     --paper: #0b101b;
     --paper-soft: #111827;
     --surface: rgba(17, 24, 39, 0.94);
@@ -246,6 +247,14 @@ body[data-theme="forum"] .read-more {
 }
 
 /* Forum Topic List */
+body[data-theme="forum"] .journal,
+body[data-theme="forum"] .post,
+body[data-theme="forum"] .masthead,
+body[data-theme="forum"] .page-head {
+  animation: none;
+  opacity: 1;
+}
+
 body[data-theme="forum"] .journal {
   padding: 0;
 }

@@ -1578,6 +1578,36 @@ async function testCommentLoginReturnAndSessionExpiry() {
   console.log("PASS comment dynamic login return URL, visitor reply handoff, 401 recovery on focus and draft cleanup");
 }
 
+async function testVisitorReadingPolicyWithoutFriendsModule() {
+  const assert = require("node:assert/strict");
+  const htmlWithoutFriends = templateFixture("visitor-settings").replace(
+    /<fieldset><legend>友人帳<\/legend>[\s\S]*?<\/fieldset>/,
+    "",
+  );
+  assert.doesNotMatch(htmlWithoutFriends, /links_sort|友人帳/);
+  const w = interactiveWindow(
+    "<main>" + htmlWithoutFriends + "</main>",
+    "https://help.example/settings",
+  );
+  let linksFetched = 0;
+  w.fetch = async (url) => {
+    if (url === "/api/v1/reading-settings") return okResponse(fixtureReadingPolicy());
+    if (url.startsWith("/api/v1/links")) {
+      linksFetched++;
+      return { ok: false, status: 404, json: async () => ({ error: { message: "not found" } }) };
+    }
+    if (url === "/api/v1/me") return okResponse({ authenticated: false, login_available: true });
+    throw new Error("unexpected fetch " + url);
+  };
+  loadFrontend(w);
+  await settle();
+  assert.equal(linksFetched, 0, "must not request /api/v1/links when friends module controls are absent");
+  assert.match(w.document.querySelector("#visitor-settings-status").textContent, /偏好會自動保存/);
+  assert.equal(w.document.querySelector("#visitor-settings-reset").disabled, false);
+  w.close();
+  console.log("PASS visitor reading settings load cleanly without friends module or /api/v1/links requests");
+}
+
 (async () => {
   await testComments();
   await testMutationRetry();
@@ -1587,6 +1617,7 @@ async function testCommentLoginReturnAndSessionExpiry() {
   await testNotificationPreferencesAndLanding();
   await testColorModes();
   await testVisitorReadingPolicy();
+  await testVisitorReadingPolicyWithoutFriendsModule();
   await testCommentOrderingAndRestriction();
   await testProfileGravatarConsent();
   await testConsentDefaultsAndPreferences();

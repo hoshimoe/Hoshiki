@@ -2076,29 +2076,33 @@ async function visitorReadingSettings() {
     const policy = readingPolicy;
     const saved = permittedPreferences(policy, savedReadingPreferences());
     const control = (name) => form.elements.namedItem(name);
-    settingOptions(
-      control("open_external_new_tab"),
-      [
+    const externalTarget = control("open_external_new_tab");
+    if (externalTarget) {
+      settingOptions(
+        externalTarget,
         [
-          "",
-          "網站預設（" +
-            (policy.open_external_new_tab ? "新分頁" : "目前分頁") +
-            "）",
+          [
+            "",
+            "網站預設（" +
+              (policy.open_external_new_tab ? "新分頁" : "目前分頁") +
+              "）",
+          ],
+          ...(policy.allow_external_target_override
+            ? [
+                ["false", "目前分頁"],
+                ["true", "新分頁"],
+              ]
+            : []),
         ],
-        ...(policy.allow_external_target_override
-          ? [
-              ["false", "目前分頁"],
-              ["true", "新分頁"],
-            ]
-          : []),
-      ],
-      typeof saved.open_external_new_tab === "boolean"
-        ? String(saved.open_external_new_tab)
-        : "",
-    );
-    control("open_external_new_tab").disabled =
-      !policy.allow_external_target_override;
+        typeof saved.open_external_new_tab === "boolean"
+          ? String(saved.open_external_new_tab)
+          : "",
+      );
+      externalTarget.disabled = !policy.allow_external_target_override;
+    }
     for (const name of ["comment_order", "links_sort", "links_direction"]) {
+      const field = control(name);
+      if (!field) continue;
       const values =
         name === "comment_order"
           ? policy.allowed_comment_orders
@@ -2108,44 +2112,51 @@ async function visitorReadingSettings() {
               ? ["asc", "desc"]
               : [];
       settingOptions(
-        control(name),
+        field,
         [
           ["", "網站預設（" + readingLabels[name][policy[name]] + "）"],
           ...values.map((value) => [value, readingLabels[name][value]]),
         ],
         saved[name] || "",
       );
-      control(name).disabled = values.length === 0;
+      field.disabled = values.length === 0;
     }
-    for (const field of [
+    for (const fieldName of [
       "open_external_new_tab",
       "comment_order",
       "links_sort",
       "links_direction",
     ]) {
-      const note = form.querySelector('[data-setting-note="' + field + '"]');
-      text(note, control(field).disabled ? "這項目前使用網站設定。" : "");
+      const field = control(fieldName);
+      if (!field) continue;
+      const note = form.querySelector('[data-setting-note="' + fieldName + '"]');
+      text(note, field.disabled ? "這項目前使用網站設定。" : "");
     }
     const category = control("links_category");
-    settingOptions(
-      category,
-      [["", "所有分類"], ...(categories || []).map((name) => [name, name])],
-      saved.links_category || "",
-    );
-    category.disabled =
-      !policy.allow_links_category_filter || categories === null;
-    text(
-      form.querySelector('[data-setting-note="links_category"]'),
-      !policy.allow_links_category_filter
-        ? "分類篩選目前未開放。"
-        : categories === null
-          ? "分類暫時無法載入。"
-          : "",
-    );
+    if (category) {
+      settingOptions(
+        category,
+        [["", "所有分類"], ...(categories || []).map((name) => [name, name])],
+        saved.links_category || "",
+      );
+      category.disabled =
+        !policy.allow_links_category_filter || categories === null;
+      text(
+        form.querySelector('[data-setting-note="links_category"]'),
+        !policy.allow_links_category_filter
+          ? "分類篩選目前未開放。"
+          : categories === null
+            ? "分類暫時無法載入。"
+            : "",
+      );
+    }
   }
   try {
     await loadReadingPolicy();
-    if (readingPolicy.allow_links_category_filter) {
+    if (
+      readingPolicy.allow_links_category_filter &&
+      form.elements.namedItem("links_category")
+    ) {
       try {
         const result = await api("/api/v1/links?page=1");
         if (Array.isArray(result.categories))

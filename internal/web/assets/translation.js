@@ -578,6 +578,14 @@
     articleUI.status.textContent = statusMessage;
   }
 
+  const initialCookieLanguage = readCookieLanguage();
+
+  function hasServerMultilingualContent() {
+    return Boolean(
+      document.querySelector(".post-list, .lead, .reading, .managed-page, [data-entry-lang-link]"),
+    );
+  }
+
   async function setGlobalLanguage(targetLanguage, { persist = true, fromInit = false } = {}) {
     if (!targetLanguage) {
       globalLanguage = "";
@@ -587,7 +595,11 @@
       syncGlobalSelects("");
       setGlobalStatus("已恢復原文顯示。");
       syncArticleUIForGlobal("", false, "");
-      if (!fromInit && new URLSearchParams(location.search).has("lang")) {
+      if (
+        !fromInit &&
+        (new URLSearchParams(location.search).has("lang") ||
+          (initialCookieLanguage && hasServerMultilingualContent()))
+      ) {
         const nextURL = new URL(location.href);
         nextURL.searchParams.delete("lang");
         location.assign(nextURL.toString());
@@ -631,12 +643,35 @@
     }
 
     const local = chineseLocales.has(targetLanguage);
+    if (
+      local &&
+      !fromInit &&
+      persisted &&
+      initialCookieLanguage &&
+      !chineseLocales.has(initialCookieLanguage) &&
+      hasServerMultilingualContent()
+    ) {
+      const nextURL = new URL(location.href);
+      nextURL.searchParams.delete("lang");
+      location.assign(nextURL.toString());
+      return;
+    }
     if (!local && !nativeTranslation) {
       const suffix = persisted
         ? `已記住偏好語言（${label}）。有提供此語言版本的文章會自動載入；此頁目前僅提供原文版本。`
         : `目前僅提供原文版本；瀏覽器不支援自動翻譯至 ${label}。`;
       setGlobalStatus(suffix);
       syncArticleUIForGlobal("", false, "");
+      if (
+        !fromInit &&
+        persisted &&
+        targetLanguage !== initialCookieLanguage &&
+        hasServerMultilingualContent()
+      ) {
+        const nextURL = new URL(location.href);
+        nextURL.searchParams.delete("lang");
+        location.assign(nextURL.toString());
+      }
       return;
     }
 
@@ -975,7 +1010,6 @@
   });
 
   // Auto-apply saved global translation preference from cookie on page load.
-  const initialCookieLanguage = readCookieLanguage();
   if (initialCookieLanguage && isSupportedLanguage(initialCookieLanguage) && preferencesAllowed()) {
     setGlobalLanguage(initialCookieLanguage, { persist: false, fromInit: true });
   }
