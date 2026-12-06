@@ -656,22 +656,28 @@
       location.assign(nextURL.toString());
       return;
     }
+    // Prefer server-rendered native multilingual entries on listing/feed pages
+    // (such as `/` or board pages) even when the browser also exposes Translator API.
+    if (
+      !local &&
+      !fromInit &&
+      persisted &&
+      targetLanguage !== initialCookieLanguage &&
+      !document.querySelector(".reading") &&
+      document.querySelector(".post-list, .lead, .managed-page")
+    ) {
+      setGlobalStatus(`正在切換至「${label}」…`);
+      const nextURL = new URL(location.href);
+      nextURL.searchParams.delete("lang");
+      location.assign(nextURL.toString());
+      return;
+    }
     if (!local && !nativeTranslation) {
       const suffix = persisted
         ? `已記住偏好語言（${label}）。有提供此語言版本的文章會自動載入；此頁目前僅提供原文版本。`
         : `目前僅提供原文版本；瀏覽器不支援自動翻譯至 ${label}。`;
       setGlobalStatus(suffix);
       syncArticleUIForGlobal("", false, "");
-      if (
-        !fromInit &&
-        persisted &&
-        targetLanguage !== initialCookieLanguage &&
-        hasServerMultilingualContent()
-      ) {
-        const nextURL = new URL(location.href);
-        nextURL.searchParams.delete("lang");
-        location.assign(nextURL.toString());
-      }
       return;
     }
 
