@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Hoshiki — Single-Binary Go and SQLite Personal Publishing Engine">
+  <defs>
+    <linearGradient id="night-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b101b" />
+      <stop offset="52%" stop-color="#080b12" />
+      <stop offset="100%" stop-color="#0f1524" />
+    </linearGradient>
+    <radialGradient id="night-indigo" cx="18%" cy="18%" r="50%">
+      <stop offset="0%" stop-color="#4860d4" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#4860d4" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="night-gold" cx="84%" cy="84%" r="52%">
+      <stop offset="0%" stop-color="#ba8440" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#ba8440" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="seal-night" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#cc5245" />
+      <stop offset="58%" stop-color="#b8473b" />
+      <stop offset="100%" stop-color="#943228" />
+    </linearGradient>
+    <linearGradient id="rule-night" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e8c07c" stop-opacity="0.68" />
+      <stop offset="65%" stop-color="#b0c4ff" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#b0c4ff" stop-opacity="0" />
+    </linearGradient>
+    <filter id="night-shadow" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000000" flood-opacity="0.58" />
+    </filter>
+    <clipPath id="card-clip-dark">
+      <rect x="0" y="0" width="1200" height="340" rx="22" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#card-clip-dark)">
+    <!-- Celestia Night deep observatory sky -->
+    <rect width="1200" height="340" fill="url(#night-bg)" />
+    <rect width="1200" height="340" fill="url(#night-indigo)" />
+    <rect width="1200" height="340" fill="url(#night-gold)" />
+
+    <!-- Subtle starfield -->
+    <g fill="#edf0f7">
+      <circle cx="94" cy="48" r="1.4" opacity="0.65" />
+      <circle cx="242" cy="36" r="1.1" opacity="0.48" />
+      <circle cx="388" cy="52" r="1.3" opacity="0.52" />
+      <circle cx="540" cy="34" r="1" opacity="0.45" />
+      <circle cx="716" cy="56" r="1.5" opacity="0.62" />
+      <circle cx="844" cy="38" r="1.2" opacity="0.5" />
+      <circle cx="962" cy="74" r="1.6" opacity="0.72" />
+      <circle cx="1048" cy="46" r="1.1" opacity="0.48" />
+      <circle cx="1076" cy="144" r="1.4" opacity="0.55" />
+      <circle cx="1032" cy="242" r="1.2" opacity="0.46" />
+      <circle cx="912" cy="120" r="1" opacity="0.4" />
+      <circle cx="764" cy="148" r="1.3" opacity="0.45" />
+      <circle cx="62" cy="288" r="1.2" opacity="0.5" />
+      <circle cx="282" cy="306" r="1.1" opacity="0.42" />
+      <path d="M982 114l3.5 7 7 3.5-7 3.5-3.5 7-3.5-7-7-3.5 7-3.5z" fill="#e8c07c" opacity="0.72" />
+    </g>
+
+    <!-- Astrolabe astronomical backdrop engraving (left) -->
+    <g transform="translate(178 170)" fill="none">
+      <circle r="218" stroke="#b0c4ff" stroke-opacity="0.2" stroke-width="1.2" stroke-dasharray="3 10" />
+      <circle r="176" stroke="#e8c07c" stroke-opacity="0.24" stroke-width="1.1" />
+      <circle r="134" stroke="#b0c4ff" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="2 8" />
+      <ellipse rx="212" ry="92" transform="rotate(-24)" stroke="#b0c4ff" stroke-opacity="0.24" stroke-width="1.2" />
+      <ellipse rx="96" ry="204" transform="rotate(18)" stroke="#e8c07c" stroke-opacity="0.22" stroke-width="1.1" />
+      <path d="M0-232v22M0 210v22M-232 0h22M210 0h22" stroke="#edf0f7" stroke-opacity="0.22" stroke-width="1.3" />
+      <path d="M-126-104l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="#e8c07c" fill-opacity="0.82" />
+      <circle cx="-136" cy="96" r="3" fill="#b0c4ff" fill-opacity="0.62" />
+    </g>
+
+    <!-- Editorial inner framing rules -->
+    <rect x="14" y="14" width="1172" height="312" rx="14" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1" />
+
+    <!-- Focal tilted vermilion seal emblem -->
+    <g transform="translate(178 170) rotate(-5)" filter="url(#night-shadow)">
+      <rect x="-56" y="-56" width="112" height="112" rx="22" fill="url(#seal-night)" />
+      <rect x="-49" y="-49" width="98" height="98" rx="17" fill="none" stroke="#fbf1ea" stroke-opacity="0.28" stroke-width="1.4" />
+      <path d="M0-36c3 23 13 33 36 36-23 3-33 13-36 36-3-23-13-33-36-36 23-3 33-13 36-36Z" fill="#fbf1ea" />
+      <circle cx="28" cy="-29" r="2.6" fill="#fbf1ea" fill-opacity="0.88" />
+    </g>
+
+    <!-- Kicker -->
+    <g transform="translate(304 86)">
+      <path d="M5 0l1.8 4.2L11 6l-4.2 1.8L5 12 3.2 7.8-1 6l4.2-1.8z" fill="#e8c07c" />
+      <text x="22" y="10" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" letter-spacing="2.4" fill="#b0c4ff">SINGLE-BINARY PUBLISHING ENGINE</text>
+    </g>
+
+    <!-- Masthead Wordmark + Traditional Vermilion Stamp -->
+    <text x="302" y="176" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="82" font-weight="400" letter-spacing="-1" fill="#edf0f7">Hoshiki</text>
+
+    <!-- Chop seal: 星記 -->
+    <g transform="translate(612 118) rotate(-3)">
+      <rect x="0" y="0" width="60" height="58" rx="8" fill="#b8473b" />
+      <rect x="3.5" y="3.5" width="53" height="51" rx="5.5" fill="none" stroke="#fbf1ea" stroke-opacity="0.34" stroke-width="1.1" />
+      <text x="30" y="37" text-anchor="middle" font-family="'Noto Serif TC', 'Songti TC', 'PMingLiU', serif" font-size="22" font-weight="600" letter-spacing="2" fill="#fbf1ea">星記</text>
+    </g>
+
+    <!-- Editorial hairline divider -->
+    <rect x="304" y="198" width="560" height="1.5" fill="url(#rule-night)" />
+
+    <!-- Subtitle -->
+    <text x="304" y="232" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans TC', sans-serif" font-size="18" font-weight="400" fill="#a8b0c2">
+      Paper, ink, and starlight — built with Go, pure-Go SQLite, and server-rendered HTML.
+    </text>
+
+    <!-- Editorial spec pills -->
+    <g transform="translate(304 256)" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" font-weight="500">
+      <g>
+        <rect x="0" y="0" width="128" height="30" rx="15" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.16" />
+        <text x="64" y="19.5" text-anchor="middle" fill="#edf0f7">Single Binary</text>
+      </g>
+      <g transform="translate(140 0)">
+        <rect x="0" y="0" width="174" height="30" rx="15" fill="#4860d4" fill-opacity="0.14" stroke="#b0c4ff" stroke-opacity="0.32" />
+        <text x="87" y="19.5" text-anchor="middle" fill="#cdd9ff">4 Built-in Themes</text>
+      </g>
+      <g transform="translate(326 0)">
+        <rect x="0" y="0" width="174" height="30" rx="15" fill="#ba8440" fill-opacity="0.14" stroke="#e8c07c" stroke-opacity="0.34" />
+        <text x="87" y="19.5" text-anchor="middle" fill="#f0d29c">Client-Side Search</text>
+      </g>
+      <g transform="translate(512 0)">
+        <rect x="0" y="0" width="194" height="30" rx="15" fill="#b8473b" fill-opacity="0.18" stroke="#e58a7e" stroke-opacity="0.34" />
+        <text x="97" y="19.5" text-anchor="middle" fill="#fbd2cc">Immersive Translation</text>
+      </g>
+    </g>
+
+    <!-- Right-side literary folio colophon -->
+    <g transform="translate(1148 170) rotate(-90)" font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="10.5" letter-spacing="2.4" fill="#838ca0">
+      <text x="0" y="0" text-anchor="middle">PURE-GO · SQLITE · SSR · MIT</text>
+    </g>
+    <line x1="1122" y1="42" x2="1122" y2="298" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1" />
+  </g>
+
+  <!-- Crisp outer border -->
+  <rect x="0.5" y="0.5" width="1199" height="339" rx="22" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1" />
+</svg>
