@@ -15,11 +15,11 @@ import (
 )
 
 const (
-	siteLayoutKey      = "site_layout"
-	maxSiteLinks       = 64
-	maxLayoutLocales   = 16
-	maxUILabelKeys     = 160
-	maxTaxonomyLabels  = 128
+	siteLayoutKey     = "site_layout"
+	maxSiteLinks      = 64
+	maxLayoutLocales  = 16
+	maxUILabelKeys    = 160
+	maxTaxonomyLabels = 128
 )
 
 type SiteLayoutLink struct {

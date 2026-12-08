@@ -103,9 +103,9 @@ const (
 // ListEntriesByAuthor.
 const ListStatusActive = store.ListStatusActive
 
-func DefaultAccessPolicy() AccessPolicy { return store.DefaultAccessPolicy() }
-func PermissionCatalog() []string       { return store.PermissionCatalog() }
-func DefaultSiteLayout() SiteLayout                    { return store.DefaultSiteLayout() }
+func DefaultAccessPolicy() AccessPolicy                  { return store.DefaultAccessPolicy() }
+func PermissionCatalog() []string                        { return store.PermissionCatalog() }
+func DefaultSiteLayout() SiteLayout                      { return store.DefaultSiteLayout() }
 func DefaultHeroLinks(searchURL string) []SiteLayoutLink { return store.DefaultHeroLinks(searchURL) }
 
 // WrapSQL adapts an existing connection pool without taking ownership of it.

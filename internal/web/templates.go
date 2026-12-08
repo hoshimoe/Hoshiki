@@ -58,6 +58,7 @@ func (e entryView) T(key string) string {
 	}
 	return key
 }
+
 type notice struct {
 	Title string
 	HTML  template.HTML
