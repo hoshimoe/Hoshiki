@@ -118,7 +118,7 @@ func TestExternalPageTemplateAndFallback(t *testing.T) {
 	if response := request(s, "GET", "/custom-page", ""); response.Code != 200 || !strings.Contains(response.Body.String(), "data-contact-layout") {
 		t.Fatal("custom page template", response.Code, response.Body.String())
 	}
-	if err = s.setTheme(t.Context(), "paper", "owner", store.ID()); err != nil {
+	if err = s.setTheme(t.Context(), "celestia", "owner", store.ID()); err != nil {
 		t.Fatal(err)
 	}
 	if response := request(s, "GET", "/custom-page", ""); response.Code != 200 || strings.Contains(response.Body.String(), "data-contact-layout") ||

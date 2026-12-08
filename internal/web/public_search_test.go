@@ -479,7 +479,7 @@ func TestPublicSearchShellWorksWithOlderExternalThemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := request(s, "GET", "/search?q=needle", "")
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "data-public-search") || !strings.Contains(response.Body.String(), `data-theme="paper"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "data-public-search") || !strings.Contains(response.Body.String(), `data-theme="celestia"`) {
 		t.Fatal("old theme prevented core search rendering", response.Code)
 	}
 }

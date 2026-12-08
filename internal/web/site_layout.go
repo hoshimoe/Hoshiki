@@ -11,8 +11,8 @@ import (
 )
 
 type navigationLink struct {
-	Label, URL, Group string
-	Current, External bool
+	Label, URL, Group, Icon string
+	Current, External       bool
 }
 
 type navigationGroup struct {
@@ -50,11 +50,12 @@ func (s *Server) loadSiteLayout(ctx context.Context) (store.SiteLayout, error) {
 	return layout, nil
 }
 
-func (s *Server) resolveNavigation(ctx context.Context, links []store.SiteLayoutLink, current, homePageID string) ([]navigationLink, []navigationGroup, error) {
+func (s *Server) resolveNavigation(ctx context.Context, links []store.SiteLayoutLink, current, homePageID, uiLang string) ([]navigationLink, []navigationGroup, error) {
 	result := []navigationLink{}
 	groups := []navigationGroup{}
 	for _, item := range links {
 		target, label := item.URL, item.Label
+		localizedPageTitle := ""
 		if item.PageID != "" {
 			entry, err := s.db.Entry(ctx, item.PageID, true)
 			if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
@@ -70,8 +71,33 @@ func (s *Server) resolveNavigation(ctx context.Context, links []store.SiteLayout
 			if entry.ID == homePageID {
 				target = "/"
 			}
+			localized, _, _, _ := localizeEntry(entry, target, uiLang)
+			localizedPageTitle = localized.Title
 			if label == "" {
-				label = entry.Title
+				label = localizedPageTitle
+			}
+		}
+		if uiLang != "" && len(item.Labels) > 0 {
+			if custom := strings.TrimSpace(item.Labels[uiLang]); custom != "" {
+				label = custom
+			} else if item.PageID != "" && item.Label == "" && localizedPageTitle != "" {
+				label = localizedPageTitle
+			} else {
+				label = translateCommonLabel(label, uiLang)
+			}
+		} else if uiLang != "" {
+			if item.PageID != "" && item.Label == "" && localizedPageTitle != "" {
+				label = localizedPageTitle
+			} else {
+				label = translateCommonLabel(label, uiLang)
+			}
+		}
+		groupLabel := item.Group
+		if groupLabel != "" && uiLang != "" {
+			if custom := strings.TrimSpace(item.GroupLabels[uiLang]); custom != "" {
+				groupLabel = custom
+			} else {
+				groupLabel = translateCommonLabel(groupLabel, uiLang)
 			}
 		}
 		parsed, err := url.Parse(target)
@@ -85,26 +111,39 @@ func (s *Server) resolveNavigation(ctx context.Context, links []store.SiteLayout
 			continue
 		}
 		external := parsed.IsAbs()
-		link := navigationLink{Label: label, URL: target, Group: item.Group, External: external,
+		icon := item.Icon
+		if icon == "" {
+			icon = inferLinkIcon(target)
+		} else if icon == "none" {
+			icon = ""
+		}
+		link := navigationLink{Label: label, URL: target, Group: groupLabel, Icon: icon, External: external,
 			Current: !external && strings.TrimRight(parsed.Path, "/") == strings.TrimRight(current, "/")}
 		result = append(result, link)
-		if item.Group == "" {
+		if groupLabel == "" {
 			groups = append(groups, navigationGroup{Items: []navigationLink{link}})
 			continue
 		}
 		found := false
 		for i := range groups {
-			if groups[i].Label == item.Group {
+			if groups[i].Label == groupLabel {
 				groups[i].Items = append(groups[i].Items, link)
 				found = true
 				break
 			}
 		}
 		if !found {
-			groups = append(groups, navigationGroup{Label: item.Group, Items: []navigationLink{link}})
+			groups = append(groups, navigationGroup{Label: groupLabel, Items: []navigationLink{link}})
 		}
 	}
 	return result, groups, nil
+}
+
+func resolveLocalizedCopy(base, explicitOverride, uiLang string) string {
+	if explicitOverride != "" {
+		return explicitOverride
+	}
+	return translateCommonLabel(base, uiLang)
 }
 
 func (s *Server) applySiteLayout(ctx context.Context, current string, p *page) error {
@@ -112,8 +151,53 @@ func (s *Server) applySiteLayout(ctx context.Context, current string, p *page) e
 	if err != nil {
 		return err
 	}
+	return s.applySiteLayoutWith(ctx, current, layout, p)
+}
+
+func (s *Server) applySiteLayoutWith(ctx context.Context, current string, layout store.SiteLayout, p *page) error {
+	uiLang := p.UILanguage
+	if uiLang == "" {
+		uiLang = defaultUILanguage
+	}
+	tr := layout.Translations[uiLang]
+
+	baseSiteTitle := layout.SiteTitle
+	if baseSiteTitle == "" {
+		baseSiteTitle = s.cfg.Title
+	}
+	resolvedSiteTitle := resolveLocalizedCopy(baseSiteTitle, tr.SiteTitle, uiLang)
+	if p.Title == "" || p.Title == s.cfg.Title {
+		p.Title = resolvedSiteTitle
+	}
+	p.SiteTitle = resolvedSiteTitle
+
+	baseTagline := layout.SiteTagline
+	if baseTagline == "" {
+		baseTagline = s.cfg.Tagline
+	}
+	p.SiteTagline = resolveLocalizedCopy(baseTagline, tr.SiteTagline, uiLang)
+
+	baseDesc := layout.SiteDescription
+	if baseDesc == "" {
+		baseDesc = s.cfg.Description
+	}
+	resolvedDesc := resolveLocalizedCopy(baseDesc, tr.SiteDescription, uiLang)
+	if p.Description == "" || p.Description == s.cfg.Description {
+		p.Description = resolvedDesc
+	}
+
 	if layout.HeaderEnabled {
-		p.HeaderNavigation, p.HeaderGroups, err = s.resolveNavigation(ctx, layout.HeaderLinks, current, layout.HomePageID)
+		baseHeaderTitle := layout.HeaderTitle
+		if baseHeaderTitle == "" && layout.SiteTitle != "" {
+			baseHeaderTitle = layout.SiteTitle
+		}
+		if baseHeaderTitle != "" {
+			layout.HeaderTitle = resolveLocalizedCopy(baseHeaderTitle, tr.HeaderTitle, uiLang)
+		} else if tr.HeaderTitle != "" {
+			layout.HeaderTitle = tr.HeaderTitle
+		}
+		var err error
+		p.HeaderNavigation, p.HeaderGroups, err = s.resolveNavigation(ctx, layout.HeaderLinks, current, layout.HomePageID, uiLang)
 		if err != nil {
 			return err
 		}
@@ -121,23 +205,110 @@ func (s *Server) applySiteLayout(ctx context.Context, current string, p *page) e
 		layout.HeaderTitle = ""
 	}
 	if layout.FooterEnabled {
-		p.FooterNavigation, p.FooterGroups, err = s.resolveNavigation(ctx, layout.FooterLinks, current, layout.HomePageID)
+		layout.FooterText = resolveLocalizedCopy(layout.FooterText, tr.FooterText, uiLang)
+		var err error
+		p.FooterNavigation, p.FooterGroups, err = s.resolveNavigation(ctx, layout.FooterLinks, current, layout.HomePageID, uiLang)
 		if err != nil {
 			return err
 		}
 	} else {
 		layout.FooterText = ""
 	}
-	if len(layout.HeroLinks) > 0 {
-		p.HeroNavigation, _, err = s.resolveNavigation(ctx, layout.HeroLinks, current, layout.HomePageID)
+	layout.HeroKicker = resolveLocalizedCopy(layout.HeroKicker, tr.HeroKicker, uiLang)
+	layout.FeedHeading = resolveLocalizedCopy(layout.FeedHeading, tr.FeedHeading, uiLang)
+
+	if layout.ShowHeroLinks() {
+		heroLinks := layout.HeroLinks
+		if len(heroLinks) == 0 {
+			searchURL := "#journal"
+			if p.ClientSearch || s.clientSearch() {
+				searchURL = "/search"
+			}
+			heroLinks = store.DefaultHeroLinks(searchURL)
+		}
+		var err error
+		p.HeroNavigation, _, err = s.resolveNavigation(ctx, heroLinks, current, layout.HomePageID, uiLang)
 		if err != nil {
 			return err
 		}
 	}
+
+	// Localize taxonomy labels across page collections and entries.
+	for i := range p.Taxonomies {
+		p.Taxonomies[i].Name = localizeTaxonomyName(p.Taxonomies[i], layout, uiLang)
+	}
+	for i := range p.Entries {
+		for j := range p.Entries[i].Taxonomies {
+			p.Entries[i].Taxonomies[j].Name = localizeTaxonomyName(p.Entries[i].Taxonomies[j], layout, uiLang)
+		}
+	}
+	if p.Entry != nil {
+		for j := range p.Entry.Taxonomies {
+			p.Entry.Taxonomies[j].Name = localizeTaxonomyName(p.Entry.Taxonomies[j], layout, uiLang)
+		}
+	}
+	if p.Profile != nil {
+		for i := range p.Profile.Posts {
+			for j := range p.Profile.Posts[i].Taxonomies {
+				p.Profile.Posts[i].Taxonomies[j].Name = localizeTaxonomyName(p.Profile.Posts[i].Taxonomies[j], layout, uiLang)
+			}
+		}
+	}
+
+	p.UI = buildUIMessages(uiLang, layout.UILabels)
+	p.ClientI18nJSON = buildClientI18nJSON(uiLang, p.UI)
+	if p.HTMLLang == "" {
+		p.HTMLLang = htmlLangTag(uiLang)
+	}
+	for i := range p.Entries {
+		p.Entries[i].UI = p.UI
+	}
+	if p.Entry != nil {
+		p.Entry.UI = p.UI
+	}
+	if p.Profile != nil {
+		for i := range p.Profile.Posts {
+			p.Profile.Posts[i].UI = p.UI
+		}
+	}
+
+	// Localize default view titles when not explicitly authored.
+	switch p.View {
+	case "search":
+		if p.Title == "" || p.Title == "搜尋" {
+			p.Title = p.T("search_heading")
+		}
+	case "settings":
+		if p.Title == "" || p.Title == "閱讀設定" {
+			p.Title = p.T("settings_title")
+		}
+	case "account":
+		if p.Title == "" || p.Title == "我的帳號" {
+			p.Title = p.T("account_title")
+		}
+	case "privacy":
+		if p.Title == "" || p.Title == "隱私說明" {
+			p.Title = translateCommonLabel(p.Title, uiLang)
+		}
+	case "archive":
+		if p.Title == "歸檔" {
+			p.Title = p.T("archive_heading")
+		} else if p.SearchTaxonomy != "" {
+			for _, tax := range p.Taxonomies {
+				if tax.Slug == p.SearchTaxonomy || tax.ID == p.SearchTaxonomy {
+					p.Title = tax.Name
+					break
+				}
+			}
+			p.Title = translateCommonLabel(p.Title, uiLang)
+		}
+	}
+
 	// Templates receive only resolved public navigation. Raw draft references
 	// and their configured labels stay inside the authenticated settings API.
 	layout.HeaderLinks, layout.FooterLinks, layout.HeroLinks = nil, nil, nil
 	layout.HomePageID = ""
+	layout.Translations, layout.UILabels, layout.TaxonomyLabels = nil, nil, nil
 	p.SiteLayout = layout
 	return nil
 }
@@ -175,7 +346,35 @@ func (s *Server) siteLayoutSettings(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	jsonResponse(w, 200, map[string]any{"layout": layout})
+	searchURL := "#journal"
+	if s.clientSearch() {
+		searchURL = "/search"
+	}
+	if layout.ShowHeroLinks() && len(layout.HeroLinks) == 0 {
+		layout.HeroLinks = store.DefaultHeroLinks(searchURL)
+	}
+	taxonomies, _ := s.db.AllTaxonomies(r.Context())
+	categories := make([]store.Taxonomy, 0)
+	for _, tax := range taxonomies {
+		if tax.Kind == "category" {
+			categories = append(categories, tax)
+		}
+	}
+	jsonResponse(w, 200, map[string]any{
+		"layout": layout,
+		"defaults": map[string]any{
+			"site_title":       s.cfg.Title,
+			"site_tagline":     s.cfg.Tagline,
+			"site_description": s.cfg.Description,
+			"author":           s.cfg.Author,
+			"friends_enabled":  s.links != nil,
+			"hero_links":       store.DefaultHeroLinks(searchURL),
+		},
+		"ui_catalog":    uiCatalogSpecs(),
+		"taxonomies":    categories,
+		"common_labels": commonLabelTranslations,
+		"languages":     supportedUILanguages,
+	})
 }
 
 func (s *Server) pageOptions(w http.ResponseWriter, r *http.Request) {

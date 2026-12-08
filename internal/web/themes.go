@@ -14,6 +14,17 @@ import (
 	"github.com/hoshimoe/hoshiki/internal/theme"
 )
 
+const defaultBuiltinThemeID = "celestia"
+
+func legacyBuiltinThemeFallback(id string) (string, bool) {
+	switch id {
+	case "", "paper", "midnight", "lumen":
+		return defaultBuiltinThemeID, true
+	default:
+		return "", false
+	}
+}
+
 func ThemeRegistry(cfg config.Config) (*theme.Registry, error) {
 	static, err := fs.Sub(assets, "assets")
 	if err != nil {
@@ -21,9 +32,6 @@ func ThemeRegistry(cfg config.Config) (*theme.Registry, error) {
 	}
 	builtins := []theme.Theme{
 		&theme.TemplateTheme{Info: theme.Metadata{ID: "celestia", Name: "Celestia 星穹", Version: "1.0", Description: "星軌羅盤、靛藍暮光與星金流光的旗艦閱讀主題", Styles: []string{"base.css", "celestia.css"}, ColorModes: []string{"auto", "light", "dark"}, Emotes: []theme.Emote{{ID: "star", Label: "星芒", Text: "✦"}, {ID: "moon", Label: "月魄", Text: "☾"}, {ID: "stardust", Label: "星塵", Text: "✧･ﾟ"}}}, Templates: templates, TemplateName: "page", Files: static},
-		&theme.TemplateTheme{Info: theme.Metadata{ID: "paper", Name: "Paper 紙頁", Version: "2.0", Description: "素淨紙面與墨色的純文字閱讀版面", Styles: []string{"base.css", "site.css"}, ColorModes: []string{"auto", "light", "dark"}}, Templates: templates, TemplateName: "page", Files: static},
-		&theme.TemplateTheme{Info: theme.Metadata{ID: "midnight", Name: "Midnight 夜讀", Version: "2.0", Description: "紙頁的純文字版面，配上深藍夜空與星光", Styles: []string{"base.css", "site.css", "midnight.css"}, ColorModes: []string{"auto", "light", "dark"}}, Templates: templates, TemplateName: "page", Files: static},
-		&theme.TemplateTheme{Info: theme.Metadata{ID: "lumen", Name: "Lumen 流光", Version: "3.0", Description: "紙色、暮光與朱印的雙色閱讀主題", Styles: []string{"base.css", "lumen.css"}, ColorModes: []string{"auto", "light", "dark"}, Emotes: []theme.Emote{{ID: "moon", Label: "月色", Text: "☾"}, {ID: "sparkles", Label: "星光", Text: "✧･ﾟ"}}}, Templates: templates, TemplateName: "page", Files: static},
 		&theme.TemplateTheme{Info: theme.Metadata{ID: "forum", Name: "Forum 社群與支援", Version: "1.0", Description: "論壇、板塊討論與幫助中心專用的結構化社群主題", Styles: []string{"base.css", "forum.css"}, ColorModes: []string{"auto", "light", "dark"}}, Templates: templates, TemplateName: "page", Files: static},
 	}
 	registry, err := theme.New(builtins, cfg.ThemesDir, commonTemplate, appearanceTemplate, visitorSettingsTemplate)
@@ -31,7 +39,11 @@ func ThemeRegistry(cfg config.Config) (*theme.Registry, error) {
 		return nil, err
 	}
 	if _, ok := registry.Get(cfg.Theme); !ok {
-		return nil, fmt.Errorf("configured theme is unavailable: %s", cfg.Theme)
+		if fallback, ok := legacyBuiltinThemeFallback(cfg.Theme); !ok {
+			return nil, fmt.Errorf("configured theme is unavailable: %s", cfg.Theme)
+		} else if _, ok := registry.Get(fallback); !ok {
+			return nil, fmt.Errorf("configured theme is unavailable: %s", cfg.Theme)
+		}
 	}
 	for _, metadata := range registry.List() {
 		if metadata.PageTemplates == nil {
@@ -74,10 +86,18 @@ func (s *Server) selectedTheme(r *http.Request) (theme.Theme, error) {
 	if id == "" {
 		id = s.cfg.Theme
 	}
-	t, ok := s.themes.Get(id)
-	if !ok {
-		t, _ = s.themes.Get(s.cfg.Theme)
+	if t, ok := s.themes.Get(id); ok {
+		return t, nil
 	}
+	if fallback, ok := legacyBuiltinThemeFallback(id); ok {
+		if t, ok := s.themes.Get(fallback); ok {
+			return t, nil
+		}
+	}
+	if t, ok := s.themes.Get(s.cfg.Theme); ok {
+		return t, nil
+	}
+	t, _ := s.themes.Get(defaultBuiltinThemeID)
 	return t, nil
 }
 

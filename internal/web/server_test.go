@@ -336,23 +336,32 @@ func TestBoundedInputAndRendering(t *testing.T) {
 
 func TestThemeSwitchKeepsContentAndChangesAssets(t *testing.T) {
 	s, db, _ := fixture(t)
-	if w := request(s, "GET", "/", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "/themes/paper/assets/site.css") {
-		t.Fatal("paper theme not rendered", w.Code)
+	if w := request(s, "GET", "/", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "/themes/celestia/assets/celestia.css") {
+		t.Fatal("celestia theme not rendered", w.Code)
 	}
-	if err := db.SetTheme(context.Background(), "operator", "midnight", "theme-midnight-key"); err != nil {
+	if err := db.SetTheme(context.Background(), "operator", "forum", "theme-forum-key"); err != nil {
 		t.Fatal(err)
 	}
 	w := request(s, "GET", "/", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "/themes/midnight/assets/midnight.css") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "/themes/forum/assets/forum.css") {
 		t.Fatal("active theme unchanged", w.Code)
 	}
-	if w = request(s, "GET", "/themes/midnight/assets/midnight.css", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "#141a20") {
+	if w = request(s, "GET", "/themes/forum/assets/forum.css", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `body[data-theme="forum"]`) {
 		t.Fatal("theme asset unavailable")
+	}
+	// Legacy removed built-in theme IDs gracefully fall back to celestia.
+	for _, legacy := range []string{"paper", "midnight", "lumen"} {
+		if err := db.SetTheme(context.Background(), "operator", legacy, "theme-legacy-"+legacy); err != nil {
+			t.Fatal(err)
+		}
+		if lw := request(s, "GET", "/", ""); lw.Code != 200 || !strings.Contains(lw.Body.String(), "/themes/celestia/assets/celestia.css") {
+			t.Fatalf("legacy theme %s did not fall back to celestia: status=%d", legacy, lw.Code)
+		}
 	}
 	if w = request(s, "GET", "/api/v1/admin/themes", ""); w.Code != 401 {
 		t.Fatal("theme administration leaked")
 	}
-	if w = request(s, "PUT", "/api/v1/admin/theme", `{"id":"paper"}`); w.Code != 401 {
+	if w = request(s, "PUT", "/api/v1/admin/theme", `{"id":"celestia"}`); w.Code != 401 {
 		t.Fatal("theme selection unauthenticated")
 	}
 }

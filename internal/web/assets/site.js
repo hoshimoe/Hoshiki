@@ -1,4 +1,12 @@
 const $ = (selector, root = document) => root.querySelector(selector);
+const _siteI18n = (() => {
+  try { return JSON.parse(document.documentElement?.dataset?.i18n || "{}"); } catch { return {}; }
+})();
+const tr = (key, fallback) => _siteI18n[key] || fallback;
+const trf = (key, fallback, ...args) => {
+  let i = 0;
+  return tr(key, fallback).replace(/%[ds]/g, () => String(args[i++] ?? ""));
+};
 const text = (element, value) => {
   if (element) element.textContent = value;
 };
@@ -482,14 +490,20 @@ function download(name, value) {
 
 const visitorPreferenceKey = "hoshiki.readingPreferences";
 const readingLabels = {
-  comment_order: { oldest: "最早在前", newest: "最新在前" },
-  links_sort: {
-    name: "名稱",
-    created: "加入時間",
-    category: "分類",
-    random: "隨機",
+  comment_order: {
+    oldest: tr("settings_ord_oldest", "最早在前"),
+    newest: tr("settings_ord_newest", "最新在前"),
   },
-  links_direction: { asc: "升序", desc: "降序" },
+  links_sort: {
+    name: tr("friends_sort_name", "名稱"),
+    created: tr("friends_sort_created", "加入時間"),
+    category: tr("friends_sort_cat", "分類"),
+    random: tr("friends_sort_random", "隨機"),
+  },
+  links_direction: {
+    asc: tr("sort_asc", "升序"),
+    desc: tr("sort_desc", "降序"),
+  },
 };
 let readingPolicy = null;
 let readingPolicyRequest = null;
@@ -528,20 +542,22 @@ function initializeConsentUI() {
     card.setAttribute("aria-labelledby", "cookie-card-title");
     const title = document.createElement("h2");
     title.id = "cookie-card-title";
-    title.textContent = "Cookie 與偏好";
+    title.textContent = tr("consent_title", "Cookie 與偏好");
     const description = document.createElement("p");
-    description.textContent =
-      "本站以必要 Cookie 維持登入，並預設記住你的外觀、閱讀偏好與顯示由本站代理快取的頭像。";
+    description.textContent = tr(
+      "consent_body",
+      "本站以必要 Cookie 維持登入，並預設記住你的外觀、閱讀偏好與顯示由本站代理快取的頭像。",
+    );
     const actions = document.createElement("div");
     actions.className = "form-actions";
     actions.append(
-      button("知道了", () =>
+      button(tr("consent_ok", "知道了"), () =>
         consent.update({ preferences: true, third_party_avatars: true }),
       ),
     );
     actions.append(
       button(
-        "只用必要項目",
+        tr("consent_essential", "只用必要項目"),
         () =>
           consent.update({ preferences: false, third_party_avatars: false }),
         "secondary",
@@ -550,10 +566,10 @@ function initializeConsentUI() {
     const settings = document.createElement("a");
     settings.href = "/settings#privacy";
     settings.dataset.settingsOpen = "";
-    settings.textContent = "調整選項";
+    settings.textContent = tr("consent_adjust", "調整選項");
     const privacy = document.createElement("a");
     privacy.href = "/privacy";
-    privacy.textContent = "資料使用說明";
+    privacy.textContent = tr("consent_privacy", "資料使用說明");
     const links = document.createElement("div");
     links.className = "cookie-card-links";
     links.append(settings, privacy);
@@ -2078,19 +2094,19 @@ async function visitorReadingSettings() {
     const control = (name) => form.elements.namedItem(name);
     const externalTarget = control("open_external_new_tab");
     if (externalTarget) {
+      const curTabLabel = tr("settings_cur_tab", "目前分頁");
+      const newTabLabel = tr("settings_new_tab", "新分頁");
       settingOptions(
         externalTarget,
         [
           [
             "",
-            "網站預設（" +
-              (policy.open_external_new_tab ? "新分頁" : "目前分頁") +
-              "）",
+            trf("settings_default_fmt", "網站預設（%s）", policy.open_external_new_tab ? newTabLabel : curTabLabel),
           ],
           ...(policy.allow_external_target_override
             ? [
-                ["false", "目前分頁"],
-                ["true", "新分頁"],
+                ["false", curTabLabel],
+                ["true", newTabLabel],
               ]
             : []),
         ],
@@ -2114,7 +2130,7 @@ async function visitorReadingSettings() {
       settingOptions(
         field,
         [
-          ["", "網站預設（" + readingLabels[name][policy[name]] + "）"],
+          ["", trf("settings_default_fmt", "網站預設（%s）", readingLabels[name][policy[name]])],
           ...values.map((value) => [value, readingLabels[name][value]]),
         ],
         saved[name] || "",
@@ -2136,7 +2152,7 @@ async function visitorReadingSettings() {
     if (category) {
       settingOptions(
         category,
-        [["", "所有分類"], ...(categories || []).map((name) => [name, name])],
+        [["", tr("friends_all_cats", "所有分類")], ...(categories || []).map((name) => [name, name])],
         saved.links_category || "",
       );
       category.disabled =
@@ -2177,7 +2193,7 @@ async function visitorReadingSettings() {
     text(
       status,
       preferenceStorageAllowed()
-        ? "偏好會自動保存。"
+        ? tr("settings_saved_auto", "偏好會自動保存。")
         : "偏好目前只套用此頁。你可在 Cookie 設定中允許記住偏好。",
     );
   } catch (error) {

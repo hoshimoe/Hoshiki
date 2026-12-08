@@ -84,7 +84,7 @@ func TestProviderIndependentIdentityAndHiddenAdmin(t *testing.T) {
 
 func TestPublicNavigationAndPrivacyCopy(t *testing.T) {
 	s, db, _ := fixture(t)
-	for _, theme := range []string{"paper", "midnight", "lumen"} {
+	for _, theme := range []string{"celestia", "forum"} {
 		if err := db.SetTheme(t.Context(), "operator", theme, "test-theme-"+theme); err != nil {
 			t.Fatal(err)
 		}

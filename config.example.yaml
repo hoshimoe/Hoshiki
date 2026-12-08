@@ -9,7 +9,7 @@ database_driver: sqlite
 # SQL server connection strings belong in secrets.database_dsn.
 database_path: /var/lib/hoshiki/hoshiki.db
 media_dir: /var/lib/hoshiki/media
-theme: paper
+theme: celestia
 home_page_size: 7
 # Public search runs in the browser using a prebuilt public-content index.
 # Use server only to retain the previous database-backed search behavior.

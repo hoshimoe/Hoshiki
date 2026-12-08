@@ -1,4 +1,12 @@
 (() => {
+  const _i18n = (() => {
+    try { return JSON.parse(document.documentElement.dataset.i18n || "{}"); } catch { return {}; }
+  })();
+  const tr = (key, fallback) => _i18n[key] || fallback;
+  const trf = (key, fallback, ...args) => {
+    let i = 0;
+    return tr(key, fallback).replace(/%[ds]/g, () => String(args[i++] ?? ""));
+  };
   const names = new Intl.Collator(document.documentElement.lang || undefined, { sensitivity: "base" });
 
   function shuffle(items) {
@@ -125,13 +133,13 @@
         if ((pinned === "unpinned" || pinned === "0") && pinVal > 0) return false;
         return true;
       });
-      if (pageNote) pageNote.textContent = `共 ${filtered.length} 篇`;
+      if (pageNote) pageNote.textContent = trf("count_posts", "共 %d 篇", filtered.length);
       if (!filtered.length) {
         if (!emptyNode) {
           emptyNode = document.createElement("p");
           emptyNode.className = "empty";
           emptyNode.dataset.archiveEmpty = "";
-          emptyNode.textContent = "沒有符合條件的文章。";
+          emptyNode.textContent = tr("archive_empty", "沒有符合條件的文章。");
         }
         list.replaceChildren(emptyNode);
         return;

@@ -230,3 +230,137 @@ func TestMultilingualEntryVersionsAndForumTheme(t *testing.T) {
 		t.Fatalf("query-selected Japanese version failed (status=%d)", jaW.Code)
 	}
 }
+
+func TestBuiltInThemesHeroLinksRecoveryAndFullI18n(t *testing.T) {
+	s, db := adminUploadFixture(t)
+
+	// 1. Built-in themes are strictly celestia (default) and forum; legacy IDs fall back to celestia.
+	listed := s.themes.List()
+	if len(listed) != 2 || listed[0].ID != "celestia" || listed[1].ID != "forum" {
+		t.Fatalf("unexpected built-in theme list: %#v", listed)
+	}
+	for _, legacy := range []string{"paper", "midnight", "lumen"} {
+		if err := db.SetTheme(t.Context(), "owner", legacy, store.ID()); err != nil {
+			t.Fatal(err)
+		}
+		w := request(s, "GET", "/", "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `data-theme="celestia"`) {
+			t.Fatalf("legacy theme %q did not fall back to celestia (status=%d)", legacy, w.Code)
+		}
+	}
+
+	// 2. Existing SiteLayout with revision > 0 and empty HeroLinks restores all 4 default hero buttons.
+	layout := store.SiteLayout{
+		SiteDescription: "自訂首頁標語：隨手記下程式與想法。",
+		HeaderEnabled:   true,
+		HeaderTitle:     "Hoshiki",
+		HeaderLinks:     []store.SiteLayoutLink{{Label: "文章", URL: "/"}, {Label: "歸檔", URL: "/archives/"}, {Label: "關於", URL: "/about/"}},
+		FooterEnabled:   true,
+		FooterText:      "© Hoshiki",
+		FooterLinks:     []store.SiteLayoutLink{{Label: "隱私", URL: "/privacy"}},
+		Translations: map[string]store.SiteLayoutTranslation{
+			"en": {SiteDescription: "Custom English tagline for coding and life."},
+			"ja": {SiteDescription: "コードと日常のメモ。"},
+		},
+		UILabels: map[string]map[string]string{
+			"en": {"sort_priority": "Featured & Pinned", "toc_title": "Outline"},
+		},
+		TaxonomyLabels: map[string]map[string]string{
+			"tech": {"en": "Engineering"},
+		},
+	}
+	savedLayout, err := db.SetSiteLayout(t.Context(), "owner", 1, layout, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	post, err := db.CreateEntry(t.Context(), "owner", store.EntryInput{
+		Kind:       "post",
+		Slug:       "i18n-toc-post",
+		Title:      "測試文章",
+		Body:       "## 第一節\n\n內文一。\n\n## 第二節\n\n內文二。",
+		Visibility: "public",
+		Taxonomies: []store.Taxonomy{{Kind: "category", Name: "技術", Slug: "tech"}},
+	}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PublishEntry(t.Context(), "owner", post.ID, post.Revision, store.ID()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default zh-Hant home shows custom tagline and restored 4 hero buttons.
+	zhHome := request(s, "GET", "/", "")
+	zhBody := zhHome.Body.String()
+	for _, want := range []string{"自訂首頁標語：隨手記下程式與想法。", `class="masthead-links"`, "歸檔", "關於", "RSS", `data-i18n=`} {
+		if !strings.Contains(zhBody, want) {
+			t.Fatalf("zh-Hant home missing %q", want)
+		}
+	}
+
+	// English cookie switches nav, hero chips, custom tagline, filter/sort bar, custom ui_labels & taxonomy_labels, and sets no-store + Vary: Cookie.
+	enReq := httptest.NewRequest("GET", s.cfg.PublicURL+"/", nil)
+	enReq.AddCookie(&http.Cookie{Name: "hoshiki.translation", Value: "en"})
+	enHome := httptest.NewRecorder()
+	s.ServeHTTP(enHome, enReq)
+	enBody := enHome.Body.String()
+	if enHome.Code != 200 {
+		t.Fatalf("en home status = %d", enHome.Code)
+	}
+	if enHome.Header().Get("Cache-Control") != "private, no-store" || !strings.Contains(enHome.Header().Get("Vary"), "Cookie") {
+		t.Fatalf("localized response missing safe cache headers: cc=%q vary=%q", enHome.Header().Get("Cache-Control"), enHome.Header().Get("Vary"))
+	}
+	for _, want := range []string{
+		`<html lang="en"`,
+		"Custom English tagline for coding and life.",
+		"Posts", "Archives", "About", "RSS",
+		"Show", "All posts", "Sort", "Featured &amp; Pinned",
+		"Engineering",
+		`&#34;_lang&#34;:&#34;en&#34;`,
+	} {
+		if !strings.Contains(enBody, want) {
+			t.Fatalf("en home missing %q", want)
+		}
+	}
+
+	// Article page in English uses overridden TOC title ("Outline").
+	enPost := request(s, "GET", "/posts/i18n-toc-post?lang=en", "")
+	if enPost.Code != 200 || !strings.Contains(enPost.Body.String(), "Outline") || !strings.Contains(enPost.Body.String(), "Engineering") {
+		t.Fatalf("en post missing overridden TOC or taxonomy label (status=%d)", enPost.Code)
+	}
+
+	// Japanese via ?lang=ja switches UI and tagline natively.
+	jaHome := request(s, "GET", "/?lang=ja", "")
+	jaBody := jaHome.Body.String()
+	for _, want := range []string{`<html lang="ja"`, "コードと日常のメモ。", "アーカイブ", "並び替え", "固定・優先度順"} {
+		if !strings.Contains(jaBody, want) {
+			t.Fatalf("ja home missing %q", want)
+		}
+	}
+
+	// Admin GET /api/v1/admin/site-layout returns defaults, ui_catalog, taxonomies, and pre-populated hero_links.
+	adminReq := httptest.NewRequest("GET", s.cfg.PublicURL+"/api/v1/admin/site-layout", nil)
+	adminReq.AddCookie(&http.Cookie{Name: "hoshiki-session", Value: "synthetic-admin-session"})
+	adminW := httptest.NewRecorder()
+	s.ServeHTTP(adminW, adminReq)
+	if adminW.Code != 200 {
+		t.Fatalf("admin site-layout status = %d", adminW.Code)
+	}
+	adminJSON := adminW.Body.String()
+	for _, want := range []string{`"defaults"`, `"ui_catalog"`, `"taxonomies"`, `"common_labels"`, `"languages"`, `"hero_links"`, `"icon":"search"`} {
+		if !strings.Contains(adminJSON, want) {
+			t.Fatalf("admin site-layout JSON missing %s", want)
+		}
+	}
+
+	// Disabling hero_links_enabled hides .masthead-links cleanly.
+	disabled := false
+	savedLayout.HeroLinksEnabled = &disabled
+	if _, err := db.SetSiteLayout(t.Context(), "owner", savedLayout.Revision, savedLayout, store.ID()); err != nil {
+		t.Fatal(err)
+	}
+	hiddenHome := request(s, "GET", "/", "")
+	if strings.Contains(hiddenHome.Body.String(), `class="masthead-links"`) {
+		t.Fatal("hero links rendered even when hero_links_enabled=false")
+	}
+}

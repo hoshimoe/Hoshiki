@@ -54,7 +54,7 @@ func TestOfflineThemeSelectionValidatesBeforeChanging(t *testing.T) {
 	if err := run([]string{"theme", "--config", configPath}); err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"theme", "--config", configPath, "--mode", "set", "--theme", "midnight"}); err != nil {
+	if err := run([]string{"theme", "--config", configPath, "--mode", "set", "--theme", "forum"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"missing", "broken"} {
@@ -68,7 +68,7 @@ func TestOfflineThemeSelectionValidatesBeforeChanging(t *testing.T) {
 	}
 	defer s.Close()
 	selected, err := s.Theme(context.Background())
-	if err != nil || selected != "midnight" {
+	if err != nil || selected != "forum" {
 		t.Fatalf("failed theme replaced active selection: %q %v", selected, err)
 	}
 }

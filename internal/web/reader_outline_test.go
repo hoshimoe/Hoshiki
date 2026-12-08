@@ -30,7 +30,7 @@ func TestReaderOutlineAppliesToPostsAndStandardPublicPagesOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, theme := range []string{"paper", "midnight", "lumen", "celestia"} {
+	for _, theme := range []string{"celestia", "forum"} {
 		if err := db.SetTheme(t.Context(), "owner", theme, store.ID()); err != nil {
 			t.Fatal(err)
 		}

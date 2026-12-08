@@ -48,6 +48,17 @@ type adminViewData struct {
 	HTML  template.HTML
 }
 
+func (adminPageData) T(key string) string {
+	if v, ok := defaultUIStrings[defaultUILanguage][key]; ok {
+		return v
+	}
+	return key
+}
+
+func (d adminPageData) Tf(key string, args ...any) string {
+	return fmt.Sprintf(d.T(key), args...)
+}
+
 // parseAdminTemplates assembles the admin shell from the core views and the
 // templates of every mounted module.
 func (s *Server) parseAdminTemplates() error {

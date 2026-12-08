@@ -102,7 +102,7 @@ func TestSiteLayoutPrivateAndPublicSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	projected, err := decodeSiteLayout(public.Settings[siteLayoutKey])
-	if err != nil || projected.HomePageID != "" || !slices.Equal(projected.HeaderLinks, []SiteLayoutLink{{PageID: visible.ID}}) || projected.FooterText != "" || len(projected.FooterLinks) != 0 {
+	if err != nil || projected.HomePageID != "" || !reflect.DeepEqual(projected.HeaderLinks, []SiteLayoutLink{{PageID: visible.ID}}) || projected.FooterText != "" || len(projected.FooterLinks) != 0 {
 		t.Fatalf("public layout exposed disabled or unpublished content: %#v %v", projected, err)
 	}
 	pubCopy := testStore(t)
@@ -122,7 +122,7 @@ func TestSiteLayoutPrivateAndPublicSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	projected, err = decodeSiteLayout(public.Settings[siteLayoutKey])
-	if err != nil || projected.HomePageID != draft.ID || !slices.Equal(projected.HeaderLinks, wrote.HeaderLinks) {
+	if err != nil || projected.HomePageID != draft.ID || !reflect.DeepEqual(projected.HeaderLinks, wrote.HeaderLinks) {
 		t.Fatalf("published target did not appear in projection: %#v %v", projected, err)
 	}
 }
@@ -156,5 +156,84 @@ func TestCreateCategorySharesExistingTaxonomyIdentity(t *testing.T) {
 	}
 	if _, err := s.CreateCategory(ctx, "owner", "Invalid slug", "../other", "category-invalid"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unsafe category slug accepted: %v", err)
+	}
+}
+
+func TestSiteLayoutTaglineHeroLinksAndI18nPersistence(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	showFalse := false
+	showTrue := true
+
+	input := SiteLayout{
+		SiteTitle:        "Hoshiki Custom",
+		SiteTagline:      "Starlit Notes",
+		SiteDescription:  "隨手記下程式與想法。",
+		HeaderEnabled:    true,
+		HeaderTitle:      "Hoshiki",
+		HeaderLinks:      []SiteLayoutLink{{Label: "文章", URL: "/", Labels: map[string]string{"en": "Articles", "ja": "記事"}}},
+		FooterEnabled:    true,
+		FooterText:       "© Hoshiki",
+		FooterLinks:      []SiteLayoutLink{{Label: "隱私", URL: "/privacy"}},
+		HeroLinksEnabled: &showTrue,
+		HeroLinks: []SiteLayoutLink{
+			{Label: "搜尋", URL: "/search", Icon: "search", Labels: map[string]string{"en": "Search Now"}},
+			{Label: "歸檔", URL: "/archives/", Icon: "archive"},
+		},
+		Translations: map[string]SiteLayoutTranslation{
+			"en": {SiteTitle: "Hoshiki EN", SiteDescription: "Coding & life notes.", FeedHeading: "Journal"},
+			"ja": {SiteDescription: "コードと日々のメモ。"},
+		},
+		UILabels: map[string]map[string]string{
+			"en": {"sort_priority": "Featured First", "toc_title": "On this page"},
+		},
+		TaxonomyLabels: map[string]map[string]string{
+			"tech": {"en": "Engineering", "ja": "技術メモ"},
+		},
+	}
+	saved, err := s.SetSiteLayout(ctx, "owner", 1, input, "layout-i18n-save")
+	if err != nil {
+		t.Fatalf("save extended layout: %v", err)
+	}
+	got, err := s.SiteLayout(ctx)
+	if err != nil || !reflect.DeepEqual(got, saved) {
+		t.Fatalf("round-trip extended layout mismatch: got=%#v saved=%#v err=%v", got, saved, err)
+	}
+	if !got.ShowHeroLinks() || got.HeroLinks[0].Icon != "search" || got.HeroLinks[0].Labels["en"] != "Search Now" {
+		t.Fatalf("hero link icon/labels not persisted: %#v", got.HeroLinks)
+	}
+	if got.UILabels["en"]["sort_priority"] != "Featured First" || got.TaxonomyLabels["tech"]["en"] != "Engineering" {
+		t.Fatalf("i18n maps not persisted: ui=%#v tax=%#v", got.UILabels, got.TaxonomyLabels)
+	}
+
+	// Reject malformed language or unknown icon keys.
+	badLang := saved
+	badLang.UILabels = map[string]map[string]string{"bad tag!": {"sort_priority": "Nope"}}
+	if _, err := s.SetSiteLayout(ctx, "owner", saved.Revision, badLang, "layout-bad-lang"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid i18n language accepted: %v", err)
+	}
+	badIcon := saved
+	badIcon.HeroLinks = []SiteLayoutLink{{Label: "X", URL: "/x", Icon: "not-an-icon"}}
+	if _, err := s.SetSiteLayout(ctx, "owner", saved.Revision, badIcon, "layout-bad-icon"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid hero icon accepted: %v", err)
+	}
+
+	// Public snapshot hides hero links when hero_links_enabled=false.
+	hidden := saved
+	hidden.HeroLinksEnabled = &showFalse
+	savedHidden, err := s.SetSiteLayout(ctx, "owner", saved.Revision, hidden, "layout-hide-hero")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedHidden.ShowHeroLinks() {
+		t.Fatal("ShowHeroLinks should be false")
+	}
+	pub, err := s.ExportSnapshot(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, err := decodeSiteLayout(pub.Settings[siteLayoutKey])
+	if err != nil || projected.ShowHeroLinks() || len(projected.HeroLinks) != 0 {
+		t.Fatalf("public projection leaked disabled hero links: %#v %v", projected, err)
 	}
 }

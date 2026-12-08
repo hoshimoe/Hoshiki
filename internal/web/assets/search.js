@@ -1,4 +1,12 @@
 (() => {
+  const _i18n = (() => {
+    try { return JSON.parse(document.documentElement.dataset.i18n || "{}"); } catch { return {}; }
+  })();
+  const tr = (key, fallback) => _i18n[key] || fallback;
+  const trf = (key, fallback, ...args) => {
+    let i = 0;
+    return tr(key, fallback).replace(/%[ds]/g, () => String(args[i++] ?? ""));
+  };
   const root = document.querySelector("[data-public-search]");
   if (!root) return;
   const form = root.querySelector("form");
@@ -77,17 +85,17 @@
           }
         }
       }
-      parts.push("分類：" + display);
+      parts.push(tr("search_cat_prefix", "分類：") + display);
     } else if (tag) {
-      parts.push("標籤：" + tag);
+      parts.push(tr("search_tag_prefix", "標籤：") + tag);
     }
-    if (year) parts.push(`日期：${year} 年` + (month ? ` ${month} 月` : ""));
+    if (year) parts.push(`${tr("search_date_prefix", "日期：")}${year}` + (month ? `-${String(month).padStart(2, "0")}` : ""));
     if (author) {
       const label = authorSelect?.selectedOptions?.[0]?.textContent?.trim() || author;
-      parts.push("作者：" + label);
+      parts.push(tr("search_author_prefix", "作者：") + label);
     }
-    if (pinned === "1" || pinned === "pinned") parts.push("僅看置頂");
-    return parts.length ? `搜尋範圍：${parts.join(" · ")}。` : "搜尋已公開的文章與說明頁面標題及正文。";
+    if (pinned === "1" || pinned === "pinned") parts.push(tr("filter_pinned_only", "僅看置頂"));
+    return parts.length ? trf("search_scope_prefix", "搜尋範圍：%s。", parts.join(" · ")) : tr("search_scope_default", "搜尋已公開的文章與說明頁面標題及正文。");
   }
   function updateScopeUI(params, query) {
     const scoped = ["category", "tag", "year", "month", "author", "pinned"].some(name => !!params.get(name));
@@ -163,7 +171,7 @@
     if (result.page > 1) canonical.searchParams.set("page", String(result.page)); else canonical.searchParams.delete("page");
     history.replaceState(null, "", canonical.pathname + canonical.search);
     const pages = Math.max(1, Math.ceil(result.total / result.page_size));
-    status.textContent = result.total ? `找到 ${result.total} 筆內容。` : "沒有找到符合條件的內容。";
+    status.textContent = result.total ? trf("search_status_found", "找到 %d 筆內容。", result.total) : tr("search_status_empty", "沒有找到符合條件的內容。");
     setState(result.total ? "results" : "empty");
     for (const item of result.items) {
       let url;
@@ -187,13 +195,13 @@
       if (Number(item.pinned) > 0) {
         const pinBadge = document.createElement("span");
         pinBadge.className = "entry-pin-badge";
-        pinBadge.textContent = "置頂";
+        pinBadge.textContent = tr("badge_pinned", "置頂");
         meta.append(pinBadge);
       }
       if (item.kind === "page") {
         const kindBadge = document.createElement("span");
         kindBadge.className = "search-result-kind";
-        kindBadge.textContent = "頁面";
+        kindBadge.textContent = tr("badge_page", "頁面");
         meta.append(kindBadge);
       }
       const date = document.createElement("time");
@@ -227,7 +235,7 @@
       results.append(article);
     }
     nav.hidden = pages <= 1;
-    label.textContent = `第 ${result.page} / ${pages} 頁`;
+    label.textContent = trf("page_of", "第 %d / %d 頁", result.page, pages);
     previous.disabled = result.page <= 1;
     next.disabled = result.page >= pages;
   }
@@ -261,7 +269,7 @@
       results.replaceChildren();
       nav.hidden = true;
       setState("initial");
-      status.textContent = "輸入關鍵字搜尋公開文章與說明頁面。";
+      status.textContent = tr("search_status_init", "輸入關鍵字搜尋公開文章與說明頁面。");
     }
     const target = "/search" + (params.size ? "?" + params : "");
     if (navigation !== "none") {
@@ -272,12 +280,12 @@
       editingHistory = navigation !== "push";
     }
     if (!hasSearch) return;
-    if (new TextEncoder().encode(query).length > 500) { fail("搜尋文字過長，請縮短後重試。"); return; }
+    if (new TextEncoder().encode(query).length > 500) { fail(tr("search_status_long", "搜尋文字過長，請縮短後重試。")); return; }
     const options = { query, page, limit: Number(root.dataset.pageSize) || 20,
       taxonomy: params.get("category") || params.get("tag") || "", taxonomyKind: params.has("category") ? "category" : params.has("tag") ? "tag" : "",
       year: Number(params.get("year")) || 0, month: Number(params.get("month")) || 0,
       author, pinned, sort };
-    status.textContent = "正在搜尋…";
+    status.textContent = tr("search_status_busy", "正在搜尋…");
     setState("loading");
     try {
       if (typeof Worker === "function" && !workerDisabled) {
@@ -300,7 +308,7 @@
       }
       const result = await localSearch(options);
       if (id === generation) show(result);
-    } catch { if (id === generation) fail("目前無法載入搜尋資料，請稍後重試。"); }
+    } catch { if (id === generation) fail(tr("search_status_err", "目前無法載入搜尋資料，請稍後重試。")); }
   }
   form.addEventListener("submit", event => { event.preventDefault(); if (!composing) run(1, "push"); });
   function edited(event) {
