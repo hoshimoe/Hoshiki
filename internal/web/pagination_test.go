@@ -11,7 +11,7 @@ import (
 func TestHomepagePaginationUsesSettingAndKeepsSearch(t *testing.T) {
 	s, db, _ := fixture(t)
 	s.cfg.SearchMode = "server" // Preserve explicit coverage of the compatibility mode.
-	if err := db.SetTheme(t.Context(), "operator", "lumen", "set-theme-lumen"); err != nil {
+	if err := db.SetTheme(t.Context(), "operator", "celestia", "set-theme-celestia"); err != nil {
 		t.Fatal(err)
 	}
 	for index := range 10 {

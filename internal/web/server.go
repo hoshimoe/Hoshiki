@@ -737,10 +737,40 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	p.ClientSearch = s.clientSearch()
 	p.SearchPageSize = reading.HomePageSize
 	if p.View != "admin" {
-		if err := s.applySiteLayout(r.Context(), r.URL.Path, &p); err != nil {
+		rawLayout, err := s.loadSiteLayout(r.Context())
+		if err != nil {
 			s.failure(w, r, err)
 			return
 		}
+		desiredLang, _ := preferredLanguage(r)
+		authoredLang := p.ActiveLanguage
+		authoredMatch := p.AuthoredLanguage
+		if !authoredMatch && desiredLang != "" && desiredLang != "original" {
+			if p.Entry != nil && len(p.Entry.Languages) > 1 && p.Entry.ActiveLanguage == desiredLang {
+				authoredLang = desiredLang
+				authoredMatch = true
+			} else {
+				for _, item := range p.Entries {
+					if len(item.Languages) > 1 && item.ActiveLanguage == desiredLang {
+						authoredLang = desiredLang
+						authoredMatch = true
+						break
+					}
+				}
+			}
+		}
+		uiLang := resolveUILanguage(r, rawLayout, authoredLang, authoredMatch)
+		p.UILanguage = uiLang
+		p.HTMLLang = htmlLangTag(uiLang)
+		if err := s.applySiteLayoutWith(r.Context(), r.URL.Path, rawLayout, &p); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+	} else {
+		p.UILanguage = defaultUILanguage
+		p.HTMLLang = htmlLangTag(defaultUILanguage)
+		p.UI = buildUIMessages(defaultUILanguage, nil)
+		p.ClientI18nJSON = buildClientI18nJSON(defaultUILanguage, p.UI)
 	}
 	p.ExternalNewTab = reading.OpenExternalNewTab
 	if selected := visitorPreferences(r, reading).OpenExternalNewTab; selected != nil {
@@ -783,7 +813,8 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	filterCommentAvatars(p.Comments, visitorConsent(r).ThirdPartyAvatars)
 	_, hasPrefsCookie := r.Cookie("hoshiki.preferences")
 	_, hasConsentCookie := r.Cookie("hoshiki.consent")
-	if hasPrefsCookie == nil || hasConsentCookie == nil {
+	_, hasLangCookie := r.Cookie("hoshiki.translation")
+	if hasPrefsCookie == nil || hasConsentCookie == nil || hasLangCookie == nil || r.URL.Query().Has("lang") {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Add("Vary", "Cookie")
 	}
@@ -800,7 +831,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	}
 	t, err := s.selectedTheme(r)
 	if p.View == "admin" {
-		t, _ = s.themes.Get("paper")
+		t, _ = s.themes.Get(defaultBuiltinThemeID)
 	}
 	if err != nil {
 		s.failure(w, r, err)
@@ -808,11 +839,11 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	}
 	if p.View == "search" {
 		switch t.Metadata().ID {
-		case "paper", "midnight", "lumen", "celestia", "forum":
+		case "celestia", "forum":
 		default:
 			// External themes may predate the search view. The core template
 			// guarantees a usable search shell without changing their contract.
-			t, _ = s.themes.Get("paper")
+			t, _ = s.themes.Get(defaultBuiltinThemeID)
 		}
 	}
 	if p.Entry != nil && len(p.Entry.Languages) > 1 {

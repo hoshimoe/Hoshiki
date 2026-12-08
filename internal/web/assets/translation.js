@@ -15,6 +15,17 @@
   };
   const cookieName = "hoshiki.translation";
   const preferenceKey = "hoshiki.translationLanguage";
+  const serverI18n = (() => {
+    try {
+      const raw = document.documentElement?.dataset?.i18n;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  })();
+  const hasServerUI = Boolean(serverI18n && serverI18n._lang);
 
   const flowBlocks =
     "h1,h2,h3,h4,h5,h6,p,summary,address,article,aside,blockquote,details,div,dl," +
@@ -279,17 +290,22 @@
       }
     }
     if (floatingToggle) {
+      const baseAria = serverI18n?.floating_lang_aria || "切換顯示語言";
       if (value) {
         floatingToggle.dataset.active = "true";
         const label = languageLabels[value] || value;
         const caption =
-          value === "zh" ? `切换显示语言（当前：${label}）` : `切換顯示語言（目前：${label}）`;
+          serverI18n?.floating_lang_aria
+            ? `${baseAria} (${label})`
+            : value === "zh"
+              ? `切换显示语言（当前：${label}）`
+              : `切換顯示語言（目前：${label}）`;
         floatingToggle.setAttribute("aria-label", caption);
         floatingToggle.setAttribute("title", caption);
       } else {
         delete floatingToggle.dataset.active;
-        floatingToggle.setAttribute("aria-label", "切換顯示語言");
-        floatingToggle.setAttribute("title", "切換顯示語言");
+        floatingToggle.setAttribute("aria-label", baseAria);
+        floatingToggle.setAttribute("title", baseAria);
       }
     }
     for (const option of floatingOptions) {
@@ -617,6 +633,7 @@
       if (
         !fromInit &&
         (new URLSearchParams(location.search).has("lang") ||
+          (hasServerUI && (initialCookieLanguage || serverI18n._lang !== "zh-Hant")) ||
           (initialCookieLanguage && hasServerMultilingualContent()))
       ) {
         reloadWithoutLangParam();
@@ -660,6 +677,34 @@
     }
 
     const local = chineseLocales.has(targetLanguage);
+
+    // Server-rendered UI i18n (all 5 built-in languages): reload cleanly on explicit selection
+    // so navigation, hero buttons, filters, sort controls, TOC, and native multilingual entries update immediately.
+    if (hasServerUI && !fromInit) {
+      if (serverI18n._lang !== targetLanguage || new URLSearchParams(location.search).has("lang")) {
+        setGlobalStatus(label);
+        if (persisted) {
+          reloadWithoutLangParam();
+        } else {
+          const nextURL = new URL(location.href);
+          nextURL.searchParams.set("lang", targetLanguage);
+          location.assign(nextURL.toString());
+        }
+        return;
+      }
+    }
+    if (hasServerUI && fromInit && !local && serverI18n._lang === targetLanguage) {
+      const uiNotice =
+        targetLanguage === "en"
+          ? `Site language: ${label}. Authored translations load automatically when available.`
+          : targetLanguage === "ja"
+            ? `表示言語：${label}。対応する多言語記事は自動で表示されます。`
+            : targetLanguage === "ko"
+              ? `표시 언어: ${label}. 다국어 버전이 있는 글은 자동으로 불러옵니다.`
+              : `已切換顯示語言（${label}）。`;
+      setGlobalStatus(uiNotice);
+      return;
+    }
     if (
       local &&
       !fromInit &&
@@ -1034,9 +1079,18 @@
     }
   });
 
-  // Auto-apply saved global translation preference from cookie on page load.
-  if (initialCookieLanguage && isSupportedLanguage(initialCookieLanguage) && preferencesAllowed()) {
-    setGlobalLanguage(initialCookieLanguage, { persist: false, fromInit: true });
+  // Auto-apply saved global translation preference from URL (?lang=) or cookie on page load.
+  const initialURLLang = (() => {
+    try {
+      const value = new URLSearchParams(location.search).get("lang") || "";
+      return supportedLanguages.has(value) ? value : "";
+    } catch {
+      return "";
+    }
+  })();
+  const activeInitLang = initialURLLang || (preferencesAllowed() ? initialCookieLanguage : "");
+  if (activeInitLang && isSupportedLanguage(activeInitLang)) {
+    setGlobalLanguage(activeInitLang, { persist: false, fromInit: true });
   }
 
   window.HoshikiTranslation = Object.freeze({

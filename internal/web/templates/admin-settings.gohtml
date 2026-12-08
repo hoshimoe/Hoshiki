@@ -102,8 +102,8 @@
       <footer class="hk-card__foot"><button id="reading-settings-save" class="hk-btn hk-btn--primary" type="button">保存文章數</button><button id="reading-settings-retry" type="button" class="hk-btn" data-settings-retry hidden>重新載入</button><p id="reading-settings-status" class="hk-form-status" role="status"></p></footer>
     </section>
     <form id="admin-site-layout-form" class="hk-layout-form" data-settings-card="site-layout" aria-labelledby="site-layout-title">
-      <div class="hk-section-title"><h2 id="site-layout-title">版面與導覽</h2>{{template "admin-settings-dirty" "site-layout-dirty"}}</div>
-      <fieldset class="hk-card"><legend class="hk-card__legend">首頁內容</legend>
+      <div class="hk-section-title"><h2 id="site-layout-title">版面、標語、快捷按鈕與多語言</h2>{{template "admin-settings-dirty" "site-layout-dirty"}}</div>
+      <fieldset class="hk-card"><legend class="hk-card__legend">站點文案與首頁設定</legend>
         <div class="hk-card__body hk-stack">
           <div class="hk-filters hk-filters--inline">
             <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋獨立頁面</span><input class="hk-input" id="site-layout-page-search" type="search" maxlength="160" placeholder="篩選頁面標題或網址" autocomplete="off"></label>
@@ -114,13 +114,35 @@
           <label class="hk-field"><span class="hk-field__label">首頁顯示</span><select class="hk-select" name="home_page_id" id="site-layout-home-page"><option value="">預設文章列表首頁</option></select></label>
           <p id="site-layout-home-hint" class="hk-field__hint" role="status"></p>
           <div class="hk-form-grid">
-            <label class="hk-field"><span class="hk-field__label">首頁標語（Kicker）</span><input class="hk-input" name="hero_kicker" maxlength="240" placeholder="留空則不顯示（預設個人部落格樣式才顯示）"></label>
-            <label class="hk-field"><span class="hk-field__label">列表區標題</span><input class="hk-input" name="feed_heading" maxlength="160" placeholder="例如：最新主題、最新公告"></label>
+            <label class="hk-field"><span class="hk-field__label">站點名稱</span><input class="hk-input" name="site_title" maxlength="200" placeholder="留空則沿用伺服器設定檔站名"></label>
+            <label class="hk-field"><span class="hk-field__label">站點副標題（Tagline）</span><input class="hk-input" name="site_tagline" maxlength="240" placeholder="選填，供頁面標題與簡介使用"></label>
+          </div>
+          <label class="hk-field"><span class="hk-field__label">首頁標語／站點簡介</span><textarea class="hk-textarea" name="site_description" rows="2" maxlength="600" placeholder="留空則沿用伺服器設定檔標語（例如：清夜澄明，以筆觀星…）"></textarea><span class="hk-field__hint">顯示在首頁主標題下方與分享摘要；留空時回退至設定檔 description。</span></label>
+          <div class="hk-form-grid">
+            <label class="hk-field"><span class="hk-field__label">首頁眉標（Kicker）</span><input class="hk-input" name="hero_kicker" maxlength="240" placeholder="例如：官方社群與支援中心（留空依主題預設）"></label>
+            <label class="hk-field"><span class="hk-field__label">文章列表標題</span><input class="hk-input" name="feed_heading" maxlength="160" placeholder="例如：文章、最新主題、最新公告"></label>
           </div>
           <label class="hk-check"><input type="checkbox" name="hide_brand_seal"><span>隱藏品牌「星記」朱印標記（適合論壇、幫助中心或品牌站）</span></label>
-          <div class="hk-field"><span class="hk-field__label">首頁快速連結按鈕</span><span class="hk-field__hint">取代預設的搜尋／歸檔／關於／RSS 快捷按鈕；可連結到站內板塊或頁面。</span></div>
+          <details class="hk-i18n-fold" id="site-layout-copy-i18n">
+            <summary class="hk-i18n-fold__summary">站點文案多語言翻譯（繁體／简体／English／日本語／한국어）</summary>
+            <div class="hk-i18n-fold__body hk-stack">
+              <p class="hk-field__hint">為不同顯示語言填寫對應的站名、首頁標語、眉標、列表標題、頂部品牌與頁尾文字；留空則自動回退預設值或內建常見詞彙翻譯。</p>
+              <div class="hk-lang-tabs" id="site-layout-copy-lang-tabs" role="tablist" aria-label="站點文案翻譯語言"></div>
+              <div id="site-layout-copy-lang-fields" class="hk-form-grid"></div>
+            </div>
+          </details>
+        </div>
+      </fieldset>
+      <fieldset class="hk-card"><legend class="hk-card__legend">首頁快捷按鈕</legend>
+        <div class="hk-card__body hk-stack">
+          <label class="hk-check"><input type="checkbox" name="hero_links_enabled" checked><span>在首頁標語下方顯示快捷按鈕列</span></label>
+          <p class="hk-field__hint">設定首頁有哪些快捷按鈕、圖示與導航目標（支援內建功能、站內獨立頁面與自訂網址）；若清單留空且啟用顯示，站前會自動恢復預設四按鈕（搜尋、歸檔、關於、RSS）。</p>
+          <div class="hk-preset-row" id="site-layout-hero-presets" aria-label="快速加入常用首頁按鈕"></div>
           <div id="site-layout-hero-links" class="hk-nav-editor" data-layout-links="hero"></div>
-          <div class="hk-row"><button type="button" id="site-layout-add-hero-link" class="hk-btn hk-btn--sm">新增首頁快速連結</button></div>
+          <div class="hk-row">
+            <button type="button" id="site-layout-add-hero-link" class="hk-btn hk-btn--sm">新增首頁快捷按鈕</button>
+            <button type="button" id="site-layout-reset-hero-links" class="hk-btn hk-btn--sm hk-btn--ghost">還原預設四按鈕</button>
+          </div>
         </div>
       </fieldset>
       <fieldset class="hk-card"><legend class="hk-card__legend">頂部導覽列</legend>
@@ -137,6 +159,23 @@
           <label class="hk-field"><span class="hk-field__label">頁尾文字</span><textarea class="hk-textarea" name="footer_text" rows="2" maxlength="4000" placeholder="例如：© 作者名"></textarea></label>
           <div id="site-layout-footer-links" class="hk-nav-editor" data-layout-links="footer"></div>
           <div class="hk-row"><button type="button" id="site-layout-add-footer-link" class="hk-btn hk-btn--sm">新增頁尾項目</button></div>
+        </div>
+      </fieldset>
+      <fieldset class="hk-card"><legend class="hk-card__legend">介面欄位與分類多語言自訂</legend>
+        <div class="hk-card__body hk-stack">
+          <p class="hk-field__hint">前台所有可見介面（導覽、排序篩選、文章目錄、搜尋、留言、外觀與分頁）皆已內建五語系即時切換；在此可檢視內建預設翻譯，或為任意語言覆寫排序欄、目錄標題與分類名稱。</p>
+          <div class="hk-row hk-row--between">
+            <div class="hk-lang-tabs" id="site-layout-ui-lang-tabs" role="tablist" aria-label="介面翻譯語言"></div>
+            <button type="button" id="site-layout-ui-lang-reset" class="hk-btn hk-btn--sm hk-btn--ghost">清除目前語言覆寫</button>
+          </div>
+          <details class="hk-i18n-fold" id="site-layout-ui-catalog-fold">
+            <summary class="hk-i18n-fold__summary">排序框、文章目錄、搜尋與介面文案覆寫</summary>
+            <div id="site-layout-ui-labels" class="hk-i18n-fold__body hk-stack"></div>
+          </details>
+          <details class="hk-i18n-fold" id="site-layout-taxonomy-i18n-fold">
+            <summary class="hk-i18n-fold__summary">分類名稱多語言翻譯</summary>
+            <div id="site-layout-taxonomy-labels" class="hk-i18n-fold__body hk-form-grid"></div>
+          </details>
         </div>
       </fieldset>
       <datalist id="site-layout-group-suggestions"></datalist>

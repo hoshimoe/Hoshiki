@@ -94,7 +94,7 @@ func pageTemplateOptions(selected theme.Theme, friendsEnabled bool) []pageTempla
 
 func supportsPageTemplates(metadata theme.Metadata) bool {
 	switch metadata.ID {
-	case "celestia", "lumen", "paper", "midnight", "forum":
+	case "celestia", "forum":
 		return true
 	}
 	return metadata.PageTemplates != nil

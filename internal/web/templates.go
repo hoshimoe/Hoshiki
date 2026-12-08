@@ -44,6 +44,19 @@ type entryView struct {
 	ActiveLanguage  string
 	Languages       []entryLanguageOption
 	AvailableLangs  string
+	UI              map[string]string
+}
+
+func (e entryView) T(key string) string {
+	if e.UI != nil {
+		if v, ok := e.UI[key]; ok {
+			return v
+		}
+	}
+	if v, ok := defaultUIStrings[defaultUILanguage][key]; ok {
+		return v
+	}
+	return key
 }
 type notice struct {
 	Title string
@@ -144,6 +157,10 @@ type page struct {
 	IndependentCommentPage                                                     bool
 	ActiveLanguage                                                             string
 	AuthoredLanguage                                                           bool
+	UILanguage                                                                 string
+	HTMLLang                                                                   string
+	UI                                                                         map[string]string
+	ClientI18nJSON                                                             string
 }
 
 // The built-in themes share one page template; each differs only in its stylesheets.

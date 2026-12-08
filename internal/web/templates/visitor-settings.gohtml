@@ -1,22 +1,22 @@
 {{define "visitor-settings"}}
 <section class="reading settings-page" id="visitor-settings">
-  <header><h1 id="visitor-settings-title">閱讀設定</h1><p>依照你的習慣調整閱讀方式。這些偏好會套用於目前的瀏覽器。</p></header>
-  <section class="settings-section" id="{{if eq .View "settings"}}privacy{{else}}settings-privacy{{end}}" data-settings-privacy><h2>Cookie 與偏好</h2>
+  <header><h1 id="visitor-settings-title">{{.T "settings_title"}}</h1><p>{{.T "settings_desc"}}</p></header>
+  <section class="settings-section" id="{{if eq .View "settings"}}privacy{{else}}settings-privacy{{end}}" data-settings-privacy><h2>{{.T "settings_cookie_h"}}</h2>
     <form id="cookie-preferences-form">
-      <label class="check"><input type="checkbox" checked disabled>必要項目</label><p class="muted">維持登入與記住你的 Cookie 選擇。</p>
-      <label class="check"><input name="preferences" type="checkbox" checked>記住外觀與閱讀偏好</label><p class="muted">下次造訪時沿用這個瀏覽器的選擇。</p>
-      <label class="check"><input name="third_party_avatars" type="checkbox" checked>顯示頭像</label><p class="muted">顯示留言者頭像；Gravatar 由本站代理與快取，瀏覽器不會直接連線 Gravatar。</p>
-      <button type="submit">保存 Cookie 選擇</button><p id="cookie-preferences-status" class="form-status" role="status"></p>
+      <label class="check"><input type="checkbox" checked disabled>{{.T "settings_req"}}</label><p class="muted">{{.T "settings_req_desc"}}</p>
+      <label class="check"><input name="preferences" type="checkbox" checked>{{.T "settings_pref"}}</label><p class="muted">{{.T "settings_pref_desc"}}</p>
+      <label class="check"><input name="third_party_avatars" type="checkbox" checked>{{.T "settings_avatar"}}</label><p class="muted">{{.T "settings_avatar_desc"}}</p>
+      <button type="submit">{{.T "settings_cookie_save"}}</button><p id="cookie-preferences-status" class="form-status" role="status"></p>
     </form>
   </section>
-  <section class="settings-section"><h2>外觀</h2><p>選擇日間、夜間，或跟隨裝置的外觀設定。</p>{{template "appearance" .}}</section>
+  <section class="settings-section"><h2>{{.T "settings_look_h"}}</h2><p>{{.T "settings_look_desc"}}</p>{{template "appearance" .}}</section>
   <section class="settings-section" data-global-translation>
-    <h2>語言與翻譯</h2>
-    <p>設定全站顯示語言，並以 Cookie 記住。簡繁轉換在站內本機完成；其他語言需瀏覽器支援內建翻譯。</p>
+    <h2>{{.T "settings_lang_h"}}</h2>
+    <p>{{.T "settings_lang_desc"}}</p>
     <form class="visitor-translation-form" data-global-translation-form>
-      <label>全站顯示語言
+      <label>{{.T "settings_lang_label"}}
         <select name="translation_language" data-global-translation-select translate="no">
-          <option value="">原文（預設）</option>
+          <option value="">{{.T "floating_lang_orig"}}</option>
           <option value="zh-Hant">繁體中文</option>
           <option value="zh">简体中文</option>
           <option value="en">English</option>
@@ -28,23 +28,23 @@
     </form>
   </section>
   <form id="visitor-reading-settings">
-    <fieldset><legend>連結與留言</legend>
-      <label>外部連結<select name="open_external_new_tab" disabled><option value="">使用網站預設</option></select></label>
+    <fieldset><legend>{{.T "settings_links_h"}}</legend>
+      <label>{{.T "settings_ext_link"}}<select name="open_external_new_tab" disabled><option value="">{{.T "settings_use_default"}}</option></select></label>
       <p class="muted" data-setting-note="open_external_new_tab"></p>
-      <label>留言串順序<select name="comment_order" disabled><option value="">使用網站預設</option></select></label>
+      <label>{{.T "settings_comment_ord"}}<select name="comment_order" disabled><option value="">{{.T "settings_use_default"}}</option></select></label>
       <p class="muted" data-setting-note="comment_order"></p>
     </fieldset>
-    {{if .FriendsEnabled}}<fieldset><legend>友人帳</legend>
-      <label>排序方式<select name="links_sort" disabled><option value="">使用網站預設</option></select></label>
+    {{if .FriendsEnabled}}<fieldset><legend>{{.T "friends_title"}}</legend>
+      <label>{{.T "settings_links_sort"}}<select name="links_sort" disabled><option value="">{{.T "settings_use_default"}}</option></select></label>
       <p class="muted" data-setting-note="links_sort"></p>
-      <label>排列順序<select name="links_direction" disabled><option value="">使用網站預設</option></select></label>
+      <label>{{.T "settings_links_dir"}}<select name="links_direction" disabled><option value="">{{.T "settings_use_default"}}</option></select></label>
       <p class="muted" data-setting-note="links_direction"></p>
-      <label>顯示分類<select name="links_category" disabled><option value="">所有分類</option></select></label>
+      <label>{{.T "settings_links_cat"}}<select name="links_category" disabled><option value="">{{.T "friends_all_cats"}}</option></select></label>
       <p class="muted" data-setting-note="links_category"></p>
     </fieldset>{{end}}
-    <p id="visitor-settings-status" class="form-status" role="status">正在讀取設定…</p>
-    <button id="visitor-settings-reset" class="secondary" type="button">恢復網站預設</button>
+    <p id="visitor-settings-status" class="form-status" role="status">{{.T "settings_loading"}}</p>
+    <button id="visitor-settings-reset" class="secondary" type="button">{{.T "settings_reset"}}</button>
   </form>
-  <section class="settings-section" id="visitor-account"><h2>帳號與通知</h2><p id="visitor-account-status" role="status">正在確認登入狀態…</p><div id="visitor-account-actions" class="form-actions"></div><div id="visitor-account-preferences"></div></section>
+  <section class="settings-section" id="visitor-account"><h2>{{.T "settings_account_h"}}</h2><p id="visitor-account-status" role="status">{{.T "settings_account_chk"}}</p><div id="visitor-account-actions" class="form-actions"></div><div id="visitor-account-preferences"></div></section>
 </section>
 {{end}}

@@ -6,18 +6,30 @@
     lock.name = "darkreader-lock";
     document.head.append(lock);
   }
+  const _i18n = (() => {
+    try { return JSON.parse(document.documentElement.dataset.i18n || "{}"); } catch { return {}; }
+  })();
+  const tr = (key, fallback) => _i18n[key] || fallback;
+  const trf = (key, fallback, ...args) => {
+    let i = 0;
+    return tr(key, fallback).replace(/%[ds]/g, () => String(args[i++] ?? ""));
+  };
   const storageKey = "hoshiki.colorMode";
   const bloomStorageKey = "hoshiki.bloom";
   const modes = ["light", "dark", "auto"];
   const blooms = ["astral", "lilac", "rose", "sky", "peach", "mint"];
-  const labels = { light: "日間", dark: "夜間", auto: "跟隨系統" };
+  const labels = {
+    light: tr("appearance_light", "日間"),
+    dark: tr("appearance_dark", "夜間"),
+    auto: tr("appearance_auto", "跟隨系統"),
+  };
   const bloomLabels = {
-    astral: "星穹",
-    lilac: "暮紫",
-    rose: "緋櫻",
-    sky: "晴空",
-    peach: "朝霞",
-    mint: "翠微",
+    astral: tr("bloom_astral", "星穹"),
+    lilac: tr("bloom_lilac", "暮紫"),
+    rose: tr("bloom_rose", "緋櫻"),
+    sky: tr("bloom_sky", "晴空"),
+    peach: tr("bloom_peach", "朝霞"),
+    mint: tr("bloom_mint", "翠微"),
   };
   const icons = { light: "☀", dark: "☾", auto: "◐" };
   const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -47,7 +59,6 @@
   function defaultBloomForTheme() {
     const theme = document.body?.dataset?.theme || "";
     if (theme === "celestia") return "astral";
-    if (theme === "lumen") return "lilac";
     return "";
   }
 
@@ -105,8 +116,8 @@
       if (label) label.textContent = labels[mode];
       else trigger.textContent = labels[mode];
       if (icon) icon.textContent = icons[mode];
-      trigger.setAttribute("aria-label", "外觀，目前" + labels[mode]);
-      trigger.title = "選擇外觀";
+      trigger.setAttribute("aria-label", trf("appearance_aria", "外觀，目前%s", labels[mode]));
+      trigger.title = tr("appearance_title", "選擇外觀");
       for (const option of selector.querySelectorAll("[data-color-option]")) {
         option.setAttribute(
           "aria-checked",
@@ -189,7 +200,7 @@
     }
     if (!menu.id) menu.id = "appearance-menu-" + ++generatedID;
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "外觀模式");
+    menu.setAttribute("aria-label", tr("appearance_menu", "外觀模式"));
     trigger.type = "button";
     trigger.setAttribute("aria-haspopup", "menu");
     trigger.setAttribute("aria-controls", menu.id);

@@ -91,7 +91,7 @@ const (
 )
 
 func Defaults() Config {
-	return Config{Listen: "127.0.0.1:26820", PublicURL: "http://localhost:26820", Title: "Hoshiki", Author: "Hoshi", Timezone: "Asia/Taipei", DatabasePath: "data/hoshiki.db", MediaDir: "data/media", Theme: "paper", HomePageSize: 7, SearchMode: "client", SingleNode: true, Development: true, SessionIdleMinutes: DefaultSessionIdleMinutes, SessionAbsoluteHours: DefaultSessionAbsoluteHours, OIDC: OIDC{Scopes: []string{"openid", "profile", "offline_access"}}, Secrets: Secrets{TokenKeyVersion: "v1"}}
+	return Config{Listen: "127.0.0.1:26820", PublicURL: "http://localhost:26820", Title: "Hoshiki", Author: "Hoshi", Timezone: "Asia/Taipei", DatabasePath: "data/hoshiki.db", MediaDir: "data/media", Theme: "celestia", HomePageSize: 7, SearchMode: "client", SingleNode: true, Development: true, SessionIdleMinutes: DefaultSessionIdleMinutes, SessionAbsoluteHours: DefaultSessionAbsoluteHours, OIDC: OIDC{Scopes: []string{"openid", "profile", "offline_access"}}, Secrets: Secrets{TokenKeyVersion: "v1"}}
 }
 
 func decodeFile(path string, out any) error {

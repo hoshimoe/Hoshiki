@@ -72,7 +72,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	look := page{}
 	chosen, err := s.selectedTheme(r)
 	if err != nil || chosen == nil {
-		chosen, _ = s.themes.Get("paper")
+		chosen, _ = s.themes.Get(defaultBuiltinThemeID)
 	}
 	if chosen != nil {
 		setThemeFields(&look, chosen)

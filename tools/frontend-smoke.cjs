@@ -1581,7 +1581,7 @@ async function testCommentLoginReturnAndSessionExpiry() {
 async function testVisitorReadingPolicyWithoutFriendsModule() {
   const assert = require("node:assert/strict");
   const htmlWithoutFriends = templateFixture("visitor-settings").replace(
-    /<fieldset><legend>友人帳<\/legend>[\s\S]*?<\/fieldset>/,
+    /<fieldset><legend>[^<]*<\/legend>[\s\S]*?links_sort[\s\S]*?<\/fieldset>/,
     "",
   );
   assert.doesNotMatch(htmlWithoutFriends, /links_sort|友人帳/);

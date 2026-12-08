@@ -168,7 +168,110 @@ async function mediaGroupsAndMultiPackStickersAndDisabledModules() {
   }
 }
 
+async function siteLayoutTaglineHeroButtonsAndI18nOverrides() {
+  const h = await boot({
+    classic: true,
+    hash: "#/settings/home",
+    routes(api) {
+      api.on("GET", "/api/v1/admin/reading-settings", () => ({
+        home_page_size: 7,
+        archive_sort: "date",
+        archive_direction: "desc",
+        links_page_size: 24,
+        open_external_new_tab: false,
+        allow_external_target_override: true,
+        comment_order: "oldest",
+        allowed_comment_orders: ["oldest", "newest"],
+        links_sort: "name",
+        links_direction: "asc",
+        allowed_links_sorts: ["name"],
+        allow_links_direction_override: true,
+        allow_links_category_filter: true,
+        gravatar_enabled: false,
+      }));
+      api.on("GET", "/api/v1/admin/page-options", () => ({ items: [], total: 0, page: 1, page_size: 30 }));
+      api.on("GET", "/api/v1/admin/site-layout", () => ({
+        layout: {
+          revision: 5,
+          header_enabled: true,
+          header_title: "Hoshiki",
+          header_links: [{ label: "文章", url: "/" }],
+          footer_enabled: true,
+          footer_text: "© Hoshiki",
+          footer_links: [],
+          hero_links: [
+            { label: "搜尋", url: "/search", icon: "search" },
+            { label: "歸檔", url: "/archives/", icon: "archive" },
+          ],
+        },
+        defaults: {
+          site_title: "Hoshiki",
+          site_tagline: "",
+          site_description: "清夜澄明，以筆觀星。隨手記下程式、生活與一些想法。",
+          friends_enabled: true,
+        },
+        ui_catalog: [
+          { key: "sort_priority", group: "列表與排序篩選", label: "排序「置頂與優先級」", defaults: { "zh-Hant": "置頂與優先級", en: "Pinned & priority" } },
+          { key: "toc_title", group: "文章閱讀與目錄", label: "目錄標題「文章目錄」", defaults: { "zh-Hant": "文章目錄", en: "Table of Contents" } },
+        ],
+        taxonomies: [{ id: "t1", kind: "category", slug: "tech", name: "技術" }],
+        common_labels: { 歸檔: { en: "Archives", ja: "アーカイブ" }, 技術: { en: "Tech", ja: "技術" } },
+        languages: ["zh-Hant", "zh", "en", "ja", "ko"],
+      }));
+      api.on("PUT", "/api/v1/admin/site-layout", (r) => ({ layout: { ...r.body, revision: 6 } }));
+    },
+  });
+  try {
+    const form = h.$("#admin-site-layout-form");
+    assert.ok(form, "site layout form should exist");
+    const descField = form.elements.namedItem("site_description");
+    assert.match(descField.placeholder, /清夜澄明/, "config description should appear as placeholder");
+
+    // Edit homepage description/slogan and English copy translation.
+    h.type(descField, "新的站點標語：記錄想法與靈感。");
+    const enCopyDesc = form.querySelector('[data-copy-tr-field="site_description"][data-copy-tr-lang="en"]');
+    assert.ok(enCopyDesc, "English copy description input should exist");
+    h.type(enCopyDesc, "New English slogan for notes.");
+
+    // Click quick-add preset button (+ 關於) for hero links and add custom English label.
+    const aboutPreset = form.querySelector('[data-hero-preset="about"]');
+    assert.ok(aboutPreset, "hero preset button for about should exist");
+    h.click(aboutPreset);
+    const heroRows = h.$$("#site-layout-hero-links .hk-nav-item");
+    assert.equal(heroRows.length, 3, "hero links should have 3 rows after preset click");
+    const aboutEnLabel = heroRows[2].querySelector('[data-link-label-lang="en"]');
+    h.type(aboutEnLabel, "About Me");
+
+    // Override UI label (sort_priority) and category name (tech) in English.
+    const sortInput = form.querySelector('[data-ui-label-key="sort_priority"][data-ui-label-lang="en"]');
+    assert.ok(sortInput, "UI label override input for sort_priority should exist");
+    h.type(sortInput, "Featured First");
+    const taxInput = form.querySelector('[data-tax-slug="tech"][data-tax-lang="en"]');
+    assert.ok(taxInput, "Taxonomy translation input for tech should exist");
+    h.type(taxInput, "Engineering");
+
+    h.submit(form);
+    await settle();
+
+    const saved = h.api.last("PUT", "/api/v1/admin/site-layout").body;
+    assert.equal(saved.site_description, "新的站點標語：記錄想法與靈感。");
+    assert.equal(saved.hero_links_enabled, true);
+    assert.equal(saved.hero_links.length, 3);
+    assert.equal(saved.hero_links[2].url, "/about/");
+    assert.equal(saved.hero_links[2].icon, "about");
+    assert.equal(saved.hero_links[2].labels.en, "About Me");
+    assert.equal(saved.translations.en.site_description, "New English slogan for notes.");
+    assert.equal(saved.ui_labels.en.sort_priority, "Featured First");
+    assert.equal(saved.taxonomy_labels.tech.en, "Engineering");
+    h.assertNoErrors();
+    h.api.assertNoUnexpected();
+  } finally {
+    h.close();
+  }
+}
+
 run({
   editorPasteUploadsAtCursorAndMultilingualAutoSlug,
   mediaGroupsAndMultiPackStickersAndDisabledModules,
+  siteLayoutTaglineHeroButtonsAndI18nOverrides,
 });

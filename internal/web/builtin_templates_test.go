@@ -22,7 +22,7 @@ func TestBuiltinTemplatesPreserveInteractiveContracts(t *testing.T) {
 		Entry: store.Entry{ID: "post", Kind: "post", Title: "Post", AllowComments: true, PublishedAt: time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)},
 		URL:   "/posts/post", Date: "2026-11-19", HTML: template.HTML(`<h2 id="section">Section</h2><p>Body</p>`),
 	}
-	for _, themeID := range []string{"celestia", "paper", "midnight", "lumen"} {
+	for _, themeID := range []string{"celestia", "forum"} {
 		t.Run(themeID, func(t *testing.T) {
 			bundle, ok := registry.Get(themeID)
 			if !ok {
@@ -97,7 +97,7 @@ func TestBuiltinTemplatesPreserveInteractiveContracts(t *testing.T) {
 
 func TestLoginWearsTheSelectedThemeBeforeItsOwnStyles(t *testing.T) {
 	s, _ := adminSignInFixture(t)
-	for _, id := range []string{"paper", "midnight", "lumen", "celestia"} {
+	for _, id := range []string{"celestia", "forum"} {
 		t.Run(id, func(t *testing.T) {
 			if err := s.db.SetTheme(t.Context(), "operator", id, "login-theme-"+id); err != nil {
 				t.Fatal(err)

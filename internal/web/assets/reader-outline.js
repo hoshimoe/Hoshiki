@@ -1,4 +1,12 @@
 (() => {
+  const _i18n = (() => {
+    try { return JSON.parse(document.documentElement.dataset.i18n || "{}"); } catch { return {}; }
+  })();
+  const tr = (key, fallback) => _i18n[key] || fallback;
+  const trf = (key, fallback, ...args) => {
+    let i = 0;
+    return tr(key, fallback).replace(/%[ds]/g, () => String(args[i++] ?? ""));
+  };
   for (const outline of document.querySelectorAll("[data-reader-outline]")) {
     const article = outline.closest("[data-article-translation]") || outline.closest("article");
     const body = article?.querySelector("[data-translation-root], .prose");
@@ -30,19 +38,19 @@
       sheet = document.createElement("dialog");
       sheet.className = "reader-outline-sheet";
       sheet.dataset.readerOutlineSheet = "";
-      sheet.setAttribute("aria-label", "文章目錄");
+      sheet.setAttribute("aria-label", tr("toc_title", "文章目錄"));
       const head = document.createElement("header");
       head.className = "reader-outline-sheet-head";
       const title = document.createElement("strong");
-      title.textContent = "文章目錄";
+      title.textContent = tr("toc_title", "文章目錄");
       const close = document.createElement("button");
       close.type = "button";
       close.className = "reader-outline-sheet-close";
-      close.setAttribute("aria-label", "關閉文章目錄");
+      close.setAttribute("aria-label", tr("toc_close_aria", "關閉文章目錄"));
       close.textContent = "×";
       head.append(title, close);
       const nav = document.createElement("nav");
-      nav.setAttribute("aria-label", "文章章節");
+      nav.setAttribute("aria-label", tr("toc_nav_aria", "文章章節"));
       sheetList = document.createElement("ol");
       nav.append(sheetList);
       sheet.append(head, nav);
@@ -53,7 +61,7 @@
       jumpButton.className = "floating-control";
       jumpButton.dataset.readerOutlineJump = "";
       jumpButton.hidden = true;
-      jumpButton.setAttribute("aria-label", "開啟文章目錄");
+      jumpButton.setAttribute("aria-label", tr("toc_open_aria", "開啟文章目錄"));
       jumpButton.setAttribute("aria-haspopup", "dialog");
       const svgNS = "http://www.w3.org/2000/svg";
       const icon = document.createElementNS(svgNS, "svg");
@@ -64,7 +72,7 @@
       path.setAttribute("d", "M4 6h16M4 12h12M4 18h16");
       icon.append(path);
       const label = document.createElement("span");
-      label.textContent = "目錄";
+      label.textContent = tr("toc_button", "目錄");
       jumpButton.append(icon, label);
       floating.prepend(jumpButton);
 
@@ -218,7 +226,7 @@
       outline.hidden = headings.length < 2;
       list.replaceChildren();
       const count = outline.querySelector("[data-reader-outline-count]");
-      if (count) count.textContent = `${headings.length} 節`;
+      if (count) count.textContent = trf("toc_count", "%d 節", headings.length);
       if (outline.hidden) {
         scheduleLayout();
         return;

@@ -1,6 +1,18 @@
 const initialized = new WeakSet();
 let sequence = 0;
 
+function i18nFor(doc) {
+  try {
+    return JSON.parse(doc?.documentElement?.dataset?.i18n || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function trDoc(doc, key, fallback) {
+  return i18nFor(doc)[key] || fallback;
+}
+
 const languageNames = {
   cpp: "C++",
   "c++": "C++",
@@ -116,7 +128,7 @@ function attachCopyHandler(block, button, status, getActivePre) {
     resetTimer = undefined;
     if (busy) return;
     block.dataset.codeCopyState = "ready";
-    button.textContent = "複製";
+    button.textContent = trDoc(document, "code_copy", "複製");
     status.textContent = "";
   }
 
@@ -129,25 +141,25 @@ function attachCopyHandler(block, button, status, getActivePre) {
     status.textContent = "";
     block.dataset.codeCopyState = "copying";
     button.setAttribute("aria-busy", "true");
-    button.textContent = "複製中…";
+    button.textContent = trDoc(document, "code_copy", "複製") + "…";
     // Read only the original pre, never the toolbar or visual line layout.
     const value = pre.textContent;
     try {
       if (typeof navigator.clipboard?.writeText !== "function") throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(value);
       block.dataset.codeCopyState = "copied";
-      button.textContent = "已複製";
-      status.textContent = "已複製程式碼。";
+      button.textContent = trDoc(document, "code_copied", "已複製");
+      status.textContent = trDoc(document, "code_copied", "已複製程式碼。");
       resetTimer = window.setTimeout(() => {
         if (!block.isConnected) return;
         block.dataset.codeCopyState = "ready";
-        button.textContent = "複製";
+        button.textContent = trDoc(document, "code_copy", "複製");
         status.textContent = "";
       }, 3000);
     } catch {
       const selected = selectCode(pre);
       block.dataset.codeCopyState = selected ? "manual" : "error";
-      button.textContent = "手動複製";
+      button.textContent = trDoc(document, "code_copy_fail", "手動複製");
       status.textContent = selected
         ? "未能自動複製，已選取程式碼。請按 Ctrl+C／⌘C，或使用系統的複製選單。"
         : "未能自動複製，請選取程式碼，再使用系統的複製選單。";
@@ -185,8 +197,8 @@ function createCardChrome(document) {
   button.type = "button";
   button.className = "code-copy-button";
   button.dataset.codeCopyButton = "";
-  button.textContent = "複製";
-  button.setAttribute("aria-label", "複製程式碼");
+  button.textContent = trDoc(document, "code_copy", "複製");
+  button.setAttribute("aria-label", trDoc(document, "code_copy", "複製程式碼"));
   bar.append(meta, button);
 
   const status = document.createElement("p");

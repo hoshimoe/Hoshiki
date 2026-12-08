@@ -118,7 +118,7 @@ func uploadedTestEmote(t *testing.T, response *httptest.ResponseRecorder) emoteC
 
 func TestEmoteCatalogDefaultSourcesAndNonemptyGroups(t *testing.T) {
 	s, db, _ := fixture(t)
-	if err := db.SetTheme(t.Context(), "operator", "paper", store.ID()); err != nil {
+	if err := db.SetTheme(t.Context(), "operator", "forum", store.ID()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.SetEmotePackName(t.Context(), "reader", false, "尚未上傳的貼圖包", store.ID()); err != nil {
@@ -151,7 +151,7 @@ func TestEmoteCatalogDefaultSourcesAndNonemptyGroups(t *testing.T) {
 	if len(expected) != 0 {
 		t.Fatal("missing default groups", expected)
 	}
-	if err := db.SetTheme(t.Context(), "operator", "lumen", store.ID()); err != nil {
+	if err := db.SetTheme(t.Context(), "operator", "celestia", store.ID()); err != nil {
 		t.Fatal(err)
 	}
 	groups = testEmoteCatalog(t, s)
@@ -164,7 +164,7 @@ func TestEmoteCatalogDefaultSourcesAndNonemptyGroups(t *testing.T) {
 			t.Fatal("empty group", group.ID)
 		}
 		if group.ID == "theme" {
-			found = group.Source == "theme" && group.Label == "Lumen 流光" && len(group.Items) == 2
+			found = group.Source == "theme" && group.Label == "Celestia 星穹" && len(group.Items) == 3
 		}
 	}
 	if !found {
