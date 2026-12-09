@@ -55,6 +55,18 @@ func ParseFeed(raw []byte, feedURL *url.URL, maxItems int, maxAgeDays int, now t
 		return ParsedFeed{}, err
 	}
 
+	// Detect whether this feed provides real publication timestamps. Static-site
+	// generators like Hugo emit utility pages (/search/, /friends/) with year 0001
+	// or empty dates alongside dated posts; dropping undated entries when the feed
+	// has dated items prevents utility pages from masquerading as "just published".
+	hasDatedItems := false
+	for _, item := range parsed.Items {
+		if isValidFeedTime(item.PublishedAt) {
+			hasDatedItems = true
+			break
+		}
+	}
+
 	// Normalize, sanitize, deduplicate, filter age, and sort newest-first.
 	seen := map[string]bool{}
 	cutoff := time.Time{}
@@ -85,7 +97,10 @@ func ParseFeed(raw []byte, feedURL *url.URL, maxItems int, maxAgeDays int, now t
 		seen[dedupKey] = true
 
 		pub := item.PublishedAt.UTC()
-		if pub.IsZero() {
+		if !isValidFeedTime(pub) {
+			if hasDatedItems {
+				continue
+			}
 			pub = now
 		} else if pub.After(futureLimit) {
 			pub = now
@@ -128,6 +143,13 @@ func ParseFeed(raw []byte, feedURL *url.URL, maxItems int, maxAgeDays int, now t
 	parsed.Title = truncateRunes(collapseWhitespace(stripHTML(parsed.Title)), 120)
 	parsed.Items = clean
 	return parsed, nil
+}
+
+func isValidFeedTime(t time.Time) bool {
+	if t.IsZero() {
+		return false
+	}
+	return t.UTC().Year() >= 1990
 }
 
 func resolveFeedItemURL(raw string, base *url.URL) string {

@@ -118,6 +118,18 @@ func TestParseFeedFormatsAndSanitization(t *testing.T) {
 	if err != nil || len(p3.Items) != 1 || p3.Items[0].Summary != "Hello JSON" {
 		t.Fatalf("JSON Feed parse failed: %+v %v", p3, err)
 	}
+
+	// Hugo-style RSS with year-0001 undated utility pages alongside dated posts:
+	// undated utility entries must be dropped rather than promoted to "now".
+	hugoRSS := `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Hugo Blog</title>
+	  <item><title>Real Post</title><link>https://hugo.example.org/p/real/</link><pubDate>Sun, 22 Nov 2026 02:01:49 +0800</pubDate></item>
+	  <item><title>Search</title><link>https://hugo.example.org/search/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate></item>
+	  <item><title>Friends</title><link>https://hugo.example.org/friends/</link></item>
+	</channel></rss>`
+	p4, err := ParseFeed([]byte(hugoRSS), base, 5, 0, now)
+	if err != nil || len(p4.Items) != 1 || p4.Items[0].Title != "Real Post" {
+		t.Fatalf("Hugo undated utility items should be filtered out: %+v %v", p4, err)
+	}
 }
 
 func TestCrawlSourceFourStatesAndProxy(t *testing.T) {
