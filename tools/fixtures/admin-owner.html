@@ -663,7 +663,7 @@
           <label class="hk-field"><span class="hk-field__label">名稱</span><input class="hk-input" name="name" required maxlength="400" autocomplete="off"></label>
           <label class="hk-field"><span class="hk-field__label">網站網址</span><input class="hk-input" name="url" type="url" required maxlength="4096" placeholder="https://example.com"></label>
           <label class="hk-field"><span class="hk-field__label">分類</span><input class="hk-input" name="category" maxlength="400" list="admin-link-categories" autocomplete="off"></label>
-          <label class="hk-field"><span class="hk-field__label">排序權重</span><input class="hk-input" name="sort_order" type="number" step="1" value="0"></label>
+          <label class="hk-field"><span class="hk-field__label">排序權重（數值越小越靠前）</span><input class="hk-input" name="sort_order" type="number" step="1" value="0"></label>
         </div>
         <datalist id="admin-link-categories"></datalist>
         <label class="hk-field"><span class="hk-field__label">介紹</span><textarea class="hk-textarea" name="description" rows="3" maxlength="16000"></textarea></label>
@@ -709,11 +709,11 @@
     <div class="hk-card__body hk-stack">
       <div class="hk-form-grid">
         <label class="hk-field"><span class="hk-field__label">每頁數量</span><input class="hk-input" name="links_page_size" type="number" min="1" max="100" step="1" value="24"></label>
-        <label class="hk-field"><span class="hk-field__label">預設排序</span><select class="hk-select" name="links_sort"><option value="name">名稱</option><option value="created">加入時間</option><option value="category">分類</option><option value="random">隨機</option></select></label>
+        <label class="hk-field"><span class="hk-field__label">預設排序</span><select class="hk-select" name="links_sort"><option value="order">排序權重</option><option value="name">名稱</option><option value="created">加入時間</option><option value="category">分類</option><option value="random">隨機</option></select></label>
         <label class="hk-field"><span class="hk-field__label">預設順序</span><select class="hk-select" name="links_direction"><option value="asc">升序</option><option value="desc">降序</option></select></label>
       </div>
       <fieldset class="hk-fieldset"><legend class="hk-legend">訪客可選排序</legend>
-        <div class="hk-checks"><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="name"><span>名稱</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="created"><span>加入時間</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="category"><span>分類</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="random"><span>隨機</span></label></div>
+        <div class="hk-checks"><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="order"><span>排序權重</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="name"><span>名稱</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="created"><span>加入時間</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="category"><span>分類</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="random"><span>隨機</span></label></div>
       </fieldset>
       <label class="hk-check"><input type="checkbox" name="allow_links_direction_override"><span>允許訪客選擇升序或降序</span></label>
       <label class="hk-check"><input type="checkbox" name="allow_links_category_filter"><span>允許依分類篩選</span></label>
@@ -739,7 +739,7 @@
   <header class="hk-page__head">
     <div class="hk-page__titles">
       <h1 class="hk-page__title" tabindex="-1">自助友鏈申請記錄</h1>
-      <p class="hk-page__desc">檢視前台自助申請紀錄、回鏈抓取報告，並可重新驗證、手動核准加入友人帳、拒絕或撤銷已通過的友鏈。</p>
+      <p class="hk-page__desc">檢視前台自助申請紀錄、回鏈抓取報告，並可重新驗證、手動核准加入友人帳、拒絕或撤銷已通過的友鏈</p>
     </div>
     <div class="hk-page__actions">
       <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer">開啟申請頁 ↗</a>
@@ -779,7 +779,7 @@
       <tbody id="admin-linkapply-list"></tbody>
     </table>
   </div>
-  <div class="hk-empty" data-linkapply-empty hidden><p class="hk-empty__text">目前沒有符合條件的友鏈申請記錄。</p></div>
+  <div class="hk-empty" data-linkapply-empty hidden><p class="hk-empty__text">目前沒有符合條件的友鏈申請記錄</p></div>
 
   <nav class="hk-pager" aria-label="申請記錄分頁">
     <span id="admin-linkapply-page" class="hk-pager__info"></span>
@@ -848,7 +848,7 @@
   <header class="hk-page__head">
     <div class="hk-page__titles">
       <h1 class="hk-page__title" tabindex="-1">友鏈申請與代理設定</h1>
-      <p class="hk-page__desc">設定自助友鏈申請規則、要求對方包含的本站連結、自動核准行為，以及抓取目標頁面時使用的代理伺服器。</p>
+      <p class="hk-page__desc">設定自助友鏈申請規則、要求對方包含的本站連結、自動核准行為，以及抓取目標頁面時使用的代理伺服器</p>
     </div>
     <div class="hk-page__actions">
       <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer">檢視前台申請頁 ↗</a>
@@ -873,7 +873,7 @@
         <label class="hk-field">
           <span class="hk-field__label">要求對方頁面包含的本站連結（每行一個，最多 12 個）</span>
           <textarea class="hk-textarea hk-mono" name="required_targets" rows="3" placeholder="https://blog.hoshiki.moe&#10;https://hoshiki.moe"></textarea>
-          <span class="hk-field__help">只要目標驗證頁中任一 &lt;a href&gt; 命中以下其中一個目標連結即視為回鏈驗證成功；留空時預設使用本站公開網址。</span>
+          <span class="hk-field__help">只要目標驗證頁中任一 &lt;a href&gt; 命中以下其中一個目標連結即視為回鏈驗證成功；留空時預設使用本站公開網址</span>
         </label>
 
         <div class="hk-form-grid">
@@ -915,14 +915,14 @@
       </header>
       <div class="hk-card__body hk-stack">
         <div class="hk-form-grid">
-          <label class="hk-field"><span class="hk-field__label">本站顯示名稱（留空沿用網站標題）</span><input class="hk-input" name="site_name" maxlength="200" placeholder="Hoshi"></label>
+          <label class="hk-field"><span class="hk-field__label">本站顯示名稱（留空沿用網站標題）</span><input class="hk-input" name="site_name" maxlength="200" placeholder="Hoshiki"></label>
           <label class="hk-field"><span class="hk-field__label">本站主要網址（留空沿用公開網址）</span><input class="hk-input" name="site_url" type="url" maxlength="512" placeholder="https://blog.hoshiki.moe"></label>
           <label class="hk-field"><span class="hk-field__label">本站頭像網址</span><input class="hk-input" name="site_avatar" type="url" maxlength="2048" placeholder="https://..."></label>
-          <label class="hk-field"><span class="hk-field__label">本站一句話簡介</span><input class="hk-input" name="site_description" maxlength="1000" placeholder="清夜澄明，以筆觀星。"></label>
+          <label class="hk-field"><span class="hk-field__label">本站一句話簡介</span><input class="hk-input" name="site_description" maxlength="1000" placeholder="清夜澄明，以筆觀星"></label>
         </div>
         <label class="hk-field">
           <span class="hk-field__label">申請須知（顯示於前台申請表單上方）</span>
-          <textarea class="hk-textarea" name="guidelines" rows="3" maxlength="8000" placeholder="請先在貴站同網域的友鏈頁或關於頁加上本站連結，填寫後系統將自動抓取驗證並通過申請。"></textarea>
+          <textarea class="hk-textarea" name="guidelines" rows="3" maxlength="8000" placeholder="請先在貴站同網域的友鏈頁或關於頁加上本站連結，填寫後系統將自動抓取驗證並通過申請"></textarea>
         </label>
       </div>
     </section>
@@ -935,7 +935,7 @@
         <label class="hk-field">
           <span class="hk-field__label">出站抓取代理網址（選填，永不對外公開）</span>
           <input class="hk-input hk-mono" name="proxy_url" maxlength="512" autocomplete="off" placeholder="http://127.0.0.1:17890 或 socks5h://127.0.0.1:10808">
-          <span class="hk-field__help">支援 http://、https://、socks5://、socks5h://；留空則由伺服器直接連線抓取。所有目標皆會先經 SSRF 私有網路防護檢查。</span>
+          <span class="hk-field__help">支援 http://、https://、socks5://、socks5h://；留空則由伺服器直接連線抓取。所有目標皆會先經 SSRF 私有網路防護檢查</span>
         </label>
         <label class="hk-check"><input type="checkbox" name="proxy_fallback_direct"><span>代理連線失敗時自動回退為直連抓取</span></label>
         <div class="hk-form-grid">
@@ -957,7 +957,7 @@
       <h2 class="hk-card__title" id="la-test-title">即時代理與回鏈抓取測試</h2>
     </header>
     <div class="hk-card__body hk-stack">
-      <p class="hk-muted">使用上方表單目前的代理與目標連結設定（不需先儲存）測試抓取任意公開網址，檢查代理連通性與回鏈解析結果。</p>
+      <p class="hk-muted">使用上方表單目前的代理與目標連結設定（不需先儲存）測試抓取任意公開網址，檢查代理連通性與回鏈解析結果</p>
       <form id="admin-linkapply-test-form" class="hk-la-test-row">
         <label class="hk-sr" for="admin-linkapply-test-url">測試目標網址</label>
         <input id="admin-linkapply-test-url" class="hk-input" name="test_url" type="url" required maxlength="2048" placeholder="https://example.com/links">

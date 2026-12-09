@@ -146,27 +146,27 @@
       };
 
       if (!payload.name) {
-        showResult("error", "請填寫網站名稱。");
+        showResult("error", "請填寫網站名稱");
         field("name").focus();
         return;
       }
       if (!parseHTTPURL(payload.url)) {
-        showResult("error", "請填寫完整的網站網址（需以 https:// 或 http:// 開頭）。");
+        showResult("error", "請填寫完整的網站網址（需以 https:// 或 http:// 開頭）");
         field("url").focus();
         return;
       }
       if (!parseHTTPURL(payload.verify_url)) {
-        showResult("error", "請填寫完整的驗證頁網址（需以 https:// 或 http:// 開頭）。");
+        showResult("error", "請填寫完整的驗證頁網址（需以 https:// 或 http:// 開頭）");
         field("verify_url").focus();
         return;
       }
       if (payload.avatar_url && !parseHTTPURL(payload.avatar_url)) {
-        showResult("error", "頭像網址格式不正確。");
+        showResult("error", "頭像網址格式不正確");
         field("avatar_url").focus();
         return;
       }
       if (payload.rss_url && !parseHTTPURL(payload.rss_url)) {
-        showResult("error", "RSS 網址格式不正確。");
+        showResult("error", "RSS 網址格式不正確");
         field("rss_url").focus();
         return;
       }
@@ -205,7 +205,7 @@
           return;
         }
 
-        const errMsg = (data && (data.message || (data.error && data.error.message))) || `申請未通過（HTTP ${resp.status}）。`;
+        const errMsg = (data && (data.message || (data.error && data.error.message))) || `申請未通過（HTTP ${resp.status}）`;
         const details = [];
         if (data && data.check) {
           if (data.check.http_status) details.push(`目標頁回應狀態：HTTP ${data.check.http_status}`);
@@ -215,7 +215,7 @@
         }
         showResult("error", errMsg, details, false);
       } catch {
-        showResult("error", "連線失敗，請稍後再試。");
+        showResult("error", "連線失敗，請稍後再試");
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = submitOriginal;

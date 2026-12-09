@@ -452,6 +452,16 @@ func (r *Repository) Public(ctx context.Context, options ListOptions, policy Pol
 	slices.SortFunc(all, func(a, b Friend) int {
 		cmp := 0
 		switch result.Sort {
+		case "order":
+			cmp = compareInt(a.SortOrder, b.SortOrder)
+			if cmp == 0 {
+				cmp = a.CreatedAt.Compare(b.CreatedAt)
+			}
+			if cmp == 0 {
+				an, _ := strconv.ParseInt(a.LegacyID, 10, 64)
+				bn, _ := strconv.ParseInt(b.LegacyID, 10, 64)
+				cmp = compareInt64(an, bn)
+			}
 		case "name":
 			cmp = strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		case "category":

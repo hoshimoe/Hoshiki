@@ -34,10 +34,10 @@
   }
 
   function errorText(error) {
-    if (error && error.status === 401) return "登入狀態已過期，請重新登入。";
-    if (error && error.status === 403) return "沒有執行這項操作的權限。";
-    if (error && error.status === 409) return "資料已被其他操作更新，請重新載入後再試。";
-    return (error && error.message) || "目前無法完成操作，請稍後重試。";
+    if (error && error.status === 401) return "登入狀態已過期，請重新登入";
+    if (error && error.status === 403) return "沒有執行這項操作的權限";
+    if (error && error.status === 409) return "資料已被其他操作更新，請重新載入後再試";
+    return (error && error.message) || "目前無法完成操作，請稍後重試";
   }
 
   function safeWebURL(value) {
@@ -299,7 +299,7 @@
             next: nextBtn,
           });
         }
-        setStatus(listStatus, total ? `共 ${total} 筆符合條件的申請記錄。` : "");
+        setStatus(listStatus, total ? `共 ${total} 筆符合條件的申請記錄` : "");
       } catch (error) {
         if (emptyState && emptyBox) emptyState(emptyBox, errorText(error));
         setStatus(listStatus, errorText(error), "error");
@@ -317,7 +317,7 @@
         if (body !== undefined) opts.body = body;
         const result = await api(path, opts);
         if (method === "DELETE") {
-          toast("已刪除這筆申請記錄。");
+          toast("已刪除這筆申請記錄");
           setBusy(false);
           closeDialog();
           await load(page);
@@ -327,8 +327,8 @@
         if (updated && updated.id) {
           populateDialog(updated);
         }
-        toast(`已${label}。`);
-        setStatus(detailStatus, `已${label}。`, "ok");
+        toast(`已${label}`);
+        setStatus(detailStatus, `已${label}`, "ok");
         await load(page);
       } catch (error) {
         setStatus(detailStatus, errorText(error), "error");
@@ -528,7 +528,7 @@
         const cfg = await api("/api/v1/admin/link-apply-settings");
         fillForm(cfg);
         loaded = true;
-        setStatus(statusEl, "已載入目前設定。");
+        setStatus(statusEl, "已載入目前設定");
       } catch (error) {
         setStatus(statusEl, errorText(error), "error");
       } finally {
@@ -552,8 +552,8 @@
           key: newKey("la-cfg"),
         });
         fillForm(saved);
-        toast("已儲存友鏈申請與代理設定。");
-        setStatus(statusEl, "設定已儲存。", "ok");
+        toast("已儲存友鏈申請與代理設定");
+        setStatus(statusEl, "設定已儲存", "ok");
       } catch (error) {
         setStatus(statusEl, errorText(error), "error");
       } finally {

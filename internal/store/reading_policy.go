@@ -94,7 +94,7 @@ func (p ReadingPolicy) Validate() error {
 	if p.CommentPageSize < 1 || p.CommentPageSize > 100 {
 		return ErrInvalid
 	}
-	if p.HomePageSize < 1 || p.HomePageSize > 30 || p.LinksPageSize < 1 || p.LinksPageSize > 100 || !validChoices(p.AllowedCommentOrders, []string{"oldest", "newest"}, p.CommentOrder) || !validChoices(p.AllowedLinksSorts, []string{"name", "created", "category", "random"}, p.LinksSort) || !contains([]string{"asc", "desc"}, p.LinksDirection) {
+	if p.HomePageSize < 1 || p.HomePageSize > 30 || p.LinksPageSize < 1 || p.LinksPageSize > 100 || !validChoices(p.AllowedCommentOrders, []string{"oldest", "newest"}, p.CommentOrder) || !validChoices(p.AllowedLinksSorts, []string{"order", "name", "created", "category", "random"}, p.LinksSort) || !contains([]string{"asc", "desc"}, p.LinksDirection) {
 		return ErrInvalid
 	}
 	if !contains([]string{"date", "title"}, p.ArchiveSort) || !contains([]string{"asc", "desc"}, p.ArchiveDirection) || (p.DefaultCoverMediaID != "" && !mediaIDPattern.MatchString(p.DefaultCoverMediaID)) {

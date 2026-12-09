@@ -75,6 +75,7 @@
         ordered = direction < 0 ? [...random].reverse() : random;
       } else {
         const compare = {
+          order: (a, b) => Number(a.order) - Number(b.order) || Number(a.created) - Number(b.created),
           name: (a, b) => names.compare(a.friendName, b.friendName),
           created: (a, b) => Number(a.created) - Number(b.created) || Number(a.order) - Number(b.order),
           category: (a, b) => names.compare(a.category, b.category) ||

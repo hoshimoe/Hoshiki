@@ -495,6 +495,7 @@ const readingLabels = {
     newest: tr("settings_ord_newest", "最新在前"),
   },
   links_sort: {
+    order: tr("friends_sort_order", "排序權重"),
     name: tr("friends_sort_name", "名稱"),
     created: tr("friends_sort_created", "加入時間"),
     category: tr("friends_sort_cat", "分類"),
@@ -702,7 +703,7 @@ function validReadingPolicy(value) {
     typeof value.open_external_new_tab === "boolean" &&
     ["oldest", "newest"].includes(value.comment_order) &&
     Array.isArray(value.allowed_comment_orders) &&
-    ["name", "created", "category", "random"].includes(value.links_sort) &&
+    ["order", "name", "created", "category", "random"].includes(value.links_sort) &&
     ["asc", "desc"].includes(value.links_direction) &&
     Array.isArray(value.allowed_links_sorts)
   );

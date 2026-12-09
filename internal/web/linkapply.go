@@ -122,7 +122,7 @@ func (s *Server) applyLinkApplyContext(ctx context.Context, p *page) error {
 
 func (s *Server) linkApplyPage(w http.ResponseWriter, r *http.Request) {
 	if s.linkApplyRepo == nil {
-		s.view(w, r, page{View: "error", Title: "找不到這一頁", Error: "友鏈申請模組目前未啟用。"}, http.StatusNotFound)
+		s.view(w, r, page{View: "error", Title: "找不到這一頁", Error: "友鏈申請模組目前未啟用"}, http.StatusNotFound)
 		return
 	}
 	pub, _, err := s.linkApplyPublicConfig(r.Context())
@@ -133,7 +133,7 @@ func (s *Server) linkApplyPage(w http.ResponseWriter, r *http.Request) {
 	p := page{
 		View:        "link-apply",
 		Title:       "申請友鏈",
-		Description: "自助提交友情鏈接申請並自動驗證回鏈。",
+		Description: "自助提交友情鏈接申請並自動驗證回鏈",
 		PageURL:     "/links/apply",
 		LinkApply:   &pub,
 	}
@@ -276,7 +276,7 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, http.StatusForbidden, map[string]any{
 			"ok":      false,
 			"code":    "hoshiki.linkapply_closed",
-			"message": "本站目前暫停接受自助友鏈申請。",
+			"message": "本站目前暫停接受自助友鏈申請",
 		})
 		return
 	}
@@ -295,7 +295,7 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, http.StatusUnprocessableEntity, map[string]any{
 			"ok":      false,
 			"code":    "hoshiki.invalid_input",
-			"message": "申請表單欄位格式有誤，請檢查網站名稱、網址、驗證頁與選填欄位。",
+			"message": "申請表單欄位格式有誤，請檢查網站名稱、網址、驗證頁與選填欄位",
 		})
 		return
 	}
@@ -321,9 +321,9 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	domain, same := linkapply.SameDomain(siteU, verifyU, cfg.SameDomainMode)
 	if !same {
-		msg := "驗證頁必須與申請網站位於同一主網域下。"
+		msg := "驗證頁必須與申請網站位於同一主網域下"
 		if cfg.SameDomainMode == linkapply.SameDomainExactHost {
-			msg = "驗證頁必須與申請網站使用相同主機網域。"
+			msg = "驗證頁必須與申請網站使用相同主機網域"
 		}
 		jsonResponse(w, http.StatusUnprocessableEntity, map[string]any{
 			"ok":           false,
@@ -343,7 +343,7 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, http.StatusConflict, map[string]any{
 			"ok":      false,
 			"code":    "hoshiki.already_listed",
-			"message": "這個網站已經在友人帳列表中了，無需重複申請。",
+			"message": "這個網站已經在友人帳列表中了，無需重複申請",
 		})
 		return
 	}
@@ -370,7 +370,7 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 					"ok":            false,
 					"code":          "hoshiki.domain_cooldown",
 					"retry_seconds": remain,
-					"message":       fmt.Sprintf("此網域剛送出過申請，請於 %d 秒後再試。", remain),
+					"message":       fmt.Sprintf("此網域剛送出過申請，請於 %d 秒後再試", remain),
 				})
 				return
 			}
@@ -424,9 +424,9 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		autoApproved := saved.Status == linkapply.StatusAutoApproved
-		msg := "回鏈驗證成功！你的友鏈已自動通過並加入友人帳。"
+		msg := "回鏈驗證成功！你的友鏈已自動通過並加入友人帳"
 		if !autoApproved {
-			msg = "回鏈驗證成功！你的申請已送出，等待站長手動核准後即會顯示於友人帳。"
+			msg = "回鏈驗證成功！你的申請已送出，等待站長手動核准後即會顯示於友人帳"
 		}
 		jsonResponse(w, http.StatusCreated, map[string]any{
 			"ok":             true,

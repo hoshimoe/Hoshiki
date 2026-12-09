@@ -264,3 +264,27 @@ func TestFriendCardTemplateValidationMigrationAndSnapshotRoundTrip(t *testing.T)
 		t.Fatalf("post-migration create failed: %+v %v", got, err)
 	}
 }
+
+func TestFriendsSortByOrderTakesPrecedenceOverCreatedAt(t *testing.T) {
+	s := testStore(t)
+	older := friendInput("Older-20")
+	older.SortOrder = 20
+	if _, err := s.CreateFriend(testContext, "owner", older, ID()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	newer := friendInput("Newer-10")
+	newer.SortOrder = 10
+	if _, err := s.CreateFriend(testContext, "owner", newer, ID()); err != nil {
+		t.Fatal(err)
+	}
+	sortMode := "order"
+	choices := []string{"order", "name", "created", "category", "random"}
+	if _, err := s.SetReadingPolicy(testContext, "owner", ReadingPolicyPatch{LinksSort: &sortMode, AllowedLinksSorts: &choices}, ID(), 7); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.PublicFriends(testContext, FriendListOptions{Sort: "order", Direction: "asc"})
+	if err != nil || len(list.Items) != 2 || list.Items[0].Name != "Newer-10" || list.Items[1].Name != "Older-20" {
+		t.Fatalf("order sort failed: %+v %v", list.Items, err)
+	}
+}

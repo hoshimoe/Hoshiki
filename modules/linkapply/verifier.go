@@ -196,7 +196,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	if err != nil {
 		if errors.Is(err, errBlockedTarget) {
 			report.FailureCode = "ssrf_blocked"
-			report.FailureMessage = "網站網址不可指向本機或私有內網位址。"
+			report.FailureMessage = "網站網址不可指向本機或私有內網位址"
 		} else {
 			report.FailureCode = "invalid_url"
 			report.FailureMessage = "網站網址無效：" + err.Error()
@@ -207,7 +207,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	if err != nil {
 		if errors.Is(err, errBlockedTarget) {
 			report.FailureCode = "ssrf_blocked"
-			report.FailureMessage = "友鏈驗證頁網址不可指向本機或私有內網位址。"
+			report.FailureMessage = "友鏈驗證頁網址不可指向本機或私有內網位址"
 		} else {
 			report.FailureCode = "invalid_url"
 			report.FailureMessage = "友鏈驗證頁網址無效：" + err.Error()
@@ -218,9 +218,9 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 		if _, same := SameDomain(siteU, verifyU, cfg.SameDomainMode); !same {
 			report.FailureCode = "same_domain_mismatch"
 			if cfg.SameDomainMode == SameDomainExactHost {
-				report.FailureMessage = "友鏈驗證頁必須與申請網站使用相同主機網域。"
+				report.FailureMessage = "友鏈驗證頁必須與申請網站使用相同主機網域"
 			} else {
-				report.FailureMessage = "友鏈驗證頁必須與申請網站位於同一主網域下。"
+				report.FailureMessage = "友鏈驗證頁必須與申請網站位於同一主網域下"
 			}
 			return finish(report)
 		}
@@ -229,7 +229,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	targets := resolveTargets(cfg, opts.FallbackTargetURL)
 	if len(targets) == 0 {
 		report.FailureCode = "no_required_targets"
-		report.FailureMessage = "站長尚未設定需要包含的本站連結目標。"
+		report.FailureMessage = "站長尚未設定需要包含的本站連結目標"
 		return finish(report)
 	}
 
@@ -253,16 +253,16 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	if fetchErr != nil {
 		if errors.Is(fetchErr, errBlockedTarget) {
 			report.FailureCode = "ssrf_blocked"
-			report.FailureMessage = "目標頁面或重新導向位址指向受限制的私有網路。"
+			report.FailureMessage = "目標頁面或重新導向位址指向受限制的私有網路"
 		} else if errors.Is(fetchErr, errCrossDomainRedirect) {
 			report.FailureCode = "redirect_cross_domain"
-			report.FailureMessage = "驗證頁重新導向到了其他網域，無法證明該頁面歸屬申請網站。"
+			report.FailureMessage = "驗證頁重新導向到了其他網域，無法證明該頁面歸屬申請網站"
 		} else if errors.Is(fetchErr, errTooManyHops) {
 			report.FailureCode = "too_many_redirects"
-			report.FailureMessage = "目標頁面重新導向次數過多。"
+			report.FailureMessage = "目標頁面重新導向次數過多"
 		} else if errors.Is(fetchErr, context.DeadlineExceeded) {
 			report.FailureCode = "fetch_timeout"
-			report.FailureMessage = fmt.Sprintf("連線逾時（超過 %d 秒），請確認該頁面可公開存取後再試。", timeoutSec)
+			report.FailureMessage = fmt.Sprintf("連線逾時（超過 %d 秒），請確認該頁面可公開存取後再試", timeoutSec)
 		} else {
 			report.FailureCode = "fetch_failed"
 			report.FailureMessage = "無法抓取目標驗證頁：" + summarizeFetchError(fetchErr)
@@ -272,7 +272,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 
 	if statusCode < 200 || statusCode >= 300 {
 		report.FailureCode = "http_status"
-		report.FailureMessage = fmt.Sprintf("目標頁面回傳 HTTP %d，需為可正常開啟的 2xx 頁面。", statusCode)
+		report.FailureMessage = fmt.Sprintf("目標頁面回傳 HTTP %d，需為可正常開啟的 2xx 頁面", statusCode)
 		return finish(report)
 	}
 
@@ -283,7 +283,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	if enforceSameDomain {
 		if _, same := SameDomain(siteU, baseURL, cfg.SameDomainMode); !same {
 			report.FailureCode = "redirect_cross_domain"
-			report.FailureMessage = "驗證頁最終落點網域與申請網站不符。"
+			report.FailureMessage = "驗證頁最終落點網域與申請網站不符"
 			return finish(report)
 		}
 	}
@@ -299,14 +299,14 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	}
 	if scan.NofollowOnly {
 		report.FailureCode = "nofollow_rejected"
-		report.FailureMessage = "已找到本站連結，但該連結帶有 rel=\"nofollow\"，依本站規則無法自動通過。"
+		report.FailureMessage = "已找到本站連結，但該連結帶有 rel=\"nofollow\"，依本站規則無法自動通過"
 		report.MatchedURL = scan.MatchedURL
 		report.MatchedText = scan.MatchedText
 		report.MatchedRel = scan.MatchedRel
 		return finish(report)
 	}
 	report.FailureCode = "link_not_found"
-	report.FailureMessage = fmt.Sprintf("已成功開啟驗證頁（檢查了 %d 個連結），但尚未找到指向本站（%s）的連結。", scan.CheckedLinks, formatTargetList(targets))
+	report.FailureMessage = fmt.Sprintf("已成功開啟驗證頁（檢查了 %d 個連結），但尚未找到指向本站（%s）的連結", scan.CheckedLinks, formatTargetList(targets))
 	return finish(report)
 }
 
