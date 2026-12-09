@@ -159,7 +159,7 @@ func adminOutline(sections []adminSection) []string {
 // order, with the browser script each one loads.
 var adminSections = []struct{ id, script string }{
 	{"entries", "admin-entries.js"}, {"comments", "admin-comments.js"}, {"media", "admin-media.js"},
-	{"links", "modules/friends/admin-links.js"}, {"notices", "modules/notices/admin-notices.js"}, {"roles", "admin-people.js"}, {"settings", "admin-settings.js"},
+	{"links", "modules/friends/admin-links.js"}, {"linkapply", "modules/linkapply/admin-linkapply.js"}, {"notices", "modules/notices/admin-notices.js"}, {"roles", "admin-people.js"}, {"settings", "admin-settings.js"},
 }
 
 var adminEntryRoutes = []string{"entries/posts", "entries/pages", "entries/categories", "entries/editor"}
@@ -168,6 +168,7 @@ var adminAllRoutes = append(slices.Clone(adminEntryRoutes),
 	"comments/list", "comments/settings",
 	"media/library", "media/stickers", "media/my-stickers",
 	"links/list", "links/settings",
+	"linkapply/applications", "linkapply/settings",
 	"notices/list",
 	"roles/groups", "roles/members",
 	"settings/appearance", "settings/home", "settings/reading", "settings/tools",
@@ -181,11 +182,11 @@ func TestAdminPageRendersOnlyPermittedSections(t *testing.T) {
 		routes   []string
 		home     string
 	}{
-		{"owner", []string{"entries", "comments", "media", "links", "notices", "roles", "settings"}, adminAllRoutes, "entries/posts"},
+		{"owner", []string{"entries", "comments", "media", "links", "linkapply", "notices", "roles", "settings"}, adminAllRoutes, "entries/posts"},
 		{"writer", []string{"entries"}, adminEntryRoutes, "entries/posts"},
 		{"editor", []string{"entries"}, adminEntryRoutes, "entries/posts"},
 		{"moderator", []string{"comments"}, []string{"comments/list"}, "comments/list"},
-		{"linker", []string{"links"}, []string{"links/list"}, "links/list"},
+		{"linker", []string{"links", "linkapply"}, []string{"links/list", "linkapply/applications"}, "links/list"},
 	} {
 		t.Run(test.session, func(t *testing.T) {
 			w := site.get(test.session, "/admin")
@@ -292,6 +293,11 @@ func TestAdminModuleAPIAuthorizationFollowsTheModulePermission(t *testing.T) {
 		{"moderator", "/api/v1/admin/links", 403},
 		{"writer", "/api/v1/admin/links", 403},
 		{"editor", "/api/v1/admin/links", 403},
+		{"owner", "/api/v1/admin/link-apply/applications", 200},
+		{"linker", "/api/v1/admin/link-apply/applications", 200},
+		{"moderator", "/api/v1/admin/link-apply/applications", 403},
+		{"owner", "/api/v1/admin/link-apply-settings", 200},
+		{"linker", "/api/v1/admin/link-apply-settings", 403},
 		// Sub-paths use the permission of their segment. The linker passes the
 		// gate and the handler reports the missing record.
 		{"owner", "/api/v1/admin/links/missing", 404},
@@ -338,6 +344,8 @@ func TestBackendPermissionDecisions(t *testing.T) {
 		"/api/v1/admin/plugins":                "entries",
 		"/api/v1/admin/links":                  store.PermissionLinksManage,
 		"/api/v1/admin/links/abc":              store.PermissionLinksManage,
+		"/api/v1/admin/link-apply/applications": store.PermissionLinksManage,
+		"/api/v1/admin/link-apply-settings":    store.PermissionSettingsManage,
 		"/api/v1/admin/links-extra":            "unknown",
 		"/api/v1/admin/nonexistent":            "unknown",
 		"/api/v1/admin/nonexistent/links":      "unknown",
@@ -506,15 +514,15 @@ func TestVisibleAdminSectionsFollowViewPermissions(t *testing.T) {
 	}{
 		{"owner", store.PermissionCatalog(), []string{
 			"entries:posts,pages,categories,editor", "comments:list,settings", "media:library,stickers,my-stickers",
-			"links:list,settings", "notices:list", "roles:groups,members", "settings:appearance,home,reading,modules,tools",
+			"links:list,settings", "linkapply:applications,settings", "notices:list", "roles:groups,members", "settings:appearance,home,reading,modules,tools",
 		}},
 		{"author", []string{store.PermissionAdminAccess, store.PermissionEntriesCreate, store.PermissionEntriesEditOwn}, []string{"entries:posts,pages,categories,editor"}},
 		{"creator only", []string{store.PermissionEntriesCreate}, []string{"entries:posts,pages,categories,editor"}},
 		{"moderator", []string{store.PermissionAdminAccess, store.PermissionCommentsModerate, store.PermissionMembersRestrict}, []string{"comments:list"}},
-		{"settings manager", []string{store.PermissionAdminAccess, store.PermissionSettingsManage}, []string{"comments:settings", "links:settings", "notices:list", "settings:appearance,home,reading,modules"}},
+		{"settings manager", []string{store.PermissionAdminAccess, store.PermissionSettingsManage}, []string{"comments:settings", "links:settings", "linkapply:settings", "notices:list", "settings:appearance,home,reading,modules"}},
 		{"media manager", []string{store.PermissionMediaManage}, []string{"media:library"}},
 		{"sticker manager", []string{store.PermissionEmotesManage}, []string{"media:stickers,my-stickers"}},
-		{"link manager", []string{store.PermissionLinksManage}, []string{"links:list"}},
+		{"link manager", []string{store.PermissionLinksManage}, []string{"links:list", "linkapply:applications"}},
 		{"exporter", []string{store.PermissionDataExport}, []string{"settings:tools"}},
 		{"role manager", []string{store.PermissionRolesManage}, []string{"roles:groups,members"}},
 		{"admin access only", []string{store.PermissionAdminAccess}, []string{}},

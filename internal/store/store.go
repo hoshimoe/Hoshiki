@@ -147,6 +147,9 @@ func (s *Store) Migrate() error {
 	if err = s.MigrateFriendsModule(context.Background()); err != nil {
 		return err
 	}
+	if err = s.MigrateLinkApplyModule(context.Background()); err != nil {
+		return err
+	}
 	if err = s.MigrateNoticesModule(context.Background()); err != nil {
 		return err
 	}

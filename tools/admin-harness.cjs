@@ -23,6 +23,8 @@ function asset(name) {
     target = path.join(repo, "modules/friends/admin/admin-links.js");
   } else if (name === "modules/notices/admin-notices.js") {
     target = path.join(repo, "modules/notices/admin/admin-notices.js");
+  } else if (name === "modules/linkapply/admin-linkapply.js") {
+    target = path.join(repo, "modules/linkapply/admin/admin-linkapply.js");
   }
   if (!sources.has(name)) sources.set(name, fs.readFileSync(target, "utf8"));
   return sources.get(name);

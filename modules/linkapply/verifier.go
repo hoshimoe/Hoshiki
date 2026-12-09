@@ -1,0 +1,738 @@
+package linkapply
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/proxy"
+	"golang.org/x/net/publicsuffix"
+)
+
+const maxHTMLBodyBytes = 2 << 20 // 2 MiB
+
+var (
+	errBlockedTarget       = errors.New("target address is blocked by SSRF policy")
+	errTooManyHops         = errors.New("too many redirects")
+	errCrossDomainRedirect = errors.New("redirect left applicant domain")
+	cgnatNet               = mustCIDR("100.64.0.0/10")
+	benchmarkNet           = mustCIDR("198.18.0.0/15")
+	docNet1                = mustCIDR("192.0.2.0/24")
+	docNet2                = mustCIDR("198.51.100.0/24")
+	docNet3                = mustCIDR("203.0.113.0/24")
+	docNet6                = mustCIDR("2001:db8::/32")
+)
+
+func mustCIDR(raw string) *net.IPNet {
+	_, n, err := net.ParseCIDR(raw)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// VerifyOptions controls runtime context around backlink verification.
+// AllowLoopback is strictly for in-process Go tests and is never exposed to
+// configuration or HTTP inputs.
+type VerifyOptions struct {
+	FallbackTargetURL string
+	AllowLoopback     bool
+}
+
+// ValidatePublicURL verifies that raw is a clean http(s) URL pointing to a
+// public network target (unless allowLoopback is set for unit tests).
+func ValidatePublicURL(raw string, allowLoopback bool) (*url.URL, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 2048 || !validText(trimmed, false) {
+		return nil, errors.New("網址格式無效")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return nil, errors.New("無法解析網址")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil, errors.New("網址必須使用 http:// 或 https://")
+	}
+	if u.User != nil {
+		return nil, errors.New("網址不可包含帳號或密碼資訊")
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "" {
+		return nil, errors.New("網址缺少網域名稱")
+	}
+	if portStr := u.Port(); portStr != "" {
+		port, convErr := strconv.Atoi(portStr)
+		if convErr != nil || port < 1 || port > 65535 {
+			return nil, errors.New("網址連接埠無效")
+		}
+	}
+	if !allowLoopback {
+		if isBlockedHost(host) {
+			return nil, errBlockedTarget
+		}
+		if ip := net.ParseIP(host); ip != nil && isBlockedIP(ip) {
+			return nil, errBlockedTarget
+		}
+	}
+	return u, nil
+}
+
+func isBlockedHost(host string) bool {
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".home.arpa") || strings.HasSuffix(host, ".lan") {
+		return true
+	}
+	if net.ParseIP(host) == nil && !strings.Contains(host, ".") {
+		return true
+	}
+	return false
+}
+
+func isBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	for _, blocked := range []*net.IPNet{cgnatNet, benchmarkNet, docNet1, docNet2, docNet3, docNet6} {
+		if blocked.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// RegistrableDomain extracts the registrable domain (eTLD+1) for a URL host.
+func RegistrableDomain(host string) string {
+	clean := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if clean == "" {
+		return ""
+	}
+	if ip := net.ParseIP(clean); ip != nil {
+		return clean
+	}
+	if etld, err := publicsuffix.EffectiveTLDPlusOne(clean); err == nil && etld != "" {
+		return etld
+	}
+	return clean
+}
+
+func stripWWW(host string) string {
+	clean := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	return strings.TrimPrefix(clean, "www.")
+}
+
+// SameDomain checks whether verifyURL belongs to the same domain as siteURL
+// under mode ("registrable" or "exact_host"), returning the canonical domain key.
+func SameDomain(siteURL, verifyURL *url.URL, mode string) (string, bool) {
+	if siteURL == nil || verifyURL == nil {
+		return "", false
+	}
+	siteHost := strings.ToLower(strings.TrimSuffix(siteURL.Hostname(), "."))
+	verifyHost := strings.ToLower(strings.TrimSuffix(verifyURL.Hostname(), "."))
+	if siteHost == "" || verifyHost == "" {
+		return "", false
+	}
+	domain := RegistrableDomain(siteHost)
+	switch mode {
+	case SameDomainExactHost:
+		return domain, stripWWW(siteHost) == stripWWW(verifyHost)
+	default:
+		// Registrable eTLD+1 match: prevents cross-tenant hosting bypasses like
+		// alice.github.io verifying against bob.github.io while permitting
+		// blog.example.com <-> links.example.com.
+		return domain, domain != "" && domain == RegistrableDomain(verifyHost)
+	}
+}
+
+// CanonicalSiteKey normalizes a site URL for duplicate friend detection.
+func CanonicalSiteKey(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+	host := stripWWW(u.Hostname())
+	port := u.Port()
+	if port != "" && port != "80" && port != "443" {
+		host += ":" + port
+	}
+	p := strings.TrimRight(u.Path, "/")
+	return host + p
+}
+
+// Verify checks domain ownership, fetches verifyURL (optionally via configured
+// proxy), and scans the returned HTML for a backlink to any configured target.
+func Verify(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL string, opts VerifyOptions) CheckReport {
+	return verifyInternal(ctx, cfg, rawSiteURL, rawVerifyURL, opts, true)
+}
+
+// TestFetch tests fetching any URL using cfg (proxy, timeout, targets) without
+// enforcing the same-domain constraint against a separate site URL.
+func TestFetch(ctx context.Context, cfg Config, targetPageURL string, opts VerifyOptions) CheckReport {
+	return verifyInternal(ctx, cfg, targetPageURL, targetPageURL, opts, false)
+}
+
+func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL string, opts VerifyOptions, enforceSameDomain bool) CheckReport {
+	start := time.Now()
+	report := CheckReport{CheckedAt: start.UTC()}
+	finish := func(r CheckReport) CheckReport {
+		r.LatencyMs = time.Since(start).Milliseconds()
+		return r
+	}
+
+	siteU, err := ValidatePublicURL(rawSiteURL, opts.AllowLoopback)
+	if err != nil {
+		if errors.Is(err, errBlockedTarget) {
+			report.FailureCode = "ssrf_blocked"
+			report.FailureMessage = "網站網址不可指向本機或私有內網位址。"
+		} else {
+			report.FailureCode = "invalid_url"
+			report.FailureMessage = "網站網址無效：" + err.Error()
+		}
+		return finish(report)
+	}
+	verifyU, err := ValidatePublicURL(rawVerifyURL, opts.AllowLoopback)
+	if err != nil {
+		if errors.Is(err, errBlockedTarget) {
+			report.FailureCode = "ssrf_blocked"
+			report.FailureMessage = "友鏈驗證頁網址不可指向本機或私有內網位址。"
+		} else {
+			report.FailureCode = "invalid_url"
+			report.FailureMessage = "友鏈驗證頁網址無效：" + err.Error()
+		}
+		return finish(report)
+	}
+	if enforceSameDomain {
+		if _, same := SameDomain(siteU, verifyU, cfg.SameDomainMode); !same {
+			report.FailureCode = "same_domain_mismatch"
+			if cfg.SameDomainMode == SameDomainExactHost {
+				report.FailureMessage = "友鏈驗證頁必須與申請網站使用相同主機網域。"
+			} else {
+				report.FailureMessage = "友鏈驗證頁必須與申請網站位於同一主網域下。"
+			}
+			return finish(report)
+		}
+	}
+
+	targets := resolveTargets(cfg, opts.FallbackTargetURL)
+	if len(targets) == 0 {
+		report.FailureCode = "no_required_targets"
+		report.FailureMessage = "站長尚未設定需要包含的本站連結目標。"
+		return finish(report)
+	}
+
+	timeoutSec := cfg.TimeoutSeconds
+	if timeoutSec < 3 || timeoutSec > 30 {
+		timeoutSec = 15
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+	defer cancel()
+
+	var redirectOwner *url.URL
+	if enforceSameDomain {
+		redirectOwner = siteU
+	}
+	body, finalURL, statusCode, viaProxy, usedFallback, fetchErr := fetchPage(fetchCtx, cfg, verifyU.String(), redirectOwner, opts.AllowLoopback)
+	report.ViaProxy = viaProxy
+	report.UsedFallback = usedFallback
+	report.HTTPStatus = statusCode
+	report.FinalURL = finalURL
+
+	if fetchErr != nil {
+		if errors.Is(fetchErr, errBlockedTarget) {
+			report.FailureCode = "ssrf_blocked"
+			report.FailureMessage = "目標頁面或重新導向位址指向受限制的私有網路。"
+		} else if errors.Is(fetchErr, errCrossDomainRedirect) {
+			report.FailureCode = "redirect_cross_domain"
+			report.FailureMessage = "驗證頁重新導向到了其他網域，無法證明該頁面歸屬申請網站。"
+		} else if errors.Is(fetchErr, errTooManyHops) {
+			report.FailureCode = "too_many_redirects"
+			report.FailureMessage = "目標頁面重新導向次數過多。"
+		} else if errors.Is(fetchErr, context.DeadlineExceeded) {
+			report.FailureCode = "fetch_timeout"
+			report.FailureMessage = fmt.Sprintf("連線逾時（超過 %d 秒），請確認該頁面可公開存取後再試。", timeoutSec)
+		} else {
+			report.FailureCode = "fetch_failed"
+			report.FailureMessage = "無法抓取目標驗證頁：" + summarizeFetchError(fetchErr)
+		}
+		return finish(report)
+	}
+
+	if statusCode < 200 || statusCode >= 300 {
+		report.FailureCode = "http_status"
+		report.FailureMessage = fmt.Sprintf("目標頁面回傳 HTTP %d，需為可正常開啟的 2xx 頁面。", statusCode)
+		return finish(report)
+	}
+
+	baseURL, err := url.Parse(finalURL)
+	if err != nil || baseURL.Host == "" {
+		baseURL = verifyU
+	}
+	if enforceSameDomain {
+		if _, same := SameDomain(siteU, baseURL, cfg.SameDomainMode); !same {
+			report.FailureCode = "redirect_cross_domain"
+			report.FailureMessage = "驗證頁最終落點網域與申請網站不符。"
+			return finish(report)
+		}
+	}
+	scan := scanBacklinks(body, baseURL, targets, cfg.MatchMode, cfg.RejectNofollow)
+	report.PageTitle = scan.Title
+	report.CheckedLinks = scan.CheckedLinks
+	if scan.Matched {
+		report.Verified = true
+		report.MatchedURL = scan.MatchedURL
+		report.MatchedText = scan.MatchedText
+		report.MatchedRel = scan.MatchedRel
+		return finish(report)
+	}
+	if scan.NofollowOnly {
+		report.FailureCode = "nofollow_rejected"
+		report.FailureMessage = "已找到本站連結，但該連結帶有 rel=\"nofollow\"，依本站規則無法自動通過。"
+		report.MatchedURL = scan.MatchedURL
+		report.MatchedText = scan.MatchedText
+		report.MatchedRel = scan.MatchedRel
+		return finish(report)
+	}
+	report.FailureCode = "link_not_found"
+	report.FailureMessage = fmt.Sprintf("已成功開啟驗證頁（檢查了 %d 個連結），但尚未找到指向本站（%s）的連結。", scan.CheckedLinks, formatTargetList(targets))
+	return finish(report)
+}
+
+func resolveTargets(cfg Config, fallback string) []*url.URL {
+	rawList := cfg.RequiredTargets
+	if len(rawList) == 0 && strings.TrimSpace(cfg.SiteURL) != "" {
+		rawList = []string{cfg.SiteURL}
+	}
+	if len(rawList) == 0 && strings.TrimSpace(fallback) != "" {
+		rawList = []string{fallback}
+	}
+	out := make([]*url.URL, 0, len(rawList))
+	for _, raw := range rawList {
+		norm, err := normalizeTargetURL(raw)
+		if err != nil || norm == "" {
+			continue
+		}
+		if u, err := url.Parse(norm); err == nil && u.Hostname() != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func formatTargetList(targets []*url.URL) string {
+	parts := make([]string, 0, len(targets))
+	for _, t := range targets {
+		parts = append(parts, t.String())
+	}
+	return strings.Join(parts, " / ")
+}
+
+func summarizeFetchError(err error) string {
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "連線逾時"
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "網域 DNS 解析失敗"
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		err = urlErr.Err
+	}
+	msg := strings.TrimSpace(err.Error())
+	if len(msg) > 160 {
+		msg = msg[:160] + "…"
+	}
+	if msg == "" {
+		return "連線失敗"
+	}
+	return msg
+}
+
+func fetchPage(ctx context.Context, cfg Config, targetURL string, redirectOwner *url.URL, allowLoopback bool) (body []byte, finalURL string, status int, viaProxy bool, usedFallback bool, err error) {
+	proxyRaw := strings.TrimSpace(cfg.ProxyURL)
+	if proxyRaw != "" {
+		body, finalURL, status, err = doFetch(ctx, cfg, targetURL, proxyRaw, redirectOwner, allowLoopback)
+		if err == nil || !cfg.ProxyFallbackDirect || errors.Is(err, errBlockedTarget) || errors.Is(err, errTooManyHops) || errors.Is(err, errCrossDomainRedirect) {
+			return body, finalURL, status, true, false, err
+		}
+		// Fallback to direct connection when proxy transport fails and fallback is enabled.
+		body, finalURL, status, err = doFetch(ctx, cfg, targetURL, "", redirectOwner, allowLoopback)
+		return body, finalURL, status, false, true, err
+	}
+	body, finalURL, status, err = doFetch(ctx, cfg, targetURL, "", redirectOwner, allowLoopback)
+	return body, finalURL, status, false, false, err
+}
+
+func doFetch(ctx context.Context, cfg Config, targetURL, proxyRaw string, redirectOwner *url.URL, allowLoopback bool) ([]byte, string, int, error) {
+	transport, err := buildTransport(proxyRaw, allowLoopback)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	defer transport.CloseIdleConnections()
+
+	maxRedirects := cfg.MaxRedirects
+	if maxRedirects < 0 {
+		maxRedirects = 5
+	}
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > maxRedirects {
+				return errTooManyHops
+			}
+			if _, vErr := ValidatePublicURL(req.URL.String(), allowLoopback); vErr != nil {
+				return errBlockedTarget
+			}
+			if redirectOwner != nil {
+				if _, same := SameDomain(redirectOwner, req.URL, cfg.SameDomainMode); !same {
+					return errCrossDomainRedirect
+				}
+			}
+			return nil
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	ua := strings.TrimSpace(cfg.UserAgent)
+	if ua == "" {
+		ua = DefaultUserAgent
+	}
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.8")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	defer resp.Body.Close()
+
+	finalURL := targetURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxHTMLBodyBytes))
+	if readErr != nil {
+		return nil, finalURL, resp.StatusCode, readErr
+	}
+	return data, finalURL, resp.StatusCode, nil
+}
+
+func buildTransport(proxyRaw string, allowLoopback bool) (*http.Transport, error) {
+	baseDialer := &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 15 * time.Second,
+	}
+	tr := &http.Transport{
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 12 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		MaxIdleConns:          4,
+		DisableKeepAlives:     true,
+	}
+
+	if proxyRaw == "" {
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return safeDialContext(ctx, baseDialer, network, addr, allowLoopback)
+		}
+		return tr, nil
+	}
+
+	pu, err := url.Parse(proxyRaw)
+	if err != nil || pu.Host == "" {
+		return nil, errors.New("代理網址設定無效")
+	}
+	switch strings.ToLower(pu.Scheme) {
+	case "http", "https":
+		tr.Proxy = http.ProxyURL(pu)
+		tr.DialContext = baseDialer.DialContext
+	case "socks5", "socks5h":
+		var auth *proxy.Auth
+		if pu.User != nil {
+			pass, _ := pu.User.Password()
+			auth = &proxy.Auth{User: pu.User.Username(), Password: pass}
+		}
+		socksDialer, err := proxy.SOCKS5("tcp", pu.Host, auth, baseDialer)
+		if err != nil {
+			return nil, err
+		}
+		if ctxDialer, ok := socksDialer.(proxy.ContextDialer); ok {
+			tr.DialContext = ctxDialer.DialContext
+		} else {
+			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return socksDialer.Dial(network, addr)
+			}
+		}
+	default:
+		return nil, errors.New("不支援的代理協定")
+	}
+	return tr, nil
+}
+
+func safeDialContext(ctx context.Context, dialer *net.Dialer, network, addr string, allowLoopback bool) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if !allowLoopback && isBlockedHost(strings.ToLower(strings.TrimSuffix(host, "."))) {
+		return nil, errBlockedTarget
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !allowLoopback && isBlockedIP(ip) {
+			return nil, errBlockedTarget
+		}
+		return dialer.DialContext(ctx, network, addr)
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, errors.New("dns returned no addresses")
+	}
+	allowed := make([]net.IPAddr, 0, len(addrs))
+	for _, a := range addrs {
+		if !allowLoopback && isBlockedIP(a.IP) {
+			return nil, errBlockedTarget
+		}
+		allowed = append(allowed, a)
+	}
+	var lastErr error
+	for _, a := range allowed {
+		conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
+		if dErr == nil {
+			return conn, nil
+		}
+		lastErr = dErr
+	}
+	return nil, lastErr
+}
+
+type scanResult struct {
+	Title        string
+	CheckedLinks int
+	Matched      bool
+	NofollowOnly bool
+	MatchedURL   string
+	MatchedText  string
+	MatchedRel   string
+}
+
+func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMode string, rejectNofollow bool) scanResult {
+	var res scanResult
+	z := html.NewTokenizer(strings.NewReader(string(rawHTML)))
+
+	skipDepth := 0
+	inTitle := false
+	inAnchor := false
+	var titleBuf strings.Builder
+	var anchorText strings.Builder
+	var currentHref, currentRel string
+	var nofollowFallback struct {
+		found bool
+		url   string
+		text  string
+		rel   string
+	}
+
+	commitAnchor := func() {
+		if !inAnchor {
+			return
+		}
+		inAnchor = false
+		href := strings.TrimSpace(currentHref)
+		rel := strings.TrimSpace(currentRel)
+		text := strings.Join(strings.Fields(anchorText.String()), " ")
+		if len(text) > 160 {
+			text = text[:160]
+		}
+		currentHref = ""
+		currentRel = ""
+		anchorText.Reset()
+
+		if href == "" || strings.HasPrefix(href, "#") {
+			return
+		}
+		resolved, err := baseURL.Parse(href)
+		if err != nil {
+			return
+		}
+		scheme := strings.ToLower(resolved.Scheme)
+		if scheme != "http" && scheme != "https" || resolved.Hostname() == "" {
+			return
+		}
+		res.CheckedLinks++
+		if res.Matched {
+			return
+		}
+		if matchesAnyTarget(resolved, targets, matchMode) {
+			if rejectNofollow && hasRelToken(rel, "nofollow") {
+				if !nofollowFallback.found {
+					nofollowFallback.found = true
+					nofollowFallback.url = resolved.String()
+					nofollowFallback.text = text
+					nofollowFallback.rel = rel
+				}
+				return
+			}
+			res.Matched = true
+			res.MatchedURL = resolved.String()
+			res.MatchedText = text
+			res.MatchedRel = rel
+		}
+	}
+
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			commitAnchor()
+			break
+		}
+		switch tt {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			nameBytes, hasAttr := z.TagName()
+			tag := strings.ToLower(string(nameBytes))
+			if tag == "script" || tag == "style" || tag == "template" {
+				if tt == html.StartTagToken {
+					skipDepth++
+				}
+				continue
+			}
+			if skipDepth > 0 {
+				continue
+			}
+			if tag == "title" && tt == html.StartTagToken && res.Title == "" {
+				inTitle = true
+				continue
+			}
+			if tag == "a" {
+				commitAnchor()
+				var href, rel string
+				for hasAttr {
+					k, v, more := z.TagAttr()
+					key := strings.ToLower(string(k))
+					if key == "href" {
+						href = string(v)
+					} else if key == "rel" {
+						rel = string(v)
+					}
+					hasAttr = more
+				}
+				currentHref = href
+				currentRel = rel
+				anchorText.Reset()
+				inAnchor = true
+				if tt == html.SelfClosingTagToken {
+					commitAnchor()
+				}
+			}
+		case html.EndTagToken:
+			nameBytes, _ := z.TagName()
+			tag := strings.ToLower(string(nameBytes))
+			if tag == "script" || tag == "style" || tag == "template" {
+				if skipDepth > 0 {
+					skipDepth--
+				}
+				continue
+			}
+			if tag == "title" && inTitle {
+				inTitle = false
+				res.Title = strings.Join(strings.Fields(titleBuf.String()), " ")
+				if len(res.Title) > 160 {
+					res.Title = res.Title[:160]
+				}
+			}
+			if tag == "a" && inAnchor {
+				commitAnchor()
+			}
+		case html.TextToken:
+			if skipDepth > 0 {
+				continue
+			}
+			if inTitle && titleBuf.Len() < 320 {
+				titleBuf.Write(z.Text())
+			}
+			if inAnchor && anchorText.Len() < 320 {
+				anchorText.Write(z.Text())
+			}
+		}
+	}
+
+	if !res.Matched && nofollowFallback.found {
+		res.NofollowOnly = true
+		res.MatchedURL = nofollowFallback.url
+		res.MatchedText = nofollowFallback.text
+		res.MatchedRel = nofollowFallback.rel
+	}
+	return res
+}
+
+func hasRelToken(rel, want string) bool {
+	for _, token := range strings.Fields(strings.ToLower(rel)) {
+		if token == want {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesAnyTarget(link *url.URL, targets []*url.URL, mode string) bool {
+	linkHost := strings.ToLower(strings.TrimSuffix(link.Hostname(), "."))
+	linkPath := cleanMatchPath(link.Path)
+	for _, target := range targets {
+		targetHost := strings.ToLower(strings.TrimSuffix(target.Hostname(), "."))
+		if !hostMatchesTarget(linkHost, targetHost) {
+			continue
+		}
+		if mode != MatchExact {
+			return true
+		}
+		targetPath := cleanMatchPath(target.Path)
+		if targetPath == "" {
+			if linkPath == "" {
+				return true
+			}
+			continue
+		}
+		if linkPath == targetPath || strings.HasPrefix(linkPath, targetPath+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func hostMatchesTarget(linkHost, targetHost string) bool {
+	if linkHost == targetHost {
+		return true
+	}
+	// Allow www.<target> <-> <target> equivalence when target is an apex or www host.
+	if stripWWW(linkHost) == stripWWW(targetHost) {
+		return true
+	}
+	return false
+}
+
+func cleanMatchPath(p string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(p), "/")
+	if trimmed == "" || trimmed == "/" {
+		return ""
+	}
+	return trimmed
+}

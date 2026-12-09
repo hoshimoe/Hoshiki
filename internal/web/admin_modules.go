@@ -45,7 +45,7 @@ type module interface {
 
 // builtinModules lists compatibility route adapters shipped with the core.
 func builtinModules() []module {
-	return []module{friendsModule{}}
+	return []module{friendsModule{}, linkapplyModule{}}
 }
 
 var entryPermissions = []string{store.PermissionEntriesCreate, store.PermissionEntriesEditOwn, store.PermissionEntriesEditAll}

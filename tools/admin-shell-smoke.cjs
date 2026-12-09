@@ -88,6 +88,8 @@ const TITLES = {
   "media/my-stickers": "我的貼圖 · 貼圖與媒體",
   "links/list": "鏈接 · 友情鏈接",
   "links/settings": "友人帳設定 · 友情鏈接",
+  "linkapply/applications": "申請記錄 · 友鏈申請",
+  "linkapply/settings": "申請與代理設定 · 友鏈申請",
   "notices/list": "公告列表 · 通知公告",
   "roles/groups": "角色組 · 角色與成員",
   "roles/members": "成員 · 角色與成員",
@@ -107,6 +109,7 @@ const SECTION_SCRIPT = {
   comments: "admin-comments.js",
   media: "admin-media.js",
   links: "modules/friends/admin-links.js",
+  linkapply: "modules/linkapply/admin-linkapply.js",
   notices: "modules/notices/admin-notices.js",
   roles: "admin-people.js",
   settings: "admin-settings.js",
@@ -115,12 +118,13 @@ const SECTION_SCRIPT = {
 const EXPECTED = {
   owner: {
     default: "entries/posts",
-    sections: ["entries", "comments", "media", "links", "notices", "roles", "settings"],
+    sections: ["entries", "comments", "media", "links", "linkapply", "notices", "roles", "settings"],
     views: {
       entries: ["posts", "pages", "categories"],
       comments: ["list", "settings"],
       media: ["library", "stickers", "my-stickers"],
       links: ["list", "settings"],
+      linkapply: ["applications", "settings"],
       notices: ["list"],
       roles: ["groups", "members"],
       settings: ["appearance", "home", "reading", "modules", "tools"],
@@ -167,7 +171,7 @@ async function fixtureSectionsAndViews() {
       assert.ok(node.dataset.viewLabel, `${node.dataset.adminView} carries a label for the document title`);
       assert.equal(node.hidden, true);
     }
-    for (const section of ["roles", "settings", "notices", "links", "comments", "media", "entries"]) {
+    for (const section of ["roles", "settings", "notices", "linkapply", "links", "comments", "media", "entries"]) {
       if (!expected.sections.includes(section)) {
         assert.equal(doc.querySelector(`[data-admin-section="${section}"]`), null, `${identity} must not receive ${section}`);
         assert.equal(doc.querySelector(`[data-admin-view^="${section}/"]`), null);
@@ -176,7 +180,7 @@ async function fixtureSectionsAndViews() {
   }
   // Only the module sections are marked as injected.
   const owner = documentOf("owner");
-  assert.deepEqual([...owner.querySelectorAll("[data-admin-module]")].map((node) => [node.dataset.adminSection, node.dataset.adminModule]), [["links", "friends"], ["notices", "notices"]]);
+  assert.deepEqual([...owner.querySelectorAll("[data-admin-module]")].map((node) => [node.dataset.adminSection, node.dataset.adminModule]), [["links", "friends"], ["linkapply", "linkapply"], ["notices", "notices"]]);
   // Hidden views are not reachable from a link.
   assert.equal(owner.querySelector('[data-admin-view-link="entries/editor"]'), null);
 }

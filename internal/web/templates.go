@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hoshimoe/hoshiki/internal/store"
+	"github.com/hoshimoe/hoshiki/modules/linkapply"
 )
 
 //go:embed assets/*
@@ -148,6 +149,7 @@ type page struct {
 	PreviewURL                                                                 string
 	Friends                                                                    *store.FriendList
 	FriendsVisible                                                             map[string]bool
+	LinkApply                                                                  *linkapply.PublicConfig
 	Reading                                                                    store.ReadingPolicy
 	ExternalNewTab                                                             bool
 	FriendsPrevious, FriendsNext                                               string

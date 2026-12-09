@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="/assets/emotes.css">
   <link rel="stylesheet" href="/assets/comments.css">
   {{if or .BannerNotices .HeroNotices .FullscreenNotices}}<link rel="stylesheet" href="/assets/notices.css"><script defer src="/assets/notices.js"></script>{{end}}
+  {{if or (eq .View "link-apply") (and .LinkApply .LinkApply.Enabled .Friends)}}<link rel="stylesheet" href="/assets/link-apply.css"><script defer src="/assets/link-apply.js"></script>{{end}}
   {{template "collection-assets" .}}
   <script defer src="/assets/site.js"></script>
   {{if eq .View "search"}}<link rel="stylesheet" href="/assets/search.css"><script defer src="/assets/search-core.js"></script><script defer src="/assets/search.js"></script>{{end}}
@@ -230,6 +231,7 @@
     </article>{{end}}{{end}}
     {{if and .Friends (not .PageBody)}}{{template "friends" .}}{{end}}{{if .CommentsEnabled}}{{template "comments" .}}{{end}}
 
+    {{else if eq .View "link-apply"}}{{template "link-apply-page" .}}
     {{else if eq .View "settings"}}{{template "visitor-settings" .}}
     {{else if eq .View "account"}}{{template "account" .}}
     {{else if eq .View "profile"}}{{template "member-profile" .}}

@@ -36,15 +36,18 @@ import (
 	hmedia "github.com/hoshimoe/hoshiki/media"
 	"github.com/hoshimoe/hoshiki/moduledata"
 	"github.com/hoshimoe/hoshiki/modules"
+	"github.com/hoshimoe/hoshiki/modules/linkapply"
 	"github.com/hoshimoe/hoshiki/modules/notices"
 )
 
 type Server struct {
-	cfg         config.Config
-	db          store.Repository
-	blobs       hmedia.BlobStore
-	links       store.FriendRepository
-	noticesRepo store.NoticeRepository
+	cfg                    config.Config
+	db                     store.Repository
+	blobs                  hmedia.BlobStore
+	links                  store.FriendRepository
+	noticesRepo            store.NoticeRepository
+	linkApplyRepo          *linkapply.Repository
+	linkApplyAllowLoopback bool
 	auth        auth.Service
 	themes      *theme.Registry
 	renderer    render.Renderer
@@ -129,6 +132,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	featureModules := builtinModules()
 	enableFriends := !explicit
 	enableNotices := !explicit
+	enableLinkApply := !explicit
 	if explicit {
 		enabled := map[string]bool{}
 		for _, m := range manifests {
@@ -141,6 +145,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		}
 		enableFriends = enabled["friends"]
 		enableNotices = enabled[notices.ModuleID]
+		enableLinkApply = enabled[linkapply.ModuleID]
 		featureModules = nil
 		for _, m := range builtinModules() {
 			if enabled[m.ID()] {
@@ -152,6 +157,9 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		}
 		if !enabled[notices.ModuleID] {
 			s.noticesRepo = nil
+		}
+		if !enabled[linkapply.ModuleID] {
+			s.linkApplyRepo = nil
 		}
 		s.SetDataModules(manifests)
 	}
@@ -169,10 +177,17 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		}
 		s.noticesRepo = repo
 	}
+	if enableLinkApply {
+		repo, err := resolveLinkApply(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		s.linkApplyRepo = repo
+	}
 	if !explicit {
 		_, hasModuleData := db.(moduledata.Provider)
 		for _, registration := range modules.Builtins() {
-			if hasModuleData || (registration.Manifest.ID == "friends" && s.links != nil) || (registration.Manifest.ID == notices.ModuleID && s.noticesRepo != nil) {
+			if hasModuleData || (registration.Manifest.ID == "friends" && s.links != nil) || (registration.Manifest.ID == notices.ModuleID && s.noticesRepo != nil) || (registration.Manifest.ID == linkapply.ModuleID && s.linkApplyRepo != nil) {
 				s.dataModules = append(s.dataModules, registration.Manifest)
 			}
 		}
@@ -182,6 +197,9 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	}
 	if s.noticesRepo == nil {
 		delete(s.adminContributions, notices.ModuleID)
+	}
+	if s.linkApplyRepo == nil {
+		delete(s.adminContributions, linkapply.ModuleID)
 	}
 
 	static, _ := fs.Sub(assets, "assets")
@@ -399,7 +417,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	reqTimeout := 20 * time.Second
+	if r.URL.Path == "/api/v1/link-apply" || strings.HasPrefix(r.URL.Path, "/api/v1/admin/link-apply/") || r.URL.Path == "/api/v1/admin/link-apply-settings/test-fetch" {
+		reqTimeout = 35 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), reqTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	defer func() {
@@ -452,7 +474,7 @@ func publicReadRequest(r *http.Request) bool {
 	}
 	if p == "/api" || strings.HasPrefix(p, "/api/") {
 		switch p {
-		case "/api/v1/links", "/api/v1/reading-settings", "/api/v1/emotes":
+		case "/api/v1/links", "/api/v1/link-apply/config", "/api/v1/reading-settings", "/api/v1/emotes":
 			return true
 		}
 		parts := strings.Split(strings.Trim(p, "/"), "/")
@@ -780,6 +802,10 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		s.failure(w, r, err)
 		return
 	}
+	if err := s.applyLinkApplyContext(r.Context(), &p); err != nil {
+		s.failure(w, r, err)
+		return
+	}
 	for index := range p.Entries {
 		p.Entries[index].URL = entryURLWithPrefix(p.Entries[index].Entry, reading.PostURLPrefix)
 		if !p.Entries[index].ExplicitCover && reading.DefaultCoverMediaID != "" {
@@ -837,12 +863,12 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		s.failure(w, r, err)
 		return
 	}
-	if p.View == "search" {
+	if p.View == "search" || p.View == "link-apply" {
 		switch t.Metadata().ID {
-		case "celestia", "forum":
+		case "celestia", "forum", "paper":
 		default:
-			// External themes may predate the search view. The core template
-			// guarantees a usable search shell without changing their contract.
+			// External themes may predate the search/link-apply view. The core template
+			// guarantees a usable shell without changing their contract.
 			t, _ = s.themes.Get(defaultBuiltinThemeID)
 		}
 	}

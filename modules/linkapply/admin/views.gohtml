@@ -1,0 +1,235 @@
+{{define "module.linkapply.applications"}}
+<div class="hk-page" data-linkapply-applications-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">自助友鏈申請記錄</h1>
+      <p class="hk-page__desc">檢視前台自助申請紀錄、回鏈抓取報告，並可重新驗證、手動核准加入友人帳、拒絕或撤銷已通過的友鏈。</p>
+    </div>
+    <div class="hk-page__actions">
+      <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer">開啟申請頁 ↗</a>
+      <button type="button" id="admin-linkapply-refresh" class="hk-btn">重新載入</button>
+    </div>
+  </header>
+
+  <div class="hk-la-toolbar">
+    <div class="hk-la-filters" role="group" aria-label="依申請狀態篩選" data-linkapply-filters>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="" aria-pressed="true">全部 <span class="hk-la-count" data-la-count="all">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="auto_approved" aria-pressed="false">自動通過 <span class="hk-la-count" data-la-count="auto_approved">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="approved" aria-pressed="false">手動核准 <span class="hk-la-count" data-la-count="approved">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="pending" aria-pressed="false">待審核 <span class="hk-la-count" data-la-count="pending">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="failed" aria-pressed="false">驗證失敗 <span class="hk-la-count" data-la-count="failed">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="rejected" aria-pressed="false">已拒絕 <span class="hk-la-count" data-la-count="rejected">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-la-status="revoked" aria-pressed="false">已撤銷 <span class="hk-la-count" data-la-count="revoked">0</span></button>
+    </div>
+    <form id="admin-linkapply-search-form" class="hk-la-search" role="search">
+      <label class="hk-sr" for="admin-linkapply-q">搜尋申請記錄</label>
+      <input id="admin-linkapply-q" class="hk-input hk-input--sm" name="q" type="search" maxlength="200" placeholder="搜尋站名、網址、網域或備註…">
+      <button type="submit" class="hk-btn hk-btn--sm">搜尋</button>
+      <button type="button" id="admin-linkapply-search-clear" class="hk-btn hk-btn--sm hk-btn--ghost" hidden>清除</button>
+    </form>
+  </div>
+
+  <div class="hk-table-wrap">
+    <table class="hk-table hk-table--linkapply">
+      <thead>
+        <tr>
+          <th scope="col">申請網站</th>
+          <th scope="col">驗證頁與抓取結果</th>
+          <th scope="col">狀態</th>
+          <th scope="col">時間</th>
+          <th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th>
+        </tr>
+      </thead>
+      <tbody id="admin-linkapply-list"></tbody>
+    </table>
+  </div>
+  <div class="hk-empty" data-linkapply-empty hidden><p class="hk-empty__text">目前沒有符合條件的友鏈申請記錄。</p></div>
+
+  <nav class="hk-pager" aria-label="申請記錄分頁">
+    <span id="admin-linkapply-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons">
+      <button type="button" id="admin-linkapply-previous" class="hk-btn hk-btn--sm">上一頁</button>
+      <button type="button" id="admin-linkapply-next" class="hk-btn hk-btn--sm">下一頁</button>
+    </div>
+  </nav>
+  <p id="admin-linkapply-status" class="hk-status" role="status"></p>
+
+  <dialog id="admin-linkapply-dialog" class="hk-dialog hk-dialog--form hk-dialog--linkapply" aria-labelledby="admin-linkapply-dialog-title">
+    <form id="admin-linkapply-detail-form" class="hk-dialog__form">
+      <header class="hk-dialog__head">
+        <div class="hk-la-dialog-title-wrap">
+          <h2 id="admin-linkapply-dialog-title">申請詳情</h2>
+          <span id="admin-linkapply-dialog-badge" class="hk-badge"></span>
+        </div>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-la-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+      </header>
+      <div class="hk-dialog__body hk-stack">
+        <section class="hk-la-report" aria-label="回鏈檢測報告">
+          <div class="hk-la-report__head">
+            <strong id="la-report-summary">尚無檢測紀錄</strong>
+            <button type="button" id="admin-linkapply-recheck" class="hk-btn hk-btn--sm">重新抓取驗證</button>
+          </div>
+          <dl class="hk-la-facts" id="la-report-facts"></dl>
+        </section>
+
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">網站名稱</span><input class="hk-input" name="name" required maxlength="120" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">網站網址</span><input class="hk-input" name="url" type="url" required maxlength="2048" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">驗證頁網址</span><input class="hk-input" name="verify_url" type="url" required maxlength="2048" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">加入友人帳分類</span><input class="hk-input" name="category" maxlength="120" placeholder="留空使用預設分類" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">頭像網址</span><input class="hk-input" name="avatar_url" type="url" maxlength="2048" autocomplete="off"></label>
+          <label class="hk-field"><span class="hk-field__label">RSS 網址</span><input class="hk-input" name="rss_url" type="url" maxlength="2048" autocomplete="off"></label>
+        </div>
+
+        <label class="hk-field"><span class="hk-field__label">網站簡介</span><textarea class="hk-textarea" name="description" rows="2" maxlength="600"></textarea></label>
+
+        <div class="hk-la-private-meta" id="la-private-meta" hidden>
+          <p class="hk-muted" id="la-contact-line"></p>
+          <p class="hk-muted" id="la-applicant-note"></p>
+        </div>
+
+        <label class="hk-field"><span class="hk-field__label">管理員備註（僅後臺可見）</span><textarea class="hk-textarea" name="admin_note" rows="2" maxlength="1000" placeholder="可記錄審核意見、拒絕原因或後續追蹤事項…"></textarea></label>
+        <p id="admin-linkapply-detail-status" class="hk-form-status" role="status"></p>
+      </div>
+      <footer class="hk-dialog__foot hk-la-dialog-foot">
+        <div class="hk-la-dialog-foot__danger">
+          <button type="button" id="admin-linkapply-revoke" class="hk-btn hk-btn--danger" hidden>撤銷並下架友鏈</button>
+          <button type="button" id="admin-linkapply-delete" class="hk-btn hk-btn--danger">刪除記錄</button>
+        </div>
+        <div class="hk-la-dialog-foot__actions">
+          <button type="button" id="admin-linkapply-reject" class="hk-btn">拒絕</button>
+          <button type="button" id="admin-linkapply-approve" class="hk-btn hk-btn--primary">核准並加入友人帳</button>
+          <button type="submit" id="admin-linkapply-save" class="hk-btn">僅儲存修改</button>
+          <button type="button" class="hk-btn hk-btn--ghost" data-la-dialog-close>關閉</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+</div>
+{{end}}
+
+{{define "module.linkapply.settings"}}
+<div class="hk-page" data-linkapply-settings-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">友鏈申請與代理設定</h1>
+      <p class="hk-page__desc">設定自助友鏈申請規則、要求對方包含的本站連結、自動核准行為，以及抓取目標頁面時使用的代理伺服器。</p>
+    </div>
+    <div class="hk-page__actions">
+      <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer">檢視前台申請頁 ↗</a>
+    </div>
+  </header>
+
+  <form id="admin-linkapply-settings-form" class="hk-stack hk-stack--lg" data-linkapply-settings-form>
+    <section class="hk-card" aria-labelledby="la-rules-title">
+      <header class="hk-card__head">
+        <h2 class="hk-card__title" id="la-rules-title">申請開關與回鏈驗證規則</h2>
+        <span class="hk-badge hk-badge--warn" id="la-settings-dirty" hidden>尚未保存</span>
+      </header>
+      <div class="hk-card__body hk-stack">
+        <div class="hk-checks">
+          <label class="hk-check"><input type="checkbox" name="enabled"><span>開放前台自助申請友鏈（於 /links 顯示申請按鈕並開放 /links/apply）</span></label>
+          <label class="hk-check"><input type="checkbox" name="auto_approve"><span>回鏈檢測通過後自動核准並立即加入友人帳（關閉則改為待審核）</span></label>
+          <label class="hk-check"><input type="checkbox" name="record_failed_attempts"><span>保留驗證失敗的申請記錄供後臺檢視與重試</span></label>
+          <label class="hk-check"><input type="checkbox" name="reject_nofollow"><span>拒絕帶有 rel="nofollow" 的回鏈</span></label>
+          <label class="hk-check"><input type="checkbox" name="append_from_param"><span>自動加入友人帳時於目標網址附加 ?from=本站網域（若網址已帶參數則保留原樣）</span></label>
+        </div>
+
+        <label class="hk-field">
+          <span class="hk-field__label">要求對方頁面包含的本站連結（每行一個，最多 12 個）</span>
+          <textarea class="hk-textarea hk-mono" name="required_targets" rows="3" placeholder="https://blog.hoshiki.moe&#10;https://hoshiki.moe"></textarea>
+          <span class="hk-field__help">只要目標驗證頁中任一 &lt;a href&gt; 命中以下其中一個目標連結即視為回鏈驗證成功；留空時預設使用本站公開網址。</span>
+        </label>
+
+        <div class="hk-form-grid">
+          <label class="hk-field">
+            <span class="hk-field__label">回鏈比對方式</span>
+            <select class="hk-select" name="match_mode">
+              <option value="host">同主機網域即可（推薦，忽略協定、尾斜線與子路徑）</option>
+              <option value="exact">精確比對網域與路徑</option>
+            </select>
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">驗證頁同網域判定</span>
+            <select class="hk-select" name="same_domain_mode">
+              <option value="registrable">同主網域 eTLD+1（推薦，允許子網域但防護 github.io 等託管站）</option>
+              <option value="exact_host">必須與申請網站完全相同主機（忽略 www.）</option>
+            </select>
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">預設友鏈分類</span>
+            <input class="hk-input" name="default_category" maxlength="120" placeholder="friend">
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">預設排序權重</span>
+            <input class="hk-input" name="default_sort_order" type="number" step="1" min="-100000" max="100000" value="100">
+          </label>
+          <label class="hk-field">
+            <span class="hk-field__label">同網域重複申請冷卻（分鐘，0 為不限）</span>
+            <input class="hk-input" name="cooldown_minutes" type="number" step="1" min="0" max="1440" value="10">
+          </label>
+        </div>
+
+        <label class="hk-check"><input type="checkbox" name="default_visible"><span>自動核准加入友人帳時預設設為公開顯示</span></label>
+      </div>
+    </section>
+
+    <section class="hk-card" aria-labelledby="la-card-title">
+      <header class="hk-card__head">
+        <h2 class="hk-card__title" id="la-card-title">本站交換資訊與申請須知</h2>
+      </header>
+      <div class="hk-card__body hk-stack">
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">本站顯示名稱（留空沿用網站標題）</span><input class="hk-input" name="site_name" maxlength="200" placeholder="Hoshi"></label>
+          <label class="hk-field"><span class="hk-field__label">本站主要網址（留空沿用公開網址）</span><input class="hk-input" name="site_url" type="url" maxlength="512" placeholder="https://blog.hoshiki.moe"></label>
+          <label class="hk-field"><span class="hk-field__label">本站頭像網址</span><input class="hk-input" name="site_avatar" type="url" maxlength="2048" placeholder="https://..."></label>
+          <label class="hk-field"><span class="hk-field__label">本站一句話簡介</span><input class="hk-input" name="site_description" maxlength="1000" placeholder="清夜澄明，以筆觀星。"></label>
+        </div>
+        <label class="hk-field">
+          <span class="hk-field__label">申請須知（顯示於前台申請表單上方）</span>
+          <textarea class="hk-textarea" name="guidelines" rows="3" maxlength="8000" placeholder="請先在貴站同網域的友鏈頁或關於頁加上本站連結，填寫後系統將自動抓取驗證並通過申請。"></textarea>
+        </label>
+      </div>
+    </section>
+
+    <section class="hk-card" aria-labelledby="la-proxy-title">
+      <header class="hk-card__head">
+        <h2 class="hk-card__title" id="la-proxy-title">抓取代理與網路參數</h2>
+      </header>
+      <div class="hk-card__body hk-stack">
+        <label class="hk-field">
+          <span class="hk-field__label">出站抓取代理網址（選填，永不對外公開）</span>
+          <input class="hk-input hk-mono" name="proxy_url" maxlength="512" autocomplete="off" placeholder="http://127.0.0.1:17890 或 socks5h://127.0.0.1:10808">
+          <span class="hk-field__help">支援 http://、https://、socks5://、socks5h://；留空則由伺服器直接連線抓取。所有目標皆會先經 SSRF 私有網路防護檢查。</span>
+        </label>
+        <label class="hk-check"><input type="checkbox" name="proxy_fallback_direct"><span>代理連線失敗時自動回退為直連抓取</span></label>
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">抓取逾時（秒，3–30）</span><input class="hk-input" name="timeout_seconds" type="number" step="1" min="3" max="30" value="15"></label>
+          <label class="hk-field"><span class="hk-field__label">最大重新導向次數（0–10）</span><input class="hk-input" name="max_redirects" type="number" step="1" min="0" max="10" value="5"></label>
+          <label class="hk-field"><span class="hk-field__label">自訂 User-Agent（留空使用內建值）</span><input class="hk-input" name="user_agent" maxlength="300" placeholder="Mozilla/5.0 (compatible; HoshikiLinkVerifier/1.0)"></label>
+        </div>
+      </div>
+      <footer class="hk-card__foot">
+        <button type="submit" id="admin-linkapply-settings-save" class="hk-btn hk-btn--primary">儲存申請與代理設定</button>
+        <button type="button" id="admin-linkapply-settings-reload" class="hk-btn">重新載入</button>
+        <p id="admin-linkapply-settings-status" class="hk-form-status" role="status">正在讀取設定…</p>
+      </footer>
+    </section>
+  </form>
+
+  <section class="hk-card hk-la-test-card" aria-labelledby="la-test-title">
+    <header class="hk-card__head">
+      <h2 class="hk-card__title" id="la-test-title">即時代理與回鏈抓取測試</h2>
+    </header>
+    <div class="hk-card__body hk-stack">
+      <p class="hk-muted">使用上方表單目前的代理與目標連結設定（不需先儲存）測試抓取任意公開網址，檢查代理連通性與回鏈解析結果。</p>
+      <form id="admin-linkapply-test-form" class="hk-la-test-row">
+        <label class="hk-sr" for="admin-linkapply-test-url">測試目標網址</label>
+        <input id="admin-linkapply-test-url" class="hk-input" name="test_url" type="url" required maxlength="2048" placeholder="https://example.com/links">
+        <button type="submit" id="admin-linkapply-test-run" class="hk-btn">開始測試抓取</button>
+      </form>
+      <div id="admin-linkapply-test-result" class="hk-la-report" hidden></div>
+    </div>
+  </section>
+</div>
+{{end}}

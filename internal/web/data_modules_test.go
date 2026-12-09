@@ -31,7 +31,7 @@ func TestDataModuleCatalogRequiresSettingsAndNeverExposesDocuments(t *testing.T)
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Storage != "moduledata.v1" || len(result.Items) != 2 || result.Items[0].ID != "friends" || result.Items[0].Data.Version != 1 || result.Items[0].Data.Collections[0].Name != "links" || result.Items[1].ID != "notices" || result.Items[1].Data.Version != 1 || result.Items[1].Data.Collections[0].Name != "items" {
+	if result.Storage != "moduledata.v1" || len(result.Items) != 3 || result.Items[0].ID != "friends" || result.Items[0].Data.Version != 1 || result.Items[0].Data.Collections[0].Name != "links" || result.Items[1].ID != "linkapply" || result.Items[1].Data.Version != 1 || result.Items[2].ID != "notices" || result.Items[2].Data.Version != 1 || result.Items[2].Data.Collections[0].Name != "items" {
 		t.Fatal(w.Body.String())
 	}
 	if strings.Contains(w.Body.String(), `"records"`) || strings.Contains(w.Body.String(), `"mutations"`) {

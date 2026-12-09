@@ -260,7 +260,7 @@
 
 {{define "friends"}}
 <section class="friends-section friends" id="friends" data-page="{{.Friends.Page}}" data-page-size="{{.Friends.PageSize}}" data-sort="{{.Friends.Sort}}" data-direction="{{.Friends.Direction}}">
-<header class="friends-head"><h2 class="label">{{.T "friends_title"}}{{if .T "friends_title_en"}}<span class="label-en">{{.T "friends_title_en"}}</span>{{end}}</h2></header>
+<header class="friends-head"><h2 class="label">{{.T "friends_title"}}{{if .T "friends_title_en"}}<span class="label-en">{{.T "friends_title_en"}}</span>{{end}}</h2>{{if and .LinkApply .LinkApply.Enabled}}<a class="button link-apply-trigger" href="/links/apply" data-link-apply-open aria-haspopup="dialog" aria-controls="link-apply-dialog">{{.T "link_apply_open_btn"}}</a>{{end}}</header>
 <form class="friends-filters" method="get" action="{{or .PageURL "/links"}}#friends">
 {{$list := .Friends}}
 <label>{{.T "filter_sort"}}<select name="sort">{{range .Reading.AllowedLinksSorts}}<option value="{{.}}" {{if eq . $list.Sort}}selected{{end}}>{{if eq . "name"}}{{$.T "friends_sort_name"}}{{else if eq . "created"}}{{$.T "friends_sort_created"}}{{else if eq . "category"}}{{$.T "friends_sort_cat"}}{{else}}{{$.T "friends_sort_random"}}{{end}}</option>{{end}}</select></label>
@@ -279,8 +279,175 @@
 <span data-friends-page aria-live="polite">{{.Friends.Page}}</span>
 <a href="{{or .FriendsNext "#friends"}}" data-friends-next {{if not .FriendsNext}}hidden{{end}}>{{.T "next_page"}}</a>
 </nav>
+{{if and .LinkApply .LinkApply.Enabled}}
+<dialog class="link-apply-modal" id="link-apply-dialog" data-link-apply-dialog aria-labelledby="link-apply-card-title" aria-modal="true">
+  <div class="link-apply-modal__shell">
+    <div class="link-apply-modal__bar">
+      <div class="link-apply-modal__bar-left">
+        <span class="label">{{.T "link_apply_page_title"}}{{if .T "link_apply_label_en"}}<span class="label-en">{{.T "link_apply_label_en"}}</span>{{end}}</span>
+        <a class="link-apply-modal__standalone" href="/links/apply">{{.T "link_apply_open_standalone"}}</a>
+      </div>
+      <button type="button" class="link-apply-modal__close" data-link-apply-close aria-label="{{.T "link_apply_close"}}"><span aria-hidden="true">×</span></button>
+    </div>
+    <div class="link-apply-modal__body">
+      {{template "link-apply-card" .}}
+    </div>
+  </div>
+</dialog>
+{{end}}
 </section>
 {{end}}
+
+{{define "link-apply-page"}}
+<section class="link-apply-page" aria-labelledby="link-apply-card-title">
+  <header class="page-head link-apply-page__head">
+    <p class="label">{{.T "link_apply_page_title"}}{{if .T "link_apply_label_en"}}<span class="label-en">{{.T "link_apply_label_en"}}</span>{{end}}</p>
+    <h1 class="page-title" id="link-apply-card-title">{{.T "link_apply_page_title"}}</h1>
+    {{if and .LinkApply .LinkApply.Enabled}}<p class="page-note">{{if .LinkApply.AutoApprove}}{{.T "link_apply_subtitle_auto"}}{{else}}{{.T "link_apply_subtitle_manual"}}{{end}}</p>{{end}}
+    {{if .FriendsEnabled}}<p class="link-apply-page__back"><a class="chip" href="/links">{{.T "link_apply_back_links"}}</a></p>{{end}}
+  </header>
+  {{if and .LinkApply .LinkApply.Enabled}}
+    {{template "link-apply-card" .}}
+  {{else}}
+    <section class="empty-state link-apply-closed">
+      <h2 class="page-title">{{.T "link_apply_closed_title"}}</h2>
+      <p class="muted">{{.T "link_apply_closed_desc"}}</p>
+      <div class="empty-state-actions">
+        {{if .FriendsEnabled}}<a class="button secondary" href="/links">{{.T "link_apply_back_links"}}</a>{{end}}
+        <a class="button" href="/">{{.T "back_home"}}</a>
+      </div>
+    </section>
+  {{end}}
+</section>
+{{end}}
+
+{{define "link-apply-card"}}{{with .LinkApply}}
+<div class="link-apply-card" data-link-apply-root data-same-domain-mode="{{.SameDomainMode}}" data-auto-approve="{{if .AutoApprove}}true{{else}}false{{end}}" data-label-copy="{{$.T "link_apply_copy"}}" data-label-copied="{{$.T "link_apply_copied"}}" data-label-submitting="{{$.T "link_apply_submitting"}}" data-label-view-friends="{{$.T "link_apply_view_friends"}}">
+  {{if ne $.View "link-apply"}}
+  <header class="link-apply-card__intro">
+    <h2 class="link-apply-card__title" id="link-apply-card-title">{{$.T "link_apply_page_title"}}</h2>
+    <p class="link-apply-card__subtitle">{{if .AutoApprove}}{{$.T "link_apply_subtitle_auto"}}{{else}}{{$.T "link_apply_subtitle_manual"}}{{end}}</p>
+  </header>
+  {{end}}
+
+  <div class="link-apply-layout">
+    <aside class="link-apply-site-panel" aria-label="{{$.T "link_apply_step_add"}}">
+      <h3 class="link-apply-step-title">{{$.T "link_apply_step_add"}}</h3>
+      <div class="link-apply-site-card">
+        {{if .SiteAvatar}}<img class="link-apply-site-avatar" src="{{.SiteAvatar}}" alt="" width="52" height="52" loading="lazy" referrerpolicy="no-referrer">{{else}}<span class="link-apply-site-avatar link-apply-site-avatar--placeholder" aria-hidden="true">✦</span>{{end}}
+        <div class="link-apply-site-meta">
+          <strong class="link-apply-site-name">{{.SiteName}}</strong>
+          {{if .SiteDescription}}<p class="link-apply-site-desc">{{.SiteDescription}}</p>{{end}}
+        </div>
+      </div>
+
+      <dl class="link-apply-copy-list">
+        <div class="link-apply-copy-row">
+          <dt>{{$.T "link_apply_field_name"}}</dt>
+          <dd><code>{{.SiteName}}</code><button type="button" class="link-apply-copy-btn" data-copy-value="{{.SiteName}}">{{$.T "link_apply_copy"}}</button></dd>
+        </div>
+        <div class="link-apply-copy-row">
+          <dt>{{$.T "link_apply_field_url"}}</dt>
+          <dd><code>{{.SiteURL}}</code><button type="button" class="link-apply-copy-btn" data-copy-value="{{.SiteURL}}">{{$.T "link_apply_copy"}}</button></dd>
+        </div>
+        {{if .SiteAvatar}}
+        <div class="link-apply-copy-row">
+          <dt>Avatar</dt>
+          <dd><code>{{.SiteAvatar}}</code><button type="button" class="link-apply-copy-btn" data-copy-value="{{.SiteAvatar}}">{{$.T "link_apply_copy"}}</button></dd>
+        </div>
+        {{end}}
+        {{if .SiteDescription}}
+        <div class="link-apply-copy-row">
+          <dt>{{$.T "link_apply_field_desc"}}</dt>
+          <dd><code>{{.SiteDescription}}</code><button type="button" class="link-apply-copy-btn" data-copy-value="{{.SiteDescription}}">{{$.T "link_apply_copy"}}</button></dd>
+        </div>
+        {{end}}
+      </dl>
+
+      <div class="link-apply-snippet-row">
+        <button type="button" class="button secondary link-apply-snippet-btn" data-copy-value="&lt;a href=&quot;{{.SiteURL}}&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;{{.SiteName}}&lt;/a&gt;">{{$.T "link_apply_copy_html"}}</button>
+      </div>
+
+      {{if .RequiredTargets}}
+      <div class="link-apply-targets">
+        <p class="link-apply-targets__label">{{$.T "link_apply_targets_label"}}</p>
+        <ul class="link-apply-targets__list">
+          {{range .RequiredTargets}}<li><code>{{.}}</code></li>{{end}}
+        </ul>
+      </div>
+      {{end}}
+
+      {{if .Guidelines}}
+      <div class="link-apply-guidelines">
+        <p>{{.Guidelines}}</p>
+      </div>
+      {{end}}
+    </aside>
+
+    <div class="link-apply-form-panel">
+      <h3 class="link-apply-step-title">{{$.T "link_apply_step_form"}}</h3>
+      <form class="link-apply-form" data-link-apply-form novalidate>
+        <div class="link-apply-field-grid">
+          <label class="link-apply-field">
+            <span>{{$.T "link_apply_field_name"}} <em aria-hidden="true">*</em></span>
+            <input name="name" type="text" required maxlength="120" autocomplete="organization" placeholder="例如：星海札記">
+          </label>
+          <label class="link-apply-field">
+            <span>{{$.T "link_apply_field_url"}} <em aria-hidden="true">*</em></span>
+            <input name="url" type="url" required maxlength="2048" autocomplete="url" placeholder="https://example.com">
+          </label>
+        </div>
+
+        <label class="link-apply-field">
+          <span>{{$.T "link_apply_field_verify"}} <em aria-hidden="true">*</em></span>
+          <input name="verify_url" type="url" required maxlength="2048" placeholder="https://example.com/links">
+          <small class="link-apply-field__hint">{{$.T "link_apply_field_verify_ht"}}</small>
+        </label>
+
+        <label class="link-apply-field">
+          <span>{{$.T "link_apply_field_desc"}}</span>
+          <textarea name="description" rows="2" maxlength="600" placeholder="一句話介紹你的網站…"></textarea>
+        </label>
+
+        <div class="link-apply-field-grid">
+          <label class="link-apply-field">
+            <span>{{$.T "link_apply_field_avatar"}}</span>
+            <input name="avatar_url" type="url" maxlength="2048" placeholder="https://example.com/avatar.png">
+          </label>
+          <label class="link-apply-field">
+            <span>{{$.T "link_apply_field_rss"}}</span>
+            <input name="rss_url" type="url" maxlength="2048" placeholder="https://example.com/feed.xml">
+          </label>
+        </div>
+
+        <details class="link-apply-optional">
+          <summary>{{$.T "link_apply_field_more"}}</summary>
+          <div class="link-apply-optional__body">
+            <label class="link-apply-field">
+              <span>{{$.T "link_apply_field_email"}}</span>
+              <input name="contact_email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com">
+            </label>
+            <label class="link-apply-field">
+              <span>{{$.T "link_apply_field_note"}}</span>
+              <textarea name="note" rows="2" maxlength="1000" placeholder="可附上額外說明或特殊要求…"></textarea>
+            </label>
+          </div>
+        </details>
+
+        <div class="link-apply-hp" aria-hidden="true">
+          <label>Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+        </div>
+
+        <div class="link-apply-actions">
+          <button type="submit" class="button link-apply-submit" data-link-apply-submit>{{$.T "link_apply_submit"}}</button>
+        </div>
+
+        <div class="link-apply-result" data-link-apply-result role="status" aria-live="polite" hidden></div>
+      </form>
+    </div>
+  </div>
+</div>
+{{end}}{{end}}
 
 {{define "site-notices-banner"}}{{if .BannerNotices}}<section class="site-notices-banner" data-notices-region="banner" aria-label="站點橫幅通知">{{range .BannerNotices}}<div class="site-notice-banner" data-site-notice data-notice-id="{{.ID}}" data-notice-ack="{{.AckVersion}}" data-notice-kind="banner" data-tone="{{.Tone}}" role="region"{{if .Title}} aria-label="{{.Title}}"{{end}}>
   <div class="site-notice-banner__inner">
