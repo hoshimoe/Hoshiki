@@ -227,12 +227,39 @@ const previous = (w) => w.document.querySelector('[data-comment-page="previous"]
     assert.equal(new URL(legacy.w.location.href).searchParams.get("comment_page"), "2");
     legacy.w.close();
   }
-  const profiledComment = { ...row("profile-root", "", 0), author_name: "Mika", author_key: "mikapublickey1234" };
+  const profiledComment = {
+    ...row("profile-root", "", 0),
+    author_name: "Mika",
+    author_key: "mikapublickey1234",
+    display_time: "3 天前",
+    display_datetime: "2026-11-18",
+    body_parts: [
+      { text: "See " },
+      { link: { url: "https://example.org/docs", text: "https://example.org/docs", external: true, host: "example.org", hint: "外部連結 · example.org（請留意連結安全）" } },
+      { text: " and " },
+      { link: { url: "https://blog.example/about", text: "https://blog.example/about", external: false, host: "blog.example" } },
+      { text: " and bad " },
+      { link: { url: "javascript:alert(1)", text: "javascript:alert(1)", external: true } },
+    ],
+  };
   const profiled = await setup({ newest: [[profiledComment]] }, "https://blog.example/posts/entry");
   const card = profiled.w.document.getElementById("comment-profile-root");
   assert.equal(card.querySelector(".comment-avatar-link").getAttribute("href"), "/people/mikapublickey1234");
   assert.equal(card.querySelector(".comment-author-link").getAttribute("href"), "/people/mikapublickey1234");
   assert.equal(card.querySelector(".comment-permalink").getAttribute("href"), "#comment-profile-root");
+  assert.equal(card.querySelector("time").getAttribute("datetime"), "2026-11-18");
+  assert.equal(card.querySelector("time").textContent, "3 天前");
+  const linksInCard = [...card.querySelectorAll(".comment-body a.comment-link")];
+  assert.equal(linksInCard.length, 2, "only safe http(s) links are rendered as anchors");
+  assert.equal(linksInCard[0].getAttribute("href"), "https://example.org/docs");
+  assert.equal(linksInCard[0].classList.contains("comment-link--external"), true);
+  assert.equal(linksInCard[0].dataset.externalHint, "外部連結 · example.org（請留意連結安全）");
+  assert.match(linksInCard[0].getAttribute("rel"), /noopener/);
+  assert.match(linksInCard[0].getAttribute("rel"), /ugc/);
+  assert.equal(linksInCard[1].getAttribute("href"), "https://blog.example/about");
+  assert.equal(linksInCard[1].classList.contains("comment-link--external"), false);
+  assert.equal(linksInCard[1].dataset.externalHint, undefined);
+  assert.equal(card.querySelector(".comment-body").textContent.includes("javascript:alert(1)"), true);
   profiled.w.close();
-  console.log("PASS complete-thread pages, bounded requests, reply draft/history/anchor, profile links and independent links pagination");
+  console.log("PASS complete-thread pages, bounded requests, reply draft/history/anchor, profile links, relative dates, auto-links and independent links pagination");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -713,6 +713,16 @@
       });
     }
     if (display) {
+      const showTimeControl = display.elements.namedItem("show_comment_time");
+      const exactTimeControl = display.elements.namedItem("show_exact_comment_time");
+      const exactTimeRow = display.querySelector("[data-comment-time-exact]");
+      const syncExactTime = () => {
+        if (!showTimeControl || !exactTimeControl) return;
+        const inactive = !showTimeControl.checked;
+        exactTimeControl.disabled = inactive;
+        exactTimeRow?.classList.toggle("hk-check--disabled", inactive);
+      };
+      showTimeControl?.addEventListener("change", syncExactTime);
       cards.push({
         source: Admin.readingPolicy,
         form: Admin.settingsForm(display, {
@@ -721,12 +731,15 @@
             { name: "comment_order", type: "select" },
             { name: "allowed_comment_orders", type: "list" },
             { name: "show_comment_time", type: "bool" },
+            { name: "show_exact_comment_time", type: "bool", defaultTrue: true },
+            { name: "comment_external_link_hint", type: "bool", defaultTrue: true },
             { name: "show_profile_comments", type: "bool" },
           ],
           source: Admin.readingPolicy,
           savedMessage: "留言顯示設定已保存。",
           dirtyBadge: root.querySelector("#comment-display-dirty"),
           readError: "留言顯示設定暫時無法讀取。",
+          onSync: syncExactTime,
           validate(patch, card) {
             const orders = patch.allowed_comment_orders || [];
             if (!orders.length) {

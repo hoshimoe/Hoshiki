@@ -595,7 +595,7 @@
   // settingsForm wires one card that edits a subset of a settings object.
   // fields: [{ name, type: "bool"|"int"|"select"|"list"|"text", min, max, label, invert }]
   // source: { load(force) -> Promise<object>, save(patch) -> Promise<object>, subscribe?(fn) }
-  function settingsForm(form, { fields, source, savedMessage = "設定已保存。", validate, dirtyBadge, onLoaded, readError = "設定暫時無法讀取。" }) {
+  function settingsForm(form, { fields, source, savedMessage = "設定已保存。", validate, dirtyBadge, onLoaded, onSync, readError = "設定暫時無法讀取。" }) {
     if (!form) return { ensureLoaded: async () => true };
     if (form.hkSettings) return form.hkSettings;
     const status = form.querySelector("[data-settings-status]") || form.querySelector(".hk-form-status");
@@ -665,6 +665,7 @@
           show(value);
           loaded = true;
           disable(false);
+          onSync?.();
           syncDirty(false);
           if (retry) { retry.hidden = true; retry.disabled = false; }
           setStatus(status, "");
@@ -717,11 +718,12 @@
       } finally {
         busy = false;
         disable(!loaded);
+        if (loaded) onSync?.();
       }
     });
     source.subscribe?.((value) => {
       if (!loaded || dirty || busy) return;
-      try { show(value); } catch {}
+      try { show(value); onSync?.(); } catch {}
     });
     form.hkSettings = { ensureLoaded: () => (loaded ? Promise.resolve(true) : load(false)), reload: () => load(true), isDirty: () => dirty };
     return form.hkSettings;

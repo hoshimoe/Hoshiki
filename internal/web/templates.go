@@ -166,6 +166,7 @@ type page struct {
 	HTMLLang                                                                   string
 	UI                                                                         map[string]string
 	ClientI18nJSON                                                             string
+	Now                                                                        time.Time
 }
 
 // The built-in themes share one page template; each differs only in its stylesheets.

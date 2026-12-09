@@ -106,6 +106,8 @@ func (s *Store) ClaimNotification(ctx context.Context, ratePerMinute, maxAttempt
 		for _, part := range parts[0].BodyParts {
 			if part.Emote != nil {
 				job.Body += "[" + part.Emote.Label + "]"
+			} else if part.Link != nil {
+				job.Body += part.Link.Text
 			} else {
 				job.Body += part.Text
 			}

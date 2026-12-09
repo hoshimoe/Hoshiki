@@ -876,9 +876,11 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	}
 	p.ShowMasthead = p.View == "home" && p.PageNumber <= 1 && p.SearchQuery == "" && !p.HasActiveFilters
 	location, _ := time.LoadLocation(s.cfg.Timezone)
+	p.Now = time.Now().In(location)
 	for i := range p.Comments {
 		p.Comments[i].CreatedAt = p.Comments[i].CreatedAt.In(location)
 	}
+	preparePublicComments(p.Comments, s.cfg.PublicURL, reading, p.UI)
 	if p.Canonical == "" {
 		p.Canonical = strings.TrimRight(s.cfg.PublicURL, "/") + r.URL.Path
 	}

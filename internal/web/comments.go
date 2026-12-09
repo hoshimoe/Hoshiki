@@ -13,7 +13,8 @@ import (
 
 type publicComment struct {
 	store.Comment
-	DisplayTime string `json:"display_time,omitempty"`
+	DisplayTime     string `json:"display_time,omitempty"`
+	DisplayDateTime string `json:"display_datetime,omitempty"`
 }
 
 func filterCommentAvatars(comments []store.Comment, allowThirdParty bool) {
@@ -67,12 +68,15 @@ func (s *Server) comments(w http.ResponseWriter, r *http.Request) {
 	}
 	localizeCommentAvatars(result.Items)
 	filterCommentAvatars(result.Items, visitorConsent(r).ThirdPartyAvatars)
+	ui := s.publicUIMessages(r)
+	preparePublicComments(result.Items, s.cfg.PublicURL, policy, ui)
 	items := make([]publicComment, 0, len(result.Items))
 	location, _ := time.LoadLocation(s.cfg.Timezone)
+	now := time.Now().In(location)
 	for _, row := range result.Items {
 		item := publicComment{Comment: row}
 		if policy.ShowCommentTime {
-			item.DisplayTime = row.CreatedAt.In(location).Format("2006.01.02 15:04")
+			item.DisplayTime, item.DisplayDateTime = formatCommentTime(row.CreatedAt, now, location, policy.ShowExactCommentTime, ui)
 		}
 		items = append(items, item)
 	}

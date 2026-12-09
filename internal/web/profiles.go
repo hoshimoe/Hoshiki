@@ -392,24 +392,24 @@ func (s *Server) memberProfile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		view.CommentPage = commentPage
+		ui := s.publicUIMessages(r)
+		now := time.Now().In(location)
 		for _, item := range comments {
 			targetURL := entryURL(store.Entry{Kind: item.EntryKind, Slug: item.EntrySlug, LegacyID: item.EntryLegacyID})
 			anchor := item.ID
 			if item.LegacyID != "" {
 				anchor = item.LegacyID
 			}
-			t := item.CreatedAt.In(location)
 			cv := memberProfileCommentView{
 				ID:         item.ID,
 				EntryTitle: item.EntryTitle,
 				EntryURL:   targetURL,
 				CommentURL: targetURL + "#comment-" + url.PathEscape(anchor),
 				Body:       item.Body,
-				BodyParts:  item.BodyParts,
-				DateTime:   t.Format(time.RFC3339),
+				BodyParts:  linkifyCommentParts(item.BodyParts, item.Body, s.cfg.PublicURL, reading.CommentExternalLinkHint, ui),
 			}
 			if reading.ShowCommentTime {
-				cv.Date = t.Format("2006.01.02 15:04")
+				cv.Date, cv.DateTime = formatCommentTime(item.CreatedAt, now, location, reading.ShowExactCommentTime, ui)
 			}
 			view.Comments = append(view.Comments, cv)
 		}

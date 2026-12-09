@@ -48,7 +48,7 @@ func (s *Store) migrateCommentOrderDefault(ctx context.Context) error {
 	if json.Unmarshal([]byte(raw), &currentFields) != nil || json.Unmarshal(encoded, &defaultFields) != nil {
 		return nil
 	}
-	for _, key := range []string{"show_comment_time", "comment_page_size", "show_profile_comments", "post_url_prefix", "post_slug_mode"} {
+	for _, key := range []string{"show_comment_time", "show_exact_comment_time", "comment_external_link_hint", "comment_page_size", "show_profile_comments", "post_url_prefix", "post_slug_mode"} {
 		if _, exists := currentFields[key]; !exists {
 			delete(defaultFields, key)
 		}

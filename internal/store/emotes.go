@@ -33,9 +33,17 @@ type CommentEmote struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
 }
+type CommentLink struct {
+	URL      string `json:"url"`
+	Text     string `json:"text"`
+	External bool   `json:"external,omitempty"`
+	Host     string `json:"host,omitempty"`
+	Hint     string `json:"hint,omitempty"`
+}
 type CommentBodyPart struct {
 	Text  string        `json:"text,omitempty"`
 	Emote *CommentEmote `json:"emote,omitempty"`
+	Link  *CommentLink  `json:"link,omitempty"`
 }
 
 func scanEmote(row scanner) (Emote, error) {

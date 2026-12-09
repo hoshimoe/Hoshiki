@@ -1461,7 +1461,7 @@ async function comments() {
         meta.append(authorLink);
         if (item.display_time) {
           const date = document.createElement("time");
-          date.dateTime = item.created_at;
+          date.dateTime = item.display_datetime || item.created_at;
           date.textContent = item.display_time;
           permalink.append(date);
         } else {
@@ -1476,7 +1476,7 @@ async function comments() {
         permalink.append(author);
         if (item.display_time) {
           const date = document.createElement("time");
-          date.dateTime = item.created_at;
+          date.dateTime = item.display_datetime || item.created_at;
           date.textContent = item.display_time;
           permalink.append(date);
         }
@@ -1553,6 +1553,7 @@ async function comments() {
       fragment.append(empty);
     }
     list.replaceChildren(fragment);
+    applyExternalLinks(list);
     // Ordering only matters once there is something to order.
     if (orderControl) orderControl.parentElement.hidden = !loaded.length && total === 0;
     syncReplyContext();
@@ -2991,6 +2992,29 @@ function appendCommentContent(element, original, parts) {
       element.append(document.createTextNode(part.text.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n")));
       continue;
     }
+    if (part.link && typeof part.link.url === "string") {
+      const safeURL = safeCommentLinkURL(part.link.url);
+      const label = typeof part.link.text === "string" && part.link.text ? part.link.text : part.link.url;
+      if (!safeURL) {
+        element.append(document.createTextNode(label));
+        continue;
+      }
+      const anchor = document.createElement("a");
+      anchor.className = part.link.external ? "comment-link comment-link--external" : "comment-link";
+      anchor.href = safeURL;
+      anchor.textContent = label;
+      if (part.link.external) {
+        anchor.rel = "noopener noreferrer ugc nofollow";
+        if (effectiveReading?.open_external_new_tab) anchor.target = "_blank";
+        if (typeof part.link.hint === "string" && part.link.hint) {
+          anchor.dataset.externalHint = part.link.hint;
+        }
+      } else {
+        anchor.rel = "ugc";
+      }
+      element.append(anchor);
+      continue;
+    }
     const item = part.emote;
     const url =
       item && /^[a-f0-9]{32}$/.test(item.id) ? emoteURL(item.url) : null;
@@ -3007,6 +3031,16 @@ function appendCommentContent(element, original, parts) {
     image.loading = "lazy";
     image.decoding = "async";
     element.append(image);
+  }
+}
+
+function safeCommentLinkURL(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
   }
 }
 

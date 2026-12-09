@@ -14,6 +14,8 @@ type ReadingPolicy struct {
 	CommentOrder                string   `json:"comment_order"`
 	CommentPageSize             int      `json:"comment_page_size"`
 	ShowCommentTime             bool     `json:"show_comment_time"`
+	ShowExactCommentTime        bool     `json:"show_exact_comment_time"`
+	CommentExternalLinkHint     bool     `json:"comment_external_link_hint"`
 	ShowProfileComments         bool     `json:"show_profile_comments"`
 	AllowedCommentOrders        []string `json:"allowed_comment_orders"`
 	LinksSort                   string   `json:"links_sort"`
@@ -37,6 +39,8 @@ type ReadingPolicyPatch struct {
 	CommentOrder                *string   `json:"comment_order,omitempty"`
 	CommentPageSize             *int      `json:"comment_page_size,omitempty"`
 	ShowCommentTime             *bool     `json:"show_comment_time,omitempty"`
+	ShowExactCommentTime        *bool     `json:"show_exact_comment_time,omitempty"`
+	CommentExternalLinkHint     *bool     `json:"comment_external_link_hint,omitempty"`
 	ShowProfileComments         *bool     `json:"show_profile_comments,omitempty"`
 	AllowedCommentOrders        *[]string `json:"allowed_comment_orders,omitempty"`
 	LinksSort                   *string   `json:"links_sort,omitempty"`
@@ -73,7 +77,7 @@ func DefaultReadingPolicy(homeSize int) ReadingPolicy {
 	if homeSize < 1 || homeSize > 30 {
 		homeSize = 7
 	}
-	return ReadingPolicy{GravatarEnabled: true, HomePageSize: homeSize, AllowExternalTargetOverride: true, CommentOrder: "newest", CommentPageSize: 8, AllowedCommentOrders: []string{"oldest", "newest"}, LinksSort: "created", LinksDirection: "asc", AllowedLinksSorts: []string{"name", "created", "category", "random"}, AllowLinksDirectionOverride: true, AllowLinksCategoryFilter: true, LinksPageSize: 24, ArchiveSort: "date", ArchiveDirection: "desc", PostURLPrefix: "posts", PostSlugMode: "date_id"}
+	return ReadingPolicy{GravatarEnabled: true, HomePageSize: homeSize, AllowExternalTargetOverride: true, CommentOrder: "newest", CommentPageSize: 8, ShowExactCommentTime: true, CommentExternalLinkHint: true, AllowedCommentOrders: []string{"oldest", "newest"}, LinksSort: "created", LinksDirection: "asc", AllowedLinksSorts: []string{"name", "created", "category", "random"}, AllowLinksDirectionOverride: true, AllowLinksCategoryFilter: true, LinksPageSize: 24, ArchiveSort: "date", ArchiveDirection: "desc", PostURLPrefix: "posts", PostSlugMode: "date_id"}
 }
 
 func validChoices(values, allowed []string, chosen string) bool {

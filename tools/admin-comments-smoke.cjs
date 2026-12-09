@@ -46,6 +46,8 @@ const READING = {
   comment_order: "oldest",
   comment_page_size: 20,
   show_comment_time: false,
+  show_exact_comment_time: true,
+  comment_external_link_hint: true,
   show_profile_comments: false,
   allowed_comment_orders: ["oldest", "newest"],
   links_sort: "name",
@@ -1249,7 +1251,7 @@ async function testCommentPageSizeCard() {
     assert.equal(write.body.comment_page_size, Number(value));
     assert.equal(write.body.links_page_size, undefined, "the comment size must not replace the independent friend page size");
     assert.equal(write.body.home_page_size, undefined, "or the home page size");
-    assert.deepEqual(Object.keys(write.body).sort(), ["allowed_comment_orders", "comment_order", "comment_page_size", "show_comment_time", "show_profile_comments"], "only the card's own fields are sent");
+    assert.deepEqual(Object.keys(write.body).sort(), ["allowed_comment_orders", "comment_external_link_hint", "comment_order", "comment_page_size", "show_comment_time", "show_exact_comment_time", "show_profile_comments"], "only the card's own fields are sent");
     assert.equal(write.headers["x-csrf-token"], "fixture-csrf");
     assert.ok(write.headers["idempotency-key"]);
     assert.equal(input.value, value);
@@ -1308,13 +1310,16 @@ async function testCommentDisplayCardRefusesInvalidServerData() {
 }
 
 async function testCommentDisplayRules() {
-  const world = makeWorld({ reading: { comment_order: "oldest", allowed_comment_orders: ["oldest", "newest"], show_comment_time: false, show_profile_comments: false } });
+  const world = makeWorld({ reading: { comment_order: "oldest", allowed_comment_orders: ["oldest", "newest"], show_comment_time: false, show_exact_comment_time: true, comment_external_link_hint: true, show_profile_comments: false } });
   const h = await openSettings(world);
   const form = displayCard(h);
   const checked = () => [...form.querySelectorAll('[name="allowed_comment_orders"]:checked')].map((node) => node.value);
   assert.deepEqual(checked(), ["oldest", "newest"]);
   assert.equal(form.elements.namedItem("comment_order").value, "oldest");
   assert.equal(form.elements.namedItem("show_comment_time").checked, false);
+  assert.equal(form.elements.namedItem("show_exact_comment_time").checked, true);
+  assert.equal(form.elements.namedItem("show_exact_comment_time").disabled, true, "exact time toggle is inactive when public comment time is hidden");
+  assert.equal(form.elements.namedItem("comment_external_link_hint").checked, true);
   assert.equal(form.elements.namedItem("show_profile_comments").checked, false);
 
   // Visitors must be able to pick at least one order, and the default must be among them.
@@ -1331,10 +1336,13 @@ async function testCommentDisplayRules() {
 
   h.type(form.elements.namedItem("comment_order"), "newest");
   h.type(form.elements.namedItem("show_comment_time"), true);
+  assert.equal(form.elements.namedItem("show_exact_comment_time").disabled, false, "enabling public comment time enables the exact-time option");
+  h.type(form.elements.namedItem("show_exact_comment_time"), false);
+  h.type(form.elements.namedItem("comment_external_link_hint"), false);
   h.type(form.elements.namedItem("show_profile_comments"), true);
   h.submit(form);
   await h.settle();
-  assert.deepEqual(world.readingWrites.at(-1).body, { comment_page_size: 20, comment_order: "newest", allowed_comment_orders: ["newest"], show_comment_time: true, show_profile_comments: true });
+  assert.deepEqual(world.readingWrites.at(-1).body, { comment_page_size: 20, comment_order: "newest", allowed_comment_orders: ["newest"], show_comment_time: true, show_exact_comment_time: false, comment_external_link_hint: false, show_profile_comments: true });
   assert.equal(t(h, "[data-settings-status]", form), "留言顯示設定已保存。");
   h.close();
 }

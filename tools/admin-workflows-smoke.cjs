@@ -6,7 +6,7 @@ const { boot, run, failure, deferred, settle, ALL_PERMISSIONS } = require("./adm
 const READING = {
   home_page_size: 7, open_external_new_tab: false, allow_external_target_override: true,
   gravatar_enabled: true, default_cover_media_id: "", archive_sort: "date", archive_direction: "desc",
-  comment_order: "oldest", allowed_comment_orders: ["oldest", "newest"], comment_page_size: 20, show_comment_time: false,
+  comment_order: "oldest", allowed_comment_orders: ["oldest", "newest"], comment_page_size: 20, show_comment_time: false, show_exact_comment_time: true, comment_external_link_hint: true,
   links_page_size: 24, links_sort: "name", links_direction: "asc", allowed_links_sorts: ["name", "created", "category", "random"],
   allow_links_direction_override: true, allow_links_category_filter: true,
   post_url_prefix: "posts", post_slug_mode: "date_id",

@@ -1150,6 +1150,20 @@ body[data-admin-route="entries/editor"] .hk-subnav {
   line-height: 1.55;
 }
 
+.hk-check--nested {
+  margin-inline-start: 27px;
+  padding-top: 0;
+}
+
+.hk-check--disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.hk-check--disabled > input {
+  cursor: not-allowed;
+}
+
 .hk-checks {
   display: flex;
   flex-wrap: wrap;
