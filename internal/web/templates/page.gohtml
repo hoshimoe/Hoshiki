@@ -28,6 +28,7 @@
   <link rel="stylesheet" href="/assets/comments.css">
   {{if or .BannerNotices .HeroNotices .FullscreenNotices}}<link rel="stylesheet" href="/assets/notices.css"><script defer src="/assets/notices.js"></script>{{end}}
   {{if or (eq .View "link-apply") (and .LinkApply .LinkApply.Enabled .Friends)}}<link rel="stylesheet" href="/assets/link-apply.css"><script defer src="/assets/link-apply.js"></script>{{end}}
+  {{if eq .View "circle"}}<link rel="stylesheet" href="/assets/circle.css"><script defer src="/assets/circle.js"></script>{{end}}
   {{template "collection-assets" .}}
   <script defer src="/assets/site.js"></script>
   {{if eq .View "search"}}<link rel="stylesheet" href="/assets/search.css"><script defer src="/assets/search-core.js"></script><script defer src="/assets/search.js"></script>{{end}}
@@ -50,6 +51,7 @@
       <a href="/"{{if eq .View "home"}} aria-current="page"{{end}}>{{.T "nav_home"}}</a>
       <a href="/archives/"{{if eq .View "archive"}} aria-current="page"{{end}}>{{.T "nav_archives"}}</a>
       {{if .FriendsEnabled}}<a href="/links"{{if and (eq .View "entry") .Entry (eq .Entry.Slug "links")}} aria-current="page"{{end}}>{{.T "nav_friends"}}</a>{{end}}
+      {{if .CircleEnabled}}<a href="/circle"{{if eq .View "circle"}} aria-current="page"{{end}}>{{.T "nav_circle"}}</a>{{end}}
       <a href="/about"{{if and (eq .View "entry") .Entry (eq .Entry.Slug "about")}} aria-current="page"{{end}}>{{.T "nav_about"}}</a>
     </nav>{{else if .HeaderGroups}}<nav class="site-nav" aria-label="{{.T "nav_primary"}}">
       {{range .HeaderGroups}}{{if .Label}}{{$groupCurrent := false}}{{range .Items}}{{if .Current}}{{$groupCurrent = true}}{{end}}{{end}}<details class="nav-group" data-nav-group><summary class="nav-group-trigger{{if $groupCurrent}} is-current{{end}}">{{.Label}}</summary><div class="nav-group-menu" role="list">{{range .Items}}<a role="listitem" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}</div></details>{{else}}{{range .Items}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}
@@ -232,6 +234,7 @@
     {{if and .Friends (not .PageBody)}}{{template "friends" .}}{{end}}{{if .CommentsEnabled}}{{template "comments" .}}{{end}}
 
     {{else if eq .View "link-apply"}}{{template "link-apply-page" .}}
+    {{else if eq .View "circle"}}{{template "circle-page" .}}
     {{else if eq .View "settings"}}{{template "visitor-settings" .}}
     {{else if eq .View "account"}}{{template "account" .}}
     {{else if eq .View "profile"}}{{template "member-profile" .}}

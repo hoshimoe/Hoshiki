@@ -36,6 +36,7 @@ import (
 	hmedia "github.com/hoshimoe/hoshiki/media"
 	"github.com/hoshimoe/hoshiki/moduledata"
 	"github.com/hoshimoe/hoshiki/modules"
+	"github.com/hoshimoe/hoshiki/modules/circle"
 	"github.com/hoshimoe/hoshiki/modules/linkapply"
 	"github.com/hoshimoe/hoshiki/modules/notices"
 )
@@ -48,17 +49,24 @@ type Server struct {
 	noticesRepo            store.NoticeRepository
 	linkApplyRepo          *linkapply.Repository
 	linkApplyAllowLoopback bool
-	auth        auth.Service
-	themes      *theme.Registry
-	renderer    render.Renderer
-	mux         *http.ServeMux
-	uploads     chan struct{}
-	exports     chan struct{}
-	limiterMu   sync.Mutex
-	attempts    map[string][]time.Time
-	publicOnly  bool
-	avatars     *avatarCache
-	search      publicSearchIndex
+	circleRepo             *circle.Repository
+	circleAllowLoopback    bool
+	circleSyncMu           sync.Mutex
+	circleSyncState        circleSyncStatus
+	circleSyncWG           sync.WaitGroup
+	circleBgCtx            context.Context
+	circleBgCancel         context.CancelFunc
+	auth                   auth.Service
+	themes                 *theme.Registry
+	renderer               render.Renderer
+	mux                    *http.ServeMux
+	uploads                chan struct{}
+	exports                chan struct{}
+	limiterMu              sync.Mutex
+	attempts               map[string][]time.Time
+	publicOnly             bool
+	avatars                *avatarCache
+	search                 publicSearchIndex
 	// Feature modules and the admin shell assembled from core and modules.
 	modules             []module
 	adminSections       []adminSection
@@ -113,6 +121,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		return nil, err
 	}
 	s := &Server{cfg: cfg, db: db, blobs: hmedia.LocalDir(cfg.MediaDir), auth: manager, mux: http.NewServeMux(), uploads: make(chan struct{}, 2), exports: make(chan struct{}, 1), attempts: map[string][]time.Time{}, avatars: newAvatarCache()}
+	s.circleBgCtx, s.circleBgCancel = context.WithCancel(context.Background())
 	s.publicOnly = publicOnly
 	s.adminContributions = map[string]*adminui.Contribution{}
 	for id, c := range contributions {
@@ -133,6 +142,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	enableFriends := !explicit
 	enableNotices := !explicit
 	enableLinkApply := !explicit
+	enableCircle := !explicit
 	if explicit {
 		enabled := map[string]bool{}
 		for _, m := range manifests {
@@ -146,6 +156,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		enableFriends = enabled["friends"]
 		enableNotices = enabled[notices.ModuleID]
 		enableLinkApply = enabled[linkapply.ModuleID]
+		enableCircle = enabled[circle.ModuleID]
 		featureModules = nil
 		for _, m := range builtinModules() {
 			if enabled[m.ID()] {
@@ -160,6 +171,9 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		}
 		if !enabled[linkapply.ModuleID] {
 			s.linkApplyRepo = nil
+		}
+		if !enabled[circle.ModuleID] {
+			s.circleRepo = nil
 		}
 		s.SetDataModules(manifests)
 	}
@@ -184,10 +198,17 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		}
 		s.linkApplyRepo = repo
 	}
+	if enableCircle {
+		repo, err := resolveCircle(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		s.circleRepo = repo
+	}
 	if !explicit {
 		_, hasModuleData := db.(moduledata.Provider)
 		for _, registration := range modules.Builtins() {
-			if hasModuleData || (registration.Manifest.ID == "friends" && s.links != nil) || (registration.Manifest.ID == notices.ModuleID && s.noticesRepo != nil) || (registration.Manifest.ID == linkapply.ModuleID && s.linkApplyRepo != nil) {
+			if hasModuleData || (registration.Manifest.ID == "friends" && s.links != nil) || (registration.Manifest.ID == notices.ModuleID && s.noticesRepo != nil) || (registration.Manifest.ID == linkapply.ModuleID && s.linkApplyRepo != nil) || (registration.Manifest.ID == circle.ModuleID && s.circleRepo != nil) {
 				s.dataModules = append(s.dataModules, registration.Manifest)
 			}
 		}
@@ -200,6 +221,9 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	}
 	if s.linkApplyRepo == nil {
 		delete(s.adminContributions, linkapply.ModuleID)
+	}
+	if s.circleRepo == nil {
+		delete(s.adminContributions, circle.ModuleID)
 	}
 
 	static, _ := fs.Sub(assets, "assets")
@@ -420,6 +444,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqTimeout := 20 * time.Second
 	if r.URL.Path == "/api/v1/link-apply" || strings.HasPrefix(r.URL.Path, "/api/v1/admin/link-apply/") || r.URL.Path == "/api/v1/admin/link-apply-settings/test-fetch" {
 		reqTimeout = 35 * time.Second
+	} else if strings.HasPrefix(r.URL.Path, "/api/v1/admin/circle/") || r.URL.Path == "/api/v1/admin/circle-settings/test-source" {
+		reqTimeout = 45 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), reqTimeout)
 	defer cancel()
@@ -474,7 +500,7 @@ func publicReadRequest(r *http.Request) bool {
 	}
 	if p == "/api" || strings.HasPrefix(p, "/api/") {
 		switch p {
-		case "/api/v1/links", "/api/v1/link-apply/config", "/api/v1/reading-settings", "/api/v1/emotes":
+		case "/api/v1/links", "/api/v1/link-apply/config", "/api/v1/circle", "/api/v1/circle/config", "/api/v1/reading-settings", "/api/v1/emotes":
 			return true
 		}
 		parts := strings.Split(strings.Trim(p, "/"), "/")
@@ -806,6 +832,10 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		s.failure(w, r, err)
 		return
 	}
+	if err := s.applyCircleContext(r.Context(), &p); err != nil {
+		s.failure(w, r, err)
+		return
+	}
 	for index := range p.Entries {
 		p.Entries[index].URL = entryURLWithPrefix(p.Entries[index].Entry, reading.PostURLPrefix)
 		if !p.Entries[index].ExplicitCover && reading.DefaultCoverMediaID != "" {
@@ -863,12 +893,12 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		s.failure(w, r, err)
 		return
 	}
-	if p.View == "search" || p.View == "link-apply" {
+	if p.View == "search" || p.View == "link-apply" || p.View == "circle" {
 		switch t.Metadata().ID {
 		case "celestia", "forum", "paper":
 		default:
-			// External themes may predate the search/link-apply view. The core template
-			// guarantees a usable shell without changing their contract.
+			// External themes may predate the search/link-apply/circle view. The core
+			// template guarantees a usable shell without changing their contract.
 			t, _ = s.themes.Get(defaultBuiltinThemeID)
 		}
 	}

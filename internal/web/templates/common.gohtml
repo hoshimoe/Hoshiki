@@ -260,7 +260,7 @@
 
 {{define "friends"}}
 <section class="friends-section friends" id="friends" data-page="{{.Friends.Page}}" data-page-size="{{.Friends.PageSize}}" data-sort="{{.Friends.Sort}}" data-direction="{{.Friends.Direction}}">
-<header class="friends-head"><h2 class="label">{{.T "friends_title"}}{{if .T "friends_title_en"}}<span class="label-en">{{.T "friends_title_en"}}</span>{{end}}</h2>{{if and .LinkApply .LinkApply.Enabled}}<a class="button link-apply-trigger" href="/links/apply" data-link-apply-open aria-haspopup="dialog" aria-controls="link-apply-dialog">{{.T "link_apply_open_btn"}}</a>{{end}}</header>
+<header class="friends-head"><h2 class="label">{{.T "friends_title"}}{{if .T "friends_title_en"}}<span class="label-en">{{.T "friends_title_en"}}</span>{{end}}</h2>{{if or .CircleEnabled (and .LinkApply .LinkApply.Enabled)}}<div class="friends-head-actions">{{if .CircleEnabled}}<a class="button secondary friends-head-btn" href="/circle">{{.T "circle_open_btn"}}</a>{{end}}{{if and .LinkApply .LinkApply.Enabled}}<a class="button link-apply-trigger" href="/links/apply" data-link-apply-open aria-haspopup="dialog" aria-controls="link-apply-dialog">{{.T "link_apply_open_btn"}}</a>{{end}}</div>{{end}}</header>
 <form class="friends-filters" method="get" action="{{or .PageURL "/links"}}#friends">
 {{$list := .Friends}}
 <label>{{.T "filter_sort"}}<select name="sort">{{range .Reading.AllowedLinksSorts}}<option value="{{.}}" {{if eq . $list.Sort}}selected{{end}}>{{if eq . "order"}}{{$.T "friends_sort_order"}}{{else if eq . "name"}}{{$.T "friends_sort_name"}}{{else if eq . "created"}}{{$.T "friends_sort_created"}}{{else if eq . "category"}}{{$.T "friends_sort_cat"}}{{else}}{{$.T "friends_sort_random"}}{{end}}</option>{{end}}</select></label>
@@ -447,6 +447,133 @@
     </div>
   </div>
 </div>
+{{end}}{{end}}
+
+{{define "circle-page"}}{{with .Circle}}
+<section class="circle-page" aria-labelledby="circle-page-title" data-circle-root data-label-copy="{{$.T "link_apply_copy"}}" data-label-copied="{{$.T "link_apply_copied"}}">
+  <header class="page-head circle-hero">
+    <p class="label">{{$.T "circle_kicker"}}{{if $.T "circle_kicker_en"}}<span class="label-en">{{$.T "circle_kicker_en"}}</span>{{end}}</p>
+    <h1 class="page-title" id="circle-page-title">{{.Config.PageTitle}}</h1>
+    {{if .Config.PageSubtitle}}<p class="page-note circle-hero__sub">{{.Config.PageSubtitle}}</p>{{end}}
+    <div class="circle-meta-strip">
+      <span class="circle-privacy-pill">{{$.T "circle_privacy_note"}}</span>
+      {{if .Config.Enabled}}
+      <span class="circle-meta-stat">{{$.Tf "circle_stat_sources" .SourceCount}}</span>
+      <span class="circle-meta-stat">{{$.Tf "circle_stat_items" .Total}}</span>
+      {{if .LastSyncLabel}}<span class="circle-meta-stat">{{$.Tf "circle_last_sync" .LastSyncLabel}}</span>{{end}}
+      {{end}}
+    </div>
+    <nav class="circle-hero-links" aria-label="{{$.T "circle_kicker"}}">
+      {{if $.FriendsEnabled}}<a class="chip" href="/links">{{$.T "circle_back_friends"}}</a>{{end}}
+      {{if .Config.ShowBotProtocol}}<a class="chip" href="#hoshiki-bot">{{$.T "circle_bot_jump"}}</a>{{end}}
+    </nav>
+  </header>
+
+  {{if not .Config.Enabled}}
+  <section class="empty-state circle-disabled-box">
+    <h2 class="page-title">{{$.T "circle_disabled_title"}}</h2>
+    <p class="muted">{{$.T "circle_disabled_desc"}}</p>
+    <div class="empty-state-actions">
+      {{if $.FriendsEnabled}}<a class="button secondary" href="/links">{{$.T "circle_back_friends"}}</a>{{end}}
+      <a class="button" href="/">{{$.T "back_home"}}</a>
+    </div>
+  </section>
+  {{else}}
+  <form class="circle-toolbar" method="get" action="{{.ActivePath}}" role="search" data-circle-filter-form>
+    {{if .Friends}}
+    <label class="circle-filter-field">
+      <span>{{$.T "circle_filter_friend"}}</span>
+      <select name="friend" data-circle-friend-select>
+        <option value="">{{$.T "circle_all_friends"}}</option>
+        {{range .Friends}}<option value="{{.ID}}"{{if eq $.Circle.FilterFriend .ID}} selected{{end}}>{{.Name}}（{{.ItemCount}}）</option>{{end}}
+      </select>
+    </label>
+    {{end}}
+    <div class="circle-search-box">
+      <label class="visually-hidden" for="circle-search-input">{{$.T "circle_search_hint"}}</label>
+      <input id="circle-search-input" name="q" type="search" value="{{.SearchQuery}}" placeholder="{{$.T "circle_search_hint"}}" autocomplete="off" enterkeyhint="search">
+      <button type="submit" class="secondary">{{$.T "search_submit"}}</button>
+      {{if or .FilterFriend .SearchQuery}}<a class="chip" href="{{.ActivePath}}">{{$.T "filter_clear"}}</a>{{end}}
+    </div>
+  </form>
+
+  {{if .Items}}
+  <div class="circle-grid">
+    {{range .Items}}
+    <article class="circle-card">
+      <header class="circle-card__head">
+        <a class="circle-card__source" href="{{.FriendURL}}"{{if $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else}} rel="noopener noreferrer"{{end}}>
+          <span class="circle-avatar" aria-hidden="true">{{if .FriendAvatar}}<img src="{{.FriendAvatar}}" alt="" width="34" height="34" loading="lazy" decoding="async" referrerpolicy="no-referrer">{{else}}<span class="circle-avatar__initial">{{.Initial}}</span>{{end}}</span>
+          <span class="circle-card__source-meta">
+            <strong class="circle-card__friend">{{.FriendName}}</strong>
+            {{if .Host}}<span class="circle-card__host">{{.Host}}</span>{{end}}
+          </span>
+        </a>
+        <time class="circle-card__date" datetime="{{.DateTime}}">{{.Date}}</time>
+      </header>
+      <h2 class="circle-card__title"><a href="{{.URL}}"{{if $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else}} rel="noopener noreferrer"{{end}}>{{.Title}}</a></h2>
+      {{if .Summary}}<p class="circle-card__summary">{{.Summary}}</p>{{end}}
+      <footer class="circle-card__foot">
+        {{if and .Author (ne .Author .FriendName)}}<span class="circle-card__author">{{.Author}}</span>{{end}}
+        <a class="circle-card__more" href="{{.URL}}"{{if $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{else}} rel="noopener noreferrer"{{end}}>{{$.T "circle_read_source"}}</a>
+      </footer>
+    </article>
+    {{end}}
+  </div>
+  {{else}}
+  <section class="empty-state circle-empty">
+    <p>{{if or .FilterFriend .SearchQuery}}{{$.T "circle_empty_filter"}}{{else}}{{$.T "circle_empty"}}{{end}}</p>
+    {{if or .FilterFriend .SearchQuery}}<div class="empty-state-actions"><a class="button secondary" href="{{.ActivePath}}">{{$.T "filter_clear"}}</a></div>{{end}}
+  </section>
+  {{end}}
+  {{end}}
+
+  {{if .Config.ShowBotProtocol}}
+  <details id="hoshiki-bot" class="circle-bot-spec">
+    <summary class="circle-bot-spec__summary">
+      <span>{{$.T "circle_bot_title"}}</span>
+      <span class="circle-bot-spec__badge">{{.Config.BotName}}/1.0</span>
+    </summary>
+    <div class="circle-bot-spec__body">
+      <p class="circle-bot-spec__intro">{{$.T "circle_bot_intro"}}</p>
+      <div class="circle-bot-ua">
+        <span class="circle-bot-ua__label">User-Agent</span>
+        <code>{{.Config.BotUserAgent}}</code>
+        <button type="button" class="circle-copy-btn" data-circle-copy="{{.Config.BotUserAgent}}">{{$.T "link_apply_copy"}}</button>
+      </div>
+      <div class="circle-bot-snippets">
+        <div class="circle-bot-card">
+          <div class="circle-bot-card__head">
+            <h3>{{$.T "circle_bot_disallow_h"}}</h3>
+            <button type="button" class="circle-copy-btn" data-circle-copy="User-agent: {{.Config.BotName}}&#10;Disallow: /">{{$.T "link_apply_copy"}}</button>
+          </div>
+          <pre><code># /robots.txt
+User-agent: {{.Config.BotName}}
+Disallow: /
+
+# 或使用協議宣告：
+User-agent: {{.Config.BotName}}
+Hoshiki-Bot: disallow</code></pre>
+        </div>
+        <div class="circle-bot-card">
+          <div class="circle-bot-card__head">
+            <h3>{{$.T "circle_bot_feed_h"}}</h3>
+            <button type="button" class="circle-copy-btn" data-circle-copy="User-agent: {{.Config.BotName}}&#10;Allow: /&#10;Hoshiki-Feed: /atom.xml">{{$.T "link_apply_copy"}}</button>
+          </div>
+          <pre><code># /robots.txt
+User-agent: {{.Config.BotName}}
+Allow: /
+Hoshiki-Feed: /atom.xml
+
+&lt;!-- 或於 HTML &lt;head&gt; 中宣告 --&gt;
+&lt;meta name="hoshiki-feed" content="/atom.xml"&gt;</code></pre>
+        </div>
+      </div>
+      <p class="circle-bot-spec__note">{{$.T "circle_bot_headers_note"}}</p>
+    </div>
+  </details>
+  {{end}}
+</section>
 {{end}}{{end}}
 
 {{define "site-notices-banner"}}{{if .BannerNotices}}<section class="site-notices-banner" data-notices-region="banner" aria-label="站點橫幅通知">{{range .BannerNotices}}<div class="site-notice-banner" data-site-notice data-notice-id="{{.ID}}" data-notice-ack="{{.AckVersion}}" data-notice-kind="banner" data-tone="{{.Tone}}" role="region"{{if .Title}} aria-label="{{.Title}}"{{end}}>

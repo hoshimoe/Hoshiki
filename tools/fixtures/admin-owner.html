@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="/assets/emotes.css">
   <link rel="stylesheet" href="/assets/admin.css">
   <link rel="stylesheet" href="/assets/modules/linkapply/admin-linkapply.css">
+  <link rel="stylesheet" href="/assets/modules/circle/admin-circle.css">
   <link rel="stylesheet" href="/assets/modules/notices/admin-notices.css">
 <script defer src="/assets/site.js"></script>
   <script defer src="/assets/admin.js"></script>
@@ -28,6 +29,7 @@
   <script defer src="/assets/admin-media.js"></script>
   <script defer src="/assets/modules/friends/admin-links.js"></script>
   <script defer src="/assets/modules/linkapply/admin-linkapply.js"></script>
+  <script defer src="/assets/modules/circle/admin-circle.js"></script>
   <script defer src="/assets/modules/notices/admin-notices.js"></script>
   <script defer src="/assets/admin-people.js"></script>
   <script defer src="/assets/admin-settings.js"></script>
@@ -48,6 +50,7 @@
         <a class="hk-nav__link" href="#/media/library" data-admin-section-link="media" title="管理上傳檔案與表情貼圖">貼圖與媒體</a>
         <a class="hk-nav__link" href="#/links/list" data-admin-section-link="links" title="友人帳鏈接與顯示方式">友情鏈接</a>
         <a class="hk-nav__link" href="#/linkapply/applications" data-admin-section-link="linkapply" title="自助申請記錄、自動回鏈驗證與抓取代理">友鏈申請</a>
+        <a class="hk-nav__link" href="#/circle/sources" data-admin-section-link="circle" title="友鏈 RSS 聚合、Hoshiki Bot 協議與定時拉取">朋友圈</a>
         <a class="hk-nav__link" href="#/notices/list" data-admin-section-link="notices" title="橫幅、首屏與全熒幕確認公告">通知公告</a>
         <a class="hk-nav__link" href="#/roles/groups" data-admin-section-link="roles" title="角色組權限與成員指派">角色與成員</a>
         <a class="hk-nav__link" href="#/settings/appearance" data-admin-section-link="settings" title="外觀、首頁導覽、閱讀選項與資料工具">設定與工具</a>
@@ -964,6 +967,270 @@
         <button type="submit" id="admin-linkapply-test-run" class="hk-btn">開始測試抓取</button>
       </form>
       <div id="admin-linkapply-test-result" class="hk-la-report" hidden></div>
+    </div>
+  </section>
+</div>
+</div>
+        
+      </section>
+      <section class="hk-section" data-admin-section="circle" data-section-label="朋友圈" data-admin-module="circle" hidden>
+        <nav class="hk-subnav" aria-label="朋友圈" data-admin-subnav>
+          <a class="hk-subnav__link" href="#/circle/sources" data-admin-view-link="circle/sources">訂閱來源</a>
+          <a class="hk-subnav__link" href="#/circle/items" data-admin-view-link="circle/items">聚合文章</a>
+          <a class="hk-subnav__link" href="#/circle/settings" data-admin-view-link="circle/settings">抓取與代理設定</a>
+          
+        </nav>
+        <div class="hk-view" data-admin-view="circle/sources" data-view-label="訂閱來源" hidden>
+<div class="hk-page" data-circle-sources-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">朋友圈訂閱來源</h1>
+      <p class="hk-page__desc">檢視各友鏈的 Hoshiki Bot 抓取狀態（可抓取／自動猜測路徑／明確禁用／明確 RSS 來源），並可逐站管理或立即同步</p>
+    </div>
+    <div class="hk-page__actions">
+      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer">開啟朋友圈 ↗</a>
+      <button type="button" id="admin-circle-refresh" class="hk-btn">重新載入</button>
+      <button type="button" id="admin-circle-sync-all" class="hk-btn hk-btn--primary">立即全部拉取</button>
+    </div>
+  </header>
+
+  <div id="admin-circle-sync-banner" class="hk-ci-banner" hidden role="status" aria-live="polite"></div>
+
+  <div class="hk-ci-toolbar">
+    <div class="hk-ci-filters" role="group" aria-label="依 Bot 狀態篩選" data-circle-state-filters>
+      <button type="button" class="hk-btn hk-btn--sm" data-ci-state="" aria-pressed="true">全部 <span class="hk-ci-count" data-ci-count="all">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-ci-state="fetchable" aria-pressed="false">可抓取 <span class="hk-ci-count" data-ci-count="fetchable">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-ci-state="explicit_rss" aria-pressed="false">明確 RSS 來源 <span class="hk-ci-count" data-ci-count="explicit_rss">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-ci-state="auto_guess" aria-pressed="false">自動猜測路徑 <span class="hk-ci-count" data-ci-count="auto_guess">0</span></button>
+      <button type="button" class="hk-btn hk-btn--sm" data-ci-state="disabled" aria-pressed="false">明確禁用 <span class="hk-ci-count" data-ci-count="disabled">0</span></button>
+    </div>
+    <form id="admin-circle-source-search" class="hk-ci-search" role="search">
+      <label class="hk-sr" for="admin-circle-source-q">搜尋訂閱來源</label>
+      <input id="admin-circle-source-q" class="hk-input hk-input--sm" name="q" type="search" maxlength="200" placeholder="搜尋友站名稱、網址、RSS 或錯誤…">
+      <button type="submit" class="hk-btn hk-btn--sm">搜尋</button>
+      <button type="button" id="admin-circle-source-clear" class="hk-btn hk-btn--sm hk-btn--ghost" hidden>清除</button>
+    </form>
+  </div>
+
+  <div class="hk-table-wrap">
+    <table class="hk-table hk-table--circle">
+      <thead>
+        <tr>
+          <th scope="col">友站</th>
+          <th scope="col">Bot 狀態與 robots.txt</th>
+          <th scope="col">有效 RSS 來源</th>
+          <th scope="col">文章與同步</th>
+          <th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th>
+        </tr>
+      </thead>
+      <tbody id="admin-circle-sources-list"></tbody>
+    </table>
+  </div>
+  <div class="hk-empty" data-circle-sources-empty hidden><p class="hk-empty__text">目前沒有符合條件的友鏈來源</p></div>
+
+  <nav class="hk-pager" aria-label="來源分頁">
+    <span id="admin-circle-sources-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons">
+      <button type="button" id="admin-circle-sources-prev" class="hk-btn hk-btn--sm">上一頁</button>
+      <button type="button" id="admin-circle-sources-next" class="hk-btn hk-btn--sm">下一頁</button>
+    </div>
+  </nav>
+  <p id="admin-circle-sources-status" class="hk-status" role="status"></p>
+
+  <dialog id="admin-circle-source-dialog" class="hk-dialog hk-dialog--form hk-dialog--circle" aria-labelledby="admin-circle-dialog-title">
+    <form id="admin-circle-source-form" class="hk-dialog__form">
+      <header class="hk-dialog__head">
+        <div class="hk-ci-dialog-title-wrap">
+          <h2 id="admin-circle-dialog-title">管理訂閱來源</h2>
+          <span id="admin-circle-dialog-badge" class="hk-badge"></span>
+        </div>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-ci-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+      </header>
+      <div class="hk-dialog__body hk-stack">
+        <section class="hk-ci-report" id="admin-circle-source-report" aria-label="抓取診斷資訊">
+          <div class="hk-ci-report__head">
+            <strong id="ci-report-summary">尚未抓取</strong>
+            <button type="button" id="admin-circle-source-sync-one" class="hk-btn hk-btn--sm">立即單站抓取</button>
+          </div>
+          <dl class="hk-ci-facts" id="ci-report-facts"></dl>
+        </section>
+
+        <label class="hk-field">
+          <span class="hk-field__label">抓取策略（四種狀態控制）</span>
+          <select class="hk-select" name="policy_mode">
+            <option value="">自動判定（優先使用明確 RSS，未填寫則依全域設定自動猜測）</option>
+            <option value="fetchable">可抓取（允許抓取並使用既有或探索來源）</option>
+            <option value="auto_guess">未填寫 RSS，自動按常見路徑猜測</option>
+            <option value="explicit_rss">明確 RSS 來源（使用下方指定的自訂 RSS 網址）</option>
+            <option value="disabled">明確禁用（停止抓取並隱藏此站聚合文章）</option>
+          </select>
+        </label>
+
+        <label class="hk-field">
+          <span class="hk-field__label">自訂明確 RSS 網址（選填，覆寫友鏈設定）</span>
+          <input class="hk-input hk-mono" name="override_rss_url" type="url" maxlength="2048" placeholder="https://example.com/feed.xml">
+        </label>
+
+        <label class="hk-field">
+          <span class="hk-field__label">管理員備註</span>
+          <textarea class="hk-textarea" name="admin_note" rows="2" maxlength="1000" placeholder="可記錄站點特殊情況或聯絡紀錄…"></textarea>
+        </label>
+
+        <p id="admin-circle-dialog-status" class="hk-form-status" role="status"></p>
+      </div>
+      <footer class="hk-dialog__foot">
+        <button type="button" class="hk-btn" data-ci-dialog-close>關閉</button>
+        <button type="submit" id="admin-circle-source-save" class="hk-btn hk-btn--primary">儲存來源策略</button>
+      </footer>
+    </form>
+  </dialog>
+</div>
+</div>
+        <div class="hk-view" data-admin-view="circle/items" data-view-label="聚合文章" hidden>
+<div class="hk-page" data-circle-items-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">朋友圈聚合文章</h1>
+      <p class="hk-page__desc">管理伺服器已拉取的友站最新文章，可依友站篩選、隱藏特定條目或刪除過時項目</p>
+    </div>
+    <div class="hk-page__actions">
+      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer">檢視前台 ↗</a>
+      <button type="button" id="admin-circle-items-refresh" class="hk-btn">重新載入</button>
+    </div>
+  </header>
+
+  <div class="hk-ci-toolbar">
+    <form id="admin-circle-items-filter" class="hk-ci-search" role="search">
+      <label class="hk-sr" for="admin-circle-items-friend">依友站篩選</label>
+      <select id="admin-circle-items-friend" class="hk-select hk-select--sm" name="friend">
+        <option value="">全部友站</option>
+      </select>
+      <label class="hk-sr" for="admin-circle-items-q">搜尋聚合文章</label>
+      <input id="admin-circle-items-q" class="hk-input hk-input--sm" name="q" type="search" maxlength="200" placeholder="搜尋文章標題、摘要或作者…">
+      <button type="submit" class="hk-btn hk-btn--sm">篩選</button>
+    </form>
+  </div>
+
+  <div class="hk-table-wrap">
+    <table class="hk-table hk-table--circle-items">
+      <thead>
+        <tr>
+          <th scope="col">文章標題與摘要</th>
+          <th scope="col">來源友站</th>
+          <th scope="col">發布時間</th>
+          <th scope="col">狀態</th>
+          <th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th>
+        </tr>
+      </thead>
+      <tbody id="admin-circle-items-list"></tbody>
+    </table>
+  </div>
+  <div class="hk-empty" data-circle-items-empty hidden><p class="hk-empty__text">目前尚未收錄任何朋友圈文章，請先至「訂閱來源」執行一次拉取</p></div>
+
+  <nav class="hk-pager" aria-label="聚合文章分頁">
+    <span id="admin-circle-items-page" class="hk-pager__info"></span>
+    <div class="hk-pager__buttons">
+      <button type="button" id="admin-circle-items-prev" class="hk-btn hk-btn--sm">上一頁</button>
+      <button type="button" id="admin-circle-items-next" class="hk-btn hk-btn--sm">下一頁</button>
+    </div>
+  </nav>
+  <p id="admin-circle-items-status" class="hk-status" role="status"></p>
+</div>
+</div>
+        <div class="hk-view" data-admin-view="circle/settings" data-view-label="抓取與代理設定" hidden>
+<div class="hk-page" data-circle-settings-view>
+  <header class="hk-page__head">
+    <div class="hk-page__titles">
+      <h1 class="hk-page__title" tabindex="-1">朋友圈抓取與代理設定</h1>
+      <p class="hk-page__desc">全域啟用／禁用朋友圈與背景排程、設定 Hoshiki Bot 協議與 robots.txt 遵守規則，以及出站抓取代理</p>
+    </div>
+    <div class="hk-page__actions">
+      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer">檢視朋友圈頁面 ↗</a>
+    </div>
+  </header>
+
+  <form id="admin-circle-settings-form" class="hk-stack hk-stack--lg" data-circle-settings-form>
+    <section class="hk-card" aria-labelledby="ci-global-title">
+      <header class="hk-card__head">
+        <h2 class="hk-card__title" id="ci-global-title">全域開關與 Hoshiki Bot 協議</h2>
+        <span class="hk-badge hk-badge--warn" id="ci-settings-dirty" hidden>尚未保存</span>
+      </header>
+      <div class="hk-card__body hk-stack">
+        <div class="hk-checks">
+          <label class="hk-check"><input type="checkbox" name="enabled"><span>全域啟用朋友圈整合頁面（/circle 與 /news）與公開聚合 API</span></label>
+          <label class="hk-check"><input type="checkbox" name="scheduler_enabled"><span>啟用背景定時拉取排程（由伺服器自動更新，保護訪客隱私）</span></label>
+          <label class="hk-check"><input type="checkbox" name="respect_robots"><span>嚴格遵守 robots.txt 與 Hoshiki Bot 協議（支援 Hoshiki-Bot 禁用與 Hoshiki-Feed 宣告）</span></label>
+          <label class="hk-check"><input type="checkbox" name="allow_auto_guess"><span>未填寫 RSS 來源的友鏈，自動透過首頁探索與常見路徑（/feed/、/rss.xml、/atom.xml 等）猜測</span></label>
+          <label class="hk-check"><input type="checkbox" name="show_bot_protocol"><span>於前台頁面底部顯示 Hoshiki Bot 協議與退出指引</span></label>
+        </div>
+
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">Bot 名稱（robots.txt 識別用）</span><input class="hk-input hk-mono" name="bot_name" maxlength="64" placeholder="HoshikiBot"></label>
+          <label class="hk-field"><span class="hk-field__label">定時拉取間隔（分鐘，15–1440）</span><input class="hk-input" name="sync_interval_minutes" type="number" min="15" max="1440" step="1" value="120"></label>
+          <label class="hk-field"><span class="hk-field__label">單站最多保留文章數（1–30）</span><input class="hk-input" name="max_items_per_friend" type="number" min="1" max="30" step="1" value="5"></label>
+          <label class="hk-field"><span class="hk-field__label">全站最多保留總文章數（20–1000）</span><input class="hk-input" name="max_total_items" type="number" min="20" max="1000" step="1" value="300"></label>
+          <label class="hk-field"><span class="hk-field__label">文章保留天數（0 為不限）</span><input class="hk-input" name="max_item_age_days" type="number" min="0" max="3650" step="1" value="180"></label>
+          <label class="hk-field"><span class="hk-field__label">同時抓取併發數（1–8）</span><input class="hk-input" name="concurrency" type="number" min="1" max="8" step="1" value="4"></label>
+        </div>
+
+        <label class="hk-field">
+          <span class="hk-field__label">排除不抓取的友鏈分類（每行一個，例如 tobec 或 pin）</span>
+          <textarea class="hk-textarea hk-mono" name="excluded_categories" rows="2" placeholder="tobec"></textarea>
+        </label>
+      </div>
+    </section>
+
+    <section class="hk-card" aria-labelledby="ci-display-title">
+      <header class="hk-card__head">
+        <h2 class="hk-card__title" id="ci-display-title">前台整合頁面顯示設定</h2>
+      </header>
+      <div class="hk-card__body hk-stack">
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">頁面標題（例如：朋友圈、魚塘、新鮮事）</span><input class="hk-input" name="page_title" maxlength="80" placeholder="朋友圈"></label>
+        </div>
+        <label class="hk-field"><span class="hk-field__label">頁面副標題</span><input class="hk-input" name="page_subtitle" maxlength="400" placeholder="匯聚友人帳最新動態，由伺服器定時聚合以保護訪客隱私"></label>
+      </div>
+    </section>
+
+    <section class="hk-card" aria-labelledby="ci-proxy-title">
+      <header class="hk-card__head">
+        <h2 class="hk-card__title" id="ci-proxy-title">抓取代理與網路設定</h2>
+      </header>
+      <div class="hk-card__body hk-stack">
+        <label class="hk-field">
+          <span class="hk-field__label">出站抓取代理網址（選填，永不對外公開）</span>
+          <input class="hk-input hk-mono" name="proxy_url" maxlength="512" autocomplete="off" placeholder="http://127.0.0.1:17890">
+          <span class="hk-field__help">支援 http://、https://、socks5://、socks5h://；留空由伺服器直連，所有目標皆受 SSRF 私有網路防護</span>
+        </label>
+        <label class="hk-check"><input type="checkbox" name="proxy_fallback_direct"><span>代理連線失敗時自動回退為直連抓取</span></label>
+        <div class="hk-form-grid">
+          <label class="hk-field"><span class="hk-field__label">單次抓取逾時（秒，3–30）</span><input class="hk-input" name="timeout_seconds" type="number" min="3" max="30" step="1" value="15"></label>
+          <label class="hk-field"><span class="hk-field__label">最大重新導向次數（0–10）</span><input class="hk-input" name="max_redirects" type="number" min="0" max="10" step="1" value="5"></label>
+          <label class="hk-field"><span class="hk-field__label">自訂 User-Agent（留空自動使用 HoshikiBot/1.0）</span><input class="hk-input hk-mono" name="user_agent" maxlength="300" placeholder="HoshikiBot/1.0 (+https://blog.hoshiki.moe/circle#hoshiki-bot)"></label>
+        </div>
+      </div>
+      <footer class="hk-card__foot">
+        <button type="submit" id="admin-circle-settings-save" class="hk-btn hk-btn--primary">儲存朋友圈設定</button>
+        <button type="button" id="admin-circle-settings-reload" class="hk-btn">重新載入</button>
+        <p id="admin-circle-settings-status" class="hk-form-status" role="status">正在讀取設定…</p>
+      </footer>
+    </section>
+  </form>
+
+  <section class="hk-card hk-ci-test-card" aria-labelledby="ci-test-title">
+    <header class="hk-card__head">
+      <h2 class="hk-card__title" id="ci-test-title">即時 Hoshiki Bot 協議與 RSS 探測測試</h2>
+    </header>
+    <div class="hk-card__body hk-stack">
+      <p class="hk-muted">以目前表單的代理與 Bot 規則（無需先儲存）測試抓取任意公開網站，檢查 robots.txt 判定、自動猜測 RSS 與文章解析結果</p>
+      <form id="admin-circle-test-form" class="hk-ci-test-row">
+        <label class="hk-sr" for="admin-circle-test-url">測試網站網址</label>
+        <input id="admin-circle-test-url" class="hk-input" name="url" type="url" required maxlength="2048" placeholder="https://example.com">
+        <label class="hk-sr" for="admin-circle-test-rss">明確 RSS（選填）</label>
+        <input id="admin-circle-test-rss" class="hk-input" name="rss_url" type="url" maxlength="2048" placeholder="明確 RSS 網址（選填，留空則自動猜測）">
+        <button type="submit" id="admin-circle-test-run" class="hk-btn">開始探測</button>
+      </form>
+      <div id="admin-circle-test-result" class="hk-ci-report" hidden></div>
     </div>
   </section>
 </div>

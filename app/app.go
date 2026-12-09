@@ -108,6 +108,8 @@ type Runtime struct {
 	worker        *notify.Worker
 	ownedIdentity *auth.Manager
 	moduleData    *modules.Runtime
+	bgMu          sync.Mutex
+	bgCancel      context.CancelFunc
 }
 
 func externalBuiltinSupported(repo storage.Repository, id string) bool {
@@ -458,17 +460,49 @@ func closeModuleRuntime(runtime *modules.Runtime) error {
 	return runtime.Close(ctx)
 }
 
-// RunBackground runs this runtime's notification work when its HTTP handler is
-// hosted by another server. Call it once instead of using ServeListener, cancel
-// its context or call Close, and wait for it before releasing providers.
+// RunBackground runs this runtime's notification and module scheduler work when
+// its HTTP handler is hosted by another server. Call it once instead of using
+// ServeListener, cancel its context or call Close, and wait for it before
+// releasing providers.
 func (r *Runtime) RunBackground(ctx context.Context) error {
 	if r.worker == nil {
 		return nil
 	}
-	return r.worker.Run(ctx)
+	bgCtx, cancel := context.WithCancel(ctx)
+	r.bgMu.Lock()
+	r.bgCancel = cancel
+	r.bgMu.Unlock()
+	defer func() {
+		cancel()
+		r.bgMu.Lock()
+		r.bgCancel = nil
+		r.bgMu.Unlock()
+	}()
+
+	var wg sync.WaitGroup
+	if runner, ok := r.handler.(interface{ RunCircleScheduler(context.Context) }); ok {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runner.RunCircleScheduler(bgCtx)
+		}()
+	}
+	err := r.worker.Run(bgCtx)
+	cancel()
+	wg.Wait()
+	return err
 }
 
 func (r *Runtime) stopBackground() {
+	r.bgMu.Lock()
+	cancel := r.bgCancel
+	r.bgMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if stopper, ok := r.handler.(interface{ StopBackground() }); ok {
+		stopper.StopBackground()
+	}
 	if r.worker != nil {
 		r.worker.Stop()
 	}

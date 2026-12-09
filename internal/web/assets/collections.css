@@ -1,3 +1,26 @@
+.friends-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.friends-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.friends-head-btn {
+  flex: none;
+  font-size: 13.5px;
+  padding: 8px 16px;
+  min-height: 36px;
+  line-height: 1.2;
+}
+
 .friends-section [hidden],
 .archive-sort[hidden] {
   display: none !important;

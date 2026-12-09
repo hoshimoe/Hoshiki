@@ -150,6 +150,8 @@ type page struct {
 	Friends                                                                    *store.FriendList
 	FriendsVisible                                                             map[string]bool
 	LinkApply                                                                  *linkapply.PublicConfig
+	CircleEnabled                                                              bool
+	Circle                                                                     *circlePageData
 	Reading                                                                    store.ReadingPolicy
 	ExternalNewTab                                                             bool
 	FriendsPrevious, FriendsNext                                               string

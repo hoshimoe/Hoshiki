@@ -112,6 +112,9 @@ func (s *Store) exportModuleData(ctx context.Context) ([]moduledata.Snapshot, er
 		if item.Definition.ID == "linkapply" && len(item.Records) == 0 && item.EventSequence == 0 {
 			continue
 		}
+		if item.Definition.ID == "circle" && len(item.Records) == 0 && item.EventSequence == 0 {
+			continue
+		}
 		portable = append(portable, item)
 	}
 	return portable, nil
