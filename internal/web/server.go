@@ -1477,22 +1477,7 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 			payload.AuthorName = current.AuthorName
 		}
 	}
-	refs := mediaReferences(payload.Body)
-	for _, tr := range payload.Translations {
-		for _, id := range mediaReferences(tr.Body) {
-			found := false
-			for _, existing := range refs {
-				if existing == id {
-					found = true
-					break
-				}
-			}
-			if !found {
-				refs = append(refs, id)
-			}
-		}
-	}
-	payload.MediaIDs = refs
+	payload.MediaIDs = mediaReferences(payload.Body, payload.Translations...)
 	if payload.Kind == "" {
 		payload.Kind = "post"
 	}

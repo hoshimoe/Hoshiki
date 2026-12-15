@@ -84,14 +84,20 @@ func (s *Server) legacyMedia(w http.ResponseWriter, r *http.Request) {
 
 var mediaPattern = regexp.MustCompile(`/media/([a-f0-9]{32})/`)
 
-func mediaReferences(body string) []string {
+func mediaReferences(body string, translations ...store.EntryTranslation) []string {
 	var result []string
 	seen := map[string]bool{}
-	for _, match := range mediaPattern.FindAllStringSubmatch(body, -1) {
-		if !seen[match[1]] {
-			result = append(result, match[1])
-			seen[match[1]] = true
+	collect := func(body string) {
+		for _, match := range mediaPattern.FindAllStringSubmatch(body, -1) {
+			if !seen[match[1]] {
+				result = append(result, match[1])
+				seen[match[1]] = true
+			}
 		}
+	}
+	collect(body)
+	for _, tr := range translations {
+		collect(tr.Body)
 	}
 	return result
 }
