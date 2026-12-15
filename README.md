@@ -122,6 +122,29 @@ hoshiki theme --mode list --config /etc/hoshiki/config.yaml
 hoshiki theme --mode set --theme celestia --config /etc/hoshiki/config.yaml
 ```
 
+- **Offline entries** (local or SSH shell). Stop the standalone SQLite service first so maintenance can acquire its lock.
+
+```sh
+entry() { hoshiki entry --config /etc/hoshiki/config.yaml --secrets /etc/hoshiki/secrets.yaml "$@"; }
+entry --kind post --status draft
+entry --mode get --slug welcome
+entry --mode upsert --input - <<'JSON'
+{"kind":"post","slug":"welcome","language":"zh-Hant","title":"歡迎","body":"你好","visibility":"public","allow_comments":true,"allow_feed":true,"translations":[{"lang":"en","title":"Welcome","body":"Hello"}]}
+JSON
+entry --mode publish --slug welcome --revision 1
+entry --mode withdraw --slug welcome
+```
+
+`upsert` accepts one JSON object (file or stdin, up to 8 MiB). It selects by ID or by kind and slug, including drafts. Without an ID, `kind` defaults to `post`. Updates preserve omitted `kind`, `slug`, `author_name`, `visibility` and `published_at`. **All other input fields are replaced**, so include the full body, translations, taxonomies and settings. Supply a positive `revision` for optimistic locking. If the target is missing, the update fails.
+
+Use `--id` or `--slug` for `get`, `publish`, `withdraw`, `trash` and `restore`. Specify `--kind` if a slug matches both a post and a page. Writes are audited as `operator` unless you specify `--actor`.
+
+For safe retries, repeat the same input, actor, options and `--idempotency-key` (8–160 bytes, up to 152 with `upsert --publish`).
+
+- With an explicit key, `upsert` without an ID or positive revision **only creates**. External providers require a slug for new posts.
+- For keyed updates, supply `--id` or a matching slug and a positive `--revision` (also accepted in JSON). Keyed state changes also require a positive `--revision`.
+- With `--publish` or `"publish":true`, saving and publishing are separate operations. If publication fails, the saved revision remains available. After repairing missing media, retry the same keyed command.
+
 ---
 
 ## Core Features in Detail
