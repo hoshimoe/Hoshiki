@@ -316,4 +316,54 @@ async function unpublishedChangesAndErrorRecovery() {
   } finally { h.close(); }
 }
 
-run({ autosaveSerializesEditsAndRetriesTheSameRequest, newPageWorkflowCategoriesMarkdownAndSafePreview, revisionPagingKeepsDraftAndRejectsLateResponses, publicationSuccessRemainsSuccessWhenRefreshFails, conflictsAndSlowLoadsPreserveCurrentInput, mediaPickerAndLibraryApplyToTheCurrentEditor, aMissingEntryShowsNotFoundInsteadOfABlankDraft, anExistingEntryReplacesTheNotFoundPanel, theNotFoundPanelOffersOnlyWhatTheMemberMayDo, networkErrorsKeepTheEditorAndItsRetry, unpublishedChangesAndErrorRecovery });
+async function editorWorkspaceChromeTogglesAndToolbarPlugins() {
+  const h = await openAdmin({
+    hash: "#/entries/new/page",
+    data: { categories: [{ id: "cat", name: "Guides", slug: "guides" }] },
+  });
+  try {
+    // Plugin shortcodes mount inside the markdown toolbar instead of consuming a bottom row.
+    assert.ok(h.form.querySelector(".markdown-toolbar #editor-plugins"), "plugin shortcodes should mount in the formatting toolbar");
+
+    // Sidebar toggle hides and restores the inspector panel and persists preference.
+    const sideToggle = h.$("[data-editor-side-toggle]");
+    assert.equal(h.form.dataset.sideCollapsed, "false");
+    assert.equal(sideToggle.getAttribute("aria-pressed"), "true");
+    h.click(sideToggle);
+    assert.equal(h.form.dataset.sideCollapsed, "true");
+    assert.equal(sideToggle.getAttribute("aria-pressed"), "false");
+    assert.equal(h.w.localStorage.getItem("hoshiki:admin:editor-side-collapsed"), "1");
+
+    // Validation pointing to a sidebar field automatically re-opens a collapsed sidebar.
+    h.edit("title", "Section page");
+    h.edit("slug", "section-page");
+    h.type(h.field("page_template"), "builtin-section");
+    h.click("#publish");
+    await settle();
+    assert.equal(h.form.dataset.sideCollapsed, "false", "validation in the sidebar should re-open it");
+
+    // Focus mode hides global topbar/sidebar and exits automatically when leaving the editor.
+    const focusToggle = h.$("[data-editor-focus-toggle]");
+    assert.equal(h.document.body.dataset.editorFocus, undefined);
+    h.click(focusToggle);
+    assert.equal(h.document.body.dataset.editorFocus, "true");
+    assert.equal(focusToggle.getAttribute("aria-pressed"), "true");
+    assert.equal(focusToggle.textContent, "退出專注");
+    await h.visit("entries/posts");
+    assert.equal(h.document.body.dataset.editorFocus, undefined, "leaving the editor must exit focus mode");
+
+    // Multilingual band flag reflects whether translations are present.
+    await h.visit("entries/new/post");
+    const headBand = h.$("[data-editor-head-band]");
+    assert.equal(headBand.dataset.multilingual, "false");
+    const addSelect = h.$("[data-editor-lang-add]");
+    addSelect.value = "en";
+    addSelect.dispatchEvent(new h.w.Event("change", { bubbles: true }));
+    assert.equal(headBand.dataset.multilingual, "true");
+    h.assertNoErrors();
+  } finally {
+    h.close();
+  }
+}
+
+run({ autosaveSerializesEditsAndRetriesTheSameRequest, newPageWorkflowCategoriesMarkdownAndSafePreview, revisionPagingKeepsDraftAndRejectsLateResponses, publicationSuccessRemainsSuccessWhenRefreshFails, conflictsAndSlowLoadsPreserveCurrentInput, mediaPickerAndLibraryApplyToTheCurrentEditor, aMissingEntryShowsNotFoundInsteadOfABlankDraft, anExistingEntryReplacesTheNotFoundPanel, theNotFoundPanelOffersOnlyWhatTheMemberMayDo, networkErrorsKeepTheEditorAndItsRetry, unpublishedChangesAndErrorRecovery, editorWorkspaceChromeTogglesAndToolbarPlugins });

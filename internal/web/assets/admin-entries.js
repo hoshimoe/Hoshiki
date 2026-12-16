@@ -637,6 +637,11 @@
     const sourcePane = one("[data-editor-source]", form);
     const modeGroup = one("[data-editor-modes]", form);
     const splitButton = one('[data-editor-mode="split"]', form);
+    const sideToggle = one("[data-editor-side-toggle]", form);
+    const focusToggle = one("[data-editor-focus-toggle]", form);
+    const headBand = one("[data-editor-head-band]", form);
+    const langBar = one("[data-editor-lang-bar]", form);
+    const sidePanel = one("#editor-side-panel", form);
     const templateSelect = field("page_template");
     const templateHint = one("#page-template-hint", form);
     const pageCategorySelect = one("#editor-page-category", form);
@@ -670,6 +675,44 @@
     let editGeneration = 0;
     let loadingID = "";
     let mode = "write";
+    let sideCollapsed = false;
+    let focusMode = false;
+    const SIDE_PREF_KEY = "hoshiki:admin:editor-side-collapsed";
+    try {
+      sideCollapsed = window.localStorage?.getItem(SIDE_PREF_KEY) === "1";
+    } catch {}
+
+    function syncWorkspaceChrome() {
+      form.dataset.sideCollapsed = sideCollapsed ? "true" : "false";
+      if (sideToggle) {
+        const visible = !sideCollapsed && !focusMode;
+        sideToggle.setAttribute("aria-pressed", String(visible));
+        sideToggle.title = visible ? "隱藏右側文章設定" : "顯示右側文章設定";
+      }
+      if (focusMode) document.body.dataset.editorFocus = "true";
+      else delete document.body.dataset.editorFocus;
+      if (focusToggle) {
+        focusToggle.setAttribute("aria-pressed", String(focusMode));
+        focusToggle.textContent = focusMode ? "退出專注" : "專注";
+        focusToggle.title = focusMode ? "退出專注寫作模式" : "切換專注寫作模式";
+      }
+    }
+
+    function setSideCollapsed(next, persist = true) {
+      sideCollapsed = !!next;
+      if (!sideCollapsed && focusMode) focusMode = false;
+      if (persist) {
+        try {
+          window.localStorage?.setItem(SIDE_PREF_KEY, sideCollapsed ? "1" : "0");
+        } catch {}
+      }
+      syncWorkspaceChrome();
+    }
+
+    function setFocusMode(next) {
+      focusMode = !!next;
+      syncWorkspaceChrome();
+    }
     let defaultPublishedAt = new Date().toISOString();
     let assignCreatedCategory = false;
     let categorySlugEdited = false;
@@ -715,6 +758,7 @@
       const pill = one("#editor-save-pill", form);
       if (pill) {
         pill.dataset.saveState = state;
+        pill.title = message || "";
         const labels = {
           saving: "保存中…",
           loading: "載入中…",
@@ -862,6 +906,9 @@
         }),
       );
       if (langRemoveBtn) langRemoveBtn.hidden = !activeLangTab;
+      const multilingual = tabs.length > 1;
+      if (langBar) langBar.dataset.multilingual = multilingual ? "true" : "false";
+      if (headBand) headBand.dataset.multilingual = multilingual ? "true" : "false";
       if (langAddSelect) {
         for (const option of [...langAddSelect.options]) {
           if (!option.value) continue;
@@ -1023,6 +1070,9 @@
     }
 
     function openAncestorDetails(node) {
+      if (node && sidePanel?.contains(node) && (sideCollapsed || focusMode)) {
+        setSideCollapsed(false, false);
+      }
       let cursor = node?.parentElement;
       while (cursor && cursor !== form) {
         if (cursor.tagName === "DETAILS") cursor.open = true;
@@ -1964,6 +2014,12 @@
     function attachPluginShortcodes(target) {
       const panel = one("#editor-plugins", form);
       if (!panel) return;
+      const toolbar = one(".hk-md-toolbar", sourcePane);
+      if (toolbar) {
+        const hint = one(".hk-md-toolbar__hint", toolbar);
+        if (hint) hint.before(panel);
+        else toolbar.append(panel);
+      }
       const list = one("#editor-plugin-list", form);
       const pluginStatus = one("#editor-plugin-status", form);
       let loading = false;
@@ -1989,6 +2045,7 @@
                     const suffix = "\n[/" + id + "]" + (end < target.value.length ? "\n\n" : "");
                     target.setRangeText(prefix + selection + suffix, start, end);
                     target.setSelectionRange(start + prefix.length, start + prefix.length + selection.length);
+                    panel.open = false;
                     dispatchInput(target);
                   },
                   { size: "sm" },
@@ -2338,6 +2395,14 @@
       if (!button || !modeGroup.contains(button)) return;
       setMode(button.dataset.editorMode);
     });
+    sideToggle?.addEventListener("click", () => {
+      if (focusMode) setSideCollapsed(false);
+      else setSideCollapsed(!sideCollapsed);
+    });
+    focusToggle?.addEventListener("click", () => {
+      setFocusMode(!focusMode);
+    });
+    syncWorkspaceChrome();
     previewButton?.addEventListener("click", () => {
       if (mode === "write") setMode("preview");
       else renderPreview();
@@ -2495,6 +2560,9 @@
         newDraft("post");
         A.replaceRoute(route());
       },
+      hide() {
+        if (focusMode) setFocusMode(false);
+      },
       active: () => opened,
       currentID: () => (opened ? entry?.id || "" : ""),
       summary: () => {
@@ -2536,6 +2604,9 @@
     },
     show(ctx) {
       return editorApi?.show(ctx);
+    },
+    hide() {
+      editorApi?.hide?.();
     },
   });
 

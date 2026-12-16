@@ -140,4 +140,15 @@ async function narrowNavigationFocusAndAppearance() {
   } finally { h.close(); }
 }
 
-run({ currentMarkupAndResponsiveStyles, narrowListHeaders, roleMatrixStyles, fullBleedBandsNeverWidenThePage, touchScreensGetSixteenPixelFields, narrowNavigationFocusAndAppearance });
+function compactContentChromeAndEditorStudio() {
+  const css = asset("admin.css");
+  const desktop = mediaBlock(css, "@media (min-width: 1000px)").text;
+  assert.match(desktop, /\.hk-view:not\(\[hidden\]\) > \.hk-page > :not\(\.hk-split\)\s*\{[^}]*flex:\s*none/s, "scrollable page children never shrink tables into peepholes");
+  assert.match(desktop, /\.hk-view:not\(\[hidden\]\) > \.hk-page > \.hk-page__head\s*\{[^}]*position:\s*static/s, "page header scrolls away with content on desktop");
+  assert.match(desktop, /\.hk-bulkbar\s*\{[^}]*top:\s*8px/s, "comment bulk bar sticks cleanly inside the scrolling page");
+  assert.match(css, /\.hk-subnav:has\(> \.hk-subnav__link:only-child\)\s*\{[^}]*display:\s*none/s, "single-view sections omit the redundant subnav strip");
+  assert.match(desktop, /body\[data-editor-focus="true"\] \.hk-topbar,\s*body\[data-editor-focus="true"\] \.hk-editor__side\s*\{[^}]*display:\s*none/s, "focus mode hides topbar and sidebar");
+  assert.match(desktop, /\.hk-editor\[data-side-collapsed="true"\] \.hk-editor__side\s*\{[^}]*display:\s*none/s, "sidebar collapse hides the side panel");
+}
+
+run({ currentMarkupAndResponsiveStyles, narrowListHeaders, roleMatrixStyles, fullBleedBandsNeverWidenThePage, touchScreensGetSixteenPixelFields, compactContentChromeAndEditorStudio, narrowNavigationFocusAndAppearance });

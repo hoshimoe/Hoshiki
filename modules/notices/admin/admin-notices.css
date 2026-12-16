@@ -1,8 +1,8 @@
 [data-admin-module="notices"] .hk-notices-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 
 [data-admin-module="notices"] .hk-notices-filters button[aria-pressed="true"] {

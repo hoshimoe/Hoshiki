@@ -782,14 +782,14 @@
   // ----- Shell interactions ---------------------------------------------------
 
   function closeMenus(except) {
-    for (const menu of document.querySelectorAll("details.hk-account[open], details.hk-more[open]")) {
+    for (const menu of document.querySelectorAll("details.hk-account[open], details.hk-more[open], details.hk-editor__plugins[open]")) {
       if (menu !== except) menu.open = false;
     }
   }
 
   function bindShell() {
     document.addEventListener("click", (event) => {
-      const open = event.target.closest?.("details.hk-account, details.hk-more");
+      const open = event.target.closest?.("details.hk-account, details.hk-more, details.hk-editor__plugins");
       closeMenus(open);
       if (event.target.closest?.(".hk-menu__item")) closeMenus();
       const skip = event.target.closest?.("a.hk-skip");
@@ -815,7 +815,7 @@
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
-        const open = document.querySelector("details.hk-account[open], details.hk-more[open]");
+        const open = document.querySelector("details.hk-account[open], details.hk-more[open], details.hk-editor__plugins[open]");
         if (open) {
           open.open = false;
           open.querySelector("summary")?.focus();

@@ -16,12 +16,12 @@
 /* ----- Tokens ----------------------------------------------------------- */
 
 .hk-admin {
-  --hk-topbar-h: 56px;
-  --hk-subnav-h: 44px;
-  --hk-gutter: 32px;
+  --hk-topbar-h: 46px;
+  --hk-subnav-h: 36px;
+  --hk-gutter: 24px;
   --hk-max: 1440px;
-  --hk-ctl: 36px;
-  --hk-ctl-sm: 30px;
+  --hk-ctl: 32px;
+  --hk-ctl-sm: 28px;
   --hk-r-ctl: 8px;
   --hk-r-card: 12px;
   --hk-r-dialog: 14px;
@@ -53,8 +53,8 @@
 }
 
 :root:has(.hk-admin) {
-  scroll-padding-top: 160px;
-  scroll-padding-bottom: 96px;
+  scroll-padding-top: 120px;
+  scroll-padding-bottom: 72px;
 }
 
 /* ----- Utilities -------------------------------------------------------- */
@@ -160,12 +160,12 @@
 .hk-topbar__inner {
   display: flex;
   align-items: center;
-  gap: 8px 20px;
+  gap: 6px 16px;
   box-sizing: border-box;
   max-width: var(--hk-max);
   min-height: calc(var(--hk-topbar-h) - 1px);
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 20px;
 }
 
 .hk-brand {
@@ -234,10 +234,10 @@
   align-items: center;
   flex: none;
   box-sizing: border-box;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 0;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   line-height: 1.2;
   text-decoration: none;
@@ -377,13 +377,13 @@
   flex: none;
   place-items: center;
   box-sizing: border-box;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: 1px solid var(--hk-accent-line);
   border-radius: 50%;
   background: var(--hk-accent-bg);
   color: var(--accent);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1;
 }
@@ -636,7 +636,7 @@
 
 /* Pull the first tab left so its text lines up with the page content. */
 .hk-subnav > :first-child {
-  margin-left: -14px;
+  margin-left: -12px;
 }
 
 .hk-subnav__link {
@@ -644,9 +644,9 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  padding: 0 14px;
+  padding: 0 12px;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   line-height: 1.2;
   text-decoration: none;
@@ -683,8 +683,10 @@
   background: var(--accent);
 }
 
-/* The editor is a full-width screen: its own bar replaces the sub navigation. */
-body[data-admin-route="entries/editor"] .hk-subnav {
+/* The editor is a full-width screen: its own bar replaces the sub navigation.
+   Single-view sections also omit the redundant sub navigation strip. */
+body[data-admin-route="entries/editor"] .hk-subnav,
+.hk-subnav:has(> .hk-subnav__link:only-child) {
   display: none;
 }
 
@@ -693,29 +695,35 @@ body[data-admin-route="entries/editor"] .hk-subnav {
 .hk-page {
   display: block;
   min-width: 0;
-  padding: 24px 0 0;
+  padding: 14px 0 0;
 }
 
 .hk-page__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px 24px;
-  margin: 0 0 20px;
+  gap: 6px 16px;
+  margin: 0 0 10px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--line);
 }
 
 .hk-page__titles {
-  flex: 1 1 360px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  flex: 1 1 320px;
+  gap: 2px 10px;
   min-width: 0;
 }
 
 .hk-page__title {
   margin: 0;
   color: var(--ink);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
   letter-spacing: 0.01em;
   overflow-wrap: anywhere;
 }
@@ -727,10 +735,10 @@ body[data-admin-route="entries/editor"] .hk-subnav {
 
 .hk-page__desc {
   max-width: 72ch;
-  margin: 6px 0 0;
+  margin: 0;
   color: var(--ink-3);
-  font-size: 13.5px;
-  line-height: 1.65;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .hk-page__actions {
@@ -743,15 +751,15 @@ body[data-admin-route="entries/editor"] .hk-subnav {
 }
 
 .hk-note {
-  margin: 0 0 16px;
-  padding: 10px 14px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: var(--hk-r-ctl);
   background: var(--tint);
   color: var(--ink-2);
-  font-size: 13.5px;
-  line-height: 1.65;
+  font-size: 13px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -779,14 +787,14 @@ body[data-admin-route="entries/editor"] .hk-subnav {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin: 0 0 16px;
-  padding: 10px 14px;
+  gap: 6px 12px;
+  margin: 0 0 10px;
+  padding: 7px 12px;
   border: 1px solid var(--hk-warn-line);
-  border-radius: var(--hk-r-card);
+  border-radius: var(--hk-r-ctl);
   background: var(--hk-warn-bg);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .hk-resume__text {
@@ -1020,7 +1028,7 @@ body[data-admin-route="entries/editor"] .hk-subnav {
   min-width: 0;
   min-height: var(--hk-ctl);
   margin: 0;
-  padding: 6px 10px;
+  padding: 4px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--hk-r-ctl);
   background-color: var(--field);
@@ -1283,10 +1291,10 @@ body[data-admin-route="entries/editor"] .hk-subnav {
 .hk-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
+  align-items: center;
+  gap: 8px 10px;
   min-width: 0;
-  margin: 0 0 16px;
+  margin: 0 0 10px;
 }
 
 .hk-filters--inline {
@@ -1294,22 +1302,41 @@ body[data-admin-route="entries/editor"] .hk-subnav {
 }
 
 .hk-filters > .hk-field {
-  flex: 0 1 190px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+}
+
+.hk-filters > .hk-field > .hk-field__label {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.hk-filters > .hk-field > .hk-select {
+  width: auto;
+  max-width: 220px;
 }
 
 .hk-filters > .hk-field--grow {
-  flex: 1 1 240px;
-  min-width: min(240px, 100%);
+  flex: 1 1 200px;
+  min-width: min(200px, 100%);
 }
 
 .hk-filters > .hk-field--narrow {
-  flex: 0 0 110px;
-  width: 110px;
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.hk-filters > .hk-field--narrow > .hk-select {
+  width: 72px;
 }
 
 .hk-filters > .hk-btn {
   flex: none;
-  align-self: flex-end;
+  align-self: center;
 }
 
 /* 「更多篩選」 only exists on narrow screens; wide ones show every field. */
@@ -1338,9 +1365,9 @@ body[data-admin-route="entries/editor"] .hk-subnav {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 6px 12px;
   min-width: 0;
-  margin: 0 0 14px;
+  margin: 0 0 8px;
 }
 
 .hk-toolbar > .hk-segmented {
@@ -1361,14 +1388,14 @@ body[data-admin-route="entries/editor"] .hk-subnav {
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
-  min-height: 32px;
+  min-height: 28px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--hk-r-ctl);
   background: transparent;
   color: var(--ink-2);
-  font: 500 13.5px/1.2 var(--sans);
+  font: 500 13px/1.2 var(--sans);
   letter-spacing: 0;
   white-space: nowrap;
   cursor: pointer;
@@ -1434,14 +1461,14 @@ body[data-admin-route="entries/editor"] .hk-subnav {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-height: 30px;
+  min-height: 26px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: var(--hk-r-ctl);
+  border-radius: 7px;
   background: transparent;
   color: var(--ink-2);
-  font: 500 13px/1.2 var(--sans);
+  font: 500 12.5px/1.2 var(--sans);
   letter-spacing: 0;
   white-space: nowrap;
   cursor: pointer;
@@ -1852,7 +1879,7 @@ fieldset.hk-card {
 }
 
 .hk-table th {
-  padding: 10px 14px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--code-bg);
   color: var(--ink-3);
@@ -1864,7 +1891,7 @@ fieldset.hk-card {
 }
 
 .hk-table td {
-  padding: 12px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -2030,7 +2057,7 @@ button.hk-cell-title:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  margin: 14px 0 0;
+  margin: 10px 0 0;
   color: var(--ink-3);
   font-size: 13px;
 }
@@ -2087,15 +2114,15 @@ button.hk-cell-title:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 18px;
-  margin: 0 0 14px;
-  padding: 8px 14px;
+  gap: 4px 16px;
+  margin: 0 0 10px;
+  padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: var(--hk-r-ctl);
   background: var(--code-bg);
   color: var(--ink-2);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .hk-policy-strip__item strong {
@@ -2299,10 +2326,10 @@ button.hk-cell-title:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
+  gap: 8px 14px;
   box-sizing: border-box;
-  margin: 0 0 16px;
-  padding: 18px 20px;
+  margin: 0 0 10px;
+  padding: 10px 16px;
   border: 1.5px dashed var(--line-strong);
   border-radius: var(--hk-r-card);
   background: var(--surface-solid);
@@ -2492,8 +2519,8 @@ button.hk-cell-title:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  margin: 0 0 14px;
+  gap: 6px 10px;
+  margin: 0 0 10px;
 }
 
 .hk-group-bar__actions {
@@ -2632,10 +2659,10 @@ button.hk-cell-title:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 6px 10px;
   box-sizing: border-box;
   margin: 0;
-  padding: 10px 0;
+  padding: 5px 0;
 }
 
 .hk-editor__bar:focus,
@@ -2649,29 +2676,32 @@ button.hk-cell-title:focus-visible {
 
 .hk-editor__identity {
   display: flex;
-  flex-direction: column;
-  flex: 1 1 220px;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  flex: 1 1 200px;
+  gap: 8px;
   min-width: 0;
 }
 
 .hk-editor__title {
   display: block;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .hk-editor__badges {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .hk-editor__actions {
@@ -2679,28 +2709,53 @@ button.hk-cell-title:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   margin-left: auto;
 }
 
-/* Side-by-side editing needs room; the mode button only appears from 1200px. */
-.hk-editor__modes > .hk-editor__split-mode {
+/* Side-by-side editing and workspace toggles appear where the screen fits them. */
+.hk-editor__modes > .hk-editor__split-mode,
+.hk-editor__side-toggle,
+.hk-editor__focus-toggle {
   display: none;
 }
 
-/* base.css styles #save-status by id; the id-based selectors win it back. */
+.hk-editor__side-toggle[aria-pressed="true"],
+.hk-editor__focus-toggle[aria-pressed="true"] {
+  border-color: var(--hk-accent-line);
+  background: var(--hk-accent-bg);
+  color: var(--accent);
+}
+
+/* base.css styles #save-status by id; the id-based selectors win it back.
+   Routine states stay screen-reader live while the save pill reflects them in
+   the bar; errors and actionable retries expand into a compact inline alert. */
 .hk-editor__status,
 .hk-admin #save-status {
   min-height: 0;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   color: var(--ink-3);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .hk-editor__status:empty {
   display: none;
+}
+
+.hk-editor__status:not([data-save-state="error"]):not(:has(a, button)),
+.hk-admin #save-status:not([data-save-state="error"]):not(:has(a, button)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .hk-editor__status[data-save-state="saved"],
@@ -2714,7 +2769,12 @@ button.hk-cell-title:focus-visible {
 }
 
 .hk-editor__status[data-save-state="error"],
-.hk-admin #save-status[data-save-state="error"] {
+.hk-admin #save-status[data-save-state="error"],
+.hk-admin #save-status:has(a, button) {
+  padding: 6px 12px;
+  border: 1px solid var(--hk-danger-line);
+  border-radius: var(--hk-r-ctl);
+  background: var(--hk-danger-bg);
   color: var(--hk-danger-text);
 }
 
@@ -2727,44 +2787,88 @@ button.hk-cell-title:focus-visible {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 20px;
-  margin-top: 16px;
+  gap: 14px;
+  margin-top: 8px;
   min-width: 0;
 }
 
 .hk-editor__main {
   min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--hk-r-card);
+  background: var(--surface-solid);
+  overflow: hidden;
 }
 
 .hk-editor__side {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
+.hk-editor__side > .hk-card--collapsible > .hk-card__head {
+  padding: 10px 14px;
+}
+
 .hk-editor__side > .hk-card--collapsible > .hk-card__body {
-  padding: 14px 16px;
+  padding: 10px 14px;
+}
+
+.hk-editor__side .hk-stack {
+  gap: 10px;
+}
+
+/* Integrated title & language band at the top of the writing canvas. Single-
+   language entries share one compact row; multilingual entries place the
+   language tabs cleanly above the title. */
+.hk-editor__head-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 10px 2px 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-solid);
+}
+
+.hk-editor__head-band[data-multilingual="true"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
 }
 
 .hk-lang-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.hk-lang-bar:not([data-multilingual="true"]) > [data-editor-lang-tabs] {
+  display: none;
+}
+
+.hk-lang-bar[data-multilingual="true"] {
+  order: -1;
   justify-content: space-between;
-  gap: 8px 12px;
-  margin: 0 0 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-solid);
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
 }
 
 .hk-lang-bar__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .hk-lang-bar__primary {
@@ -2777,32 +2881,41 @@ button.hk-cell-title:focus-visible {
 .hk-lang-bar__select {
   width: auto;
   max-width: 100%;
-  min-height: 30px;
-  padding: 3px 28px 3px 10px;
-  font-size: 12.5px;
+  min-height: 26px;
+  padding: 2px 24px 2px 8px;
+  background-position: right 8px center;
+  background-size: 10px 10px;
+  font-size: 12px;
 }
 
 .hk-editor__title-field {
   display: block;
-  margin: 0 0 12px;
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
   padding: 0;
   color: inherit;
   font-size: inherit;
+}
+
+.hk-editor__head-band[data-multilingual="true"] > .hk-editor__title-field {
+  flex: none;
+  padding: 2px 4px;
 }
 
 .hk-editor__title-input {
   display: block;
   box-sizing: border-box;
   width: 100%;
-  min-height: 48px;
+  min-height: 38px;
   margin: 0;
-  padding: 8px 12px;
+  padding: 5px 12px;
   border: 1px solid transparent;
-  border-radius: var(--hk-r-ctl);
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--ink);
-  font: 600 22px/1.4 var(--sans);
+  font: 600 19px/1.35 var(--sans);
   letter-spacing: 0;
   transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
 }
@@ -2827,7 +2940,7 @@ button.hk-cell-title:focus-visible {
 .hk-editor__panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 0;
   min-width: 0;
 }
 
@@ -2840,15 +2953,13 @@ button.hk-cell-title:focus-visible {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
   min-width: 0;
 }
 
 .hk-editor__source[data-drop-active="true"] .hk-editor__body > textarea {
-  border-style: dashed;
-  border-color: var(--accent);
   background: var(--hk-accent-bg);
-  box-shadow: var(--hk-ring);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .hk-editor__source[data-drop-active="true"]::after {
@@ -2888,9 +2999,9 @@ button.hk-cell-title:focus-visible {
   width: 100%;
   min-height: 60vh;
   margin: 0;
-  padding: 16px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 0;
   background: var(--field);
   box-shadow: none;
   color: var(--ink);
@@ -2898,13 +3009,12 @@ button.hk-cell-title:focus-visible {
   letter-spacing: 0;
   tab-size: 2;
   resize: vertical;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: box-shadow 0.15s, background-color 0.15s;
 }
 
 .hk-editor__body > textarea:focus {
   outline: none;
-  border-color: rgb(var(--accent-rgb) / 0.7);
-  box-shadow: var(--hk-ring);
+  box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / 0.25);
 }
 
 .hk-editor__body > textarea::placeholder {
@@ -2915,16 +3025,19 @@ button.hk-cell-title:focus-visible {
 /* The Markdown toolbar is built by script (.markdown-toolbar.hk-md-toolbar). */
 .hk-admin .markdown-toolbar,
 .hk-md-toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   box-sizing: border-box;
-  margin: 0 0 8px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-solid);
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--paper);
 }
 
 .hk-admin .markdown-toolbar button,
@@ -2934,15 +3047,15 @@ button.hk-cell-title:focus-visible {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: 30px;
-  min-height: 30px;
+  min-width: 26px;
+  min-height: 26px;
   margin: 0;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink-2);
-  font: 500 13px/1 var(--sans);
+  font: 500 12.5px/1 var(--sans);
   letter-spacing: 0;
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s;
@@ -2971,7 +3084,61 @@ button.hk-cell-title:focus-visible {
 .hk-md-toolbar button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-  border-radius: 7px;
+  border-radius: 6px;
+}
+
+/* Plugin shortcodes mount inside the formatting toolbar as a compact popover. */
+.hk-md-toolbar > .hk-editor__plugins {
+  position: relative;
+  flex: none;
+}
+
+.hk-md-toolbar > .hk-editor__plugins > summary {
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  gap: 5px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hk-md-toolbar > .hk-editor__plugins > summary:hover,
+.hk-md-toolbar > .hk-editor__plugins[open] > summary {
+  background: var(--hk-hover);
+  color: var(--ink);
+}
+
+.hk-md-toolbar > .hk-editor__plugins > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.hk-md-toolbar > .hk-editor__plugins > .hk-editor__plugins-body {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 35;
+  box-sizing: border-box;
+  min-width: 240px;
+  max-width: min(360px, calc(100vw - 36px));
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--hk-r-card);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-float);
+}
+
+.hk-editor__plugins-body > .hk-status {
+  margin-top: 6px;
+}
+
+.hk-editor__plugins-body > .hk-row:empty + .hk-status {
+  margin-top: 0;
 }
 
 .hk-editor__preview {
@@ -2980,8 +3147,8 @@ button.hk-cell-title:focus-visible {
   box-sizing: border-box;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--hk-r-card);
+  border: 0;
+  border-radius: 0;
   background: var(--surface-solid);
 }
 
@@ -2990,13 +3157,21 @@ button.hk-cell-title:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 12px 8px 16px;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 4px 10px 4px 16px;
   border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.hk-editor__preview-head > .hk-btn {
+  min-height: 26px;
+  font-size: 12.5px;
 }
 
 .hk-editor__preview-head > h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -3596,21 +3771,31 @@ button.hk-cell-title:focus-visible {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    margin-right: -6px;
     padding-top: 0;
-    padding-bottom: 32px;
+    padding-right: 6px;
+    padding-bottom: 24px;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
-  .hk-view:not([hidden]) > .hk-page > .hk-page__head {
-    position: sticky;
-    top: 0;
-    z-index: 15;
+  /* Keep scrollable page children at their natural height so tables with
+     overflow-x: auto never shrink into cramped vertical peepholes. */
+  .hk-view:not([hidden]) > .hk-page > :not(.hk-split) {
     flex: none;
-    margin: 0 0 16px;
-    padding: 18px 0 12px;
+  }
+
+  .hk-view:not([hidden]) > .hk-page > .hk-page__head {
+    position: static;
+    flex: none;
+    margin: 0 0 8px;
+    padding: 8px 0 6px;
     border-bottom: 1px solid var(--line);
     background: var(--paper);
+  }
+
+  .hk-bulkbar {
+    top: 8px;
   }
 
   .hk-view:not([hidden]) > .hk-page:has(> .hk-split) {
@@ -3623,7 +3808,7 @@ button.hk-cell-title:focus-visible {
     min-height: 0;
     align-items: stretch;
     overflow: hidden;
-    padding-bottom: 18px;
+    padding-bottom: 14px;
   }
 
   .hk-view:not([hidden]) > .hk-page > .hk-split > * {
@@ -3657,6 +3842,11 @@ button.hk-cell-title:focus-visible {
     flex: none;
   }
 
+  .hk-editor__side-toggle,
+  .hk-editor__focus-toggle {
+    display: inline-flex;
+  }
+
   .hk-editor__status,
   .hk-admin #save-status {
     flex: none;
@@ -3664,11 +3854,20 @@ button.hk-cell-title:focus-visible {
 
   .hk-editor__layout {
     flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr) 296px;
     min-height: 0;
     align-items: stretch;
     overflow: hidden;
-    margin-top: 12px;
-    padding-bottom: 14px;
+    margin-top: 8px;
+    padding-bottom: 10px;
+  }
+
+  .hk-editor[data-side-collapsed="true"] .hk-editor__side {
+    display: none;
+  }
+
+  .hk-editor[data-side-collapsed="true"] .hk-editor__layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .hk-editor__main {
@@ -3678,8 +3877,7 @@ button.hk-cell-title:focus-visible {
     overflow: hidden;
   }
 
-  .hk-lang-bar,
-  .hk-editor__title-field {
+  .hk-editor__head-band {
     flex: none;
   }
 
@@ -3697,8 +3895,7 @@ button.hk-cell-title:focus-visible {
   }
 
   .hk-admin .markdown-toolbar,
-  .hk-md-toolbar,
-  #editor-plugins {
+  .hk-md-toolbar {
     flex: none;
   }
 
@@ -3741,7 +3938,22 @@ button.hk-cell-title:focus-visible {
     height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 4px 16px 0;
+    padding: 0 2px 12px 0;
+  }
+
+  body[data-editor-focus="true"] .hk-topbar,
+  body[data-editor-focus="true"] .hk-editor__side {
+    display: none;
+  }
+
+  body[data-editor-focus="true"] .hk-editor__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body[data-editor-focus="true"] .hk-editor:has(.hk-editor__panes:not([data-mode="split"])) .hk-editor__main {
+    width: 100%;
+    max-width: 960px;
+    margin-inline: auto;
   }
 
   .hk-admin :is(.hk-editor__body > textarea, #preview-content, .hk-editor__side, .hk-page, .hk-split > *) {
@@ -3750,13 +3962,11 @@ button.hk-cell-title:focus-visible {
   }
 }
 
-@media (min-width: 1100px) {
-  .hk-editor__layout {
-    grid-template-columns: minmax(0, 1fr) 320px;
-  }
-}
-
 @media (min-width: 1200px) {
+  .hk-editor__layout {
+    grid-template-columns: minmax(0, 1fr) 310px;
+  }
+
   .hk-editor__modes > .hk-editor__split-mode {
     display: inline-flex;
   }
@@ -3764,6 +3974,10 @@ button.hk-cell-title:focus-visible {
   .hk-editor__panes[data-mode="split"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
+  }
+
+  .hk-editor__panes[data-mode="split"] > .hk-editor__preview {
+    border-left: 1px solid var(--line);
   }
 
   .hk-editor__panes[data-mode="split"] #preview-content {
@@ -3859,6 +4073,8 @@ button.hk-cell-title:focus-visible {
 @media (max-width: 719px) {
   .hk-admin {
     --hk-gutter: 14px;
+    --hk-ctl: 36px;
+    --hk-ctl-sm: 30px;
   }
 
   .hk-main {
@@ -3866,15 +4082,21 @@ button.hk-cell-title:focus-visible {
   }
 
   .hk-page {
-    padding-top: 18px;
+    padding-top: 14px;
   }
 
   .hk-page__head {
-    margin-bottom: 16px;
+    align-items: flex-start;
+    margin-bottom: 14px;
   }
 
   .hk-page__titles {
+    display: block;
     flex-basis: 100%;
+  }
+
+  .hk-page__desc {
+    margin-top: 4px;
   }
 
   .hk-page__actions {
@@ -3946,9 +4168,26 @@ button.hk-cell-title:focus-visible {
   }
 
   /* Search takes a full row; the other fields share the rows below it. */
+  .hk-filters {
+    align-items: flex-end;
+  }
+
   .hk-filters > .hk-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     flex: 1 1 140px;
     min-width: 0;
+  }
+
+  .hk-filters > .hk-field > .hk-select,
+  .hk-filters > .hk-field--narrow > .hk-select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .hk-filters > .hk-btn {
+    align-self: flex-end;
   }
 
   .hk-filters > .hk-field--grow {
@@ -4269,8 +4508,15 @@ button.hk-cell-title:focus-visible {
   }
 
   .hk-editor__identity {
-    flex: 1 1 0;
+    flex: 1 1 auto;
+    min-width: 0;
     order: 1;
+  }
+
+  .hk-editor__badges {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
   }
 
   .hk-editor__title {
@@ -4298,9 +4544,29 @@ button.hk-cell-title:focus-visible {
     padding: 0 9px;
   }
 
+  .hk-editor__head-band {
+    padding: 4px 8px;
+  }
+
   .hk-editor__title-input {
     min-height: 44px;
     font-size: 20px;
+  }
+
+  .hk-md-toolbar__hint {
+    display: none;
+  }
+
+  .hk-md-toolbar > .hk-editor__plugins {
+    position: static;
+  }
+
+  .hk-md-toolbar > .hk-editor__plugins > .hk-editor__plugins-body {
+    right: 8px;
+    left: 8px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
   }
 
   .hk-editor__body > textarea {
@@ -4389,6 +4655,11 @@ button.hk-cell-title:focus-visible {
    keeps its monospace face, and its title field is larger already. The padding
    gives back the 2px that 16px text would add to the 36px control height. */
 @media (pointer: coarse) {
+  .hk-admin {
+    --hk-ctl: 36px;
+    --hk-ctl-sm: 30px;
+  }
+
   .hk-input,
   .hk-select {
     padding-block: 5px;

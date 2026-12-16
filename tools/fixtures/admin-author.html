@@ -253,10 +253,12 @@
         <button type="button" data-editor-mode="preview" aria-pressed="false">預覽</button>
         <button type="button" data-editor-mode="split" aria-pressed="false" class="hk-editor__split-mode">並排</button>
       </div>
-      <button id="editor-save" type="submit" class="hk-btn">保存草稿</button>
-      <button id="publish" type="button" class="hk-btn hk-btn--primary" data-requires="entries.publish">發佈文章</button>
+      <button id="editor-save" type="submit" class="hk-btn hk-btn--sm">保存草稿</button>
+      <button id="publish" type="button" class="hk-btn hk-btn--sm hk-btn--primary" data-requires="entries.publish">發佈文章</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__side-toggle" data-editor-side-toggle aria-pressed="true" aria-controls="editor-side-panel" title="顯示或隱藏右側文章設定">設定</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__focus-toggle" data-editor-focus-toggle aria-pressed="false" title="切換專注寫作模式">專注</button>
       <details class="hk-more" data-editor-more>
-        <summary class="hk-btn hk-btn--icon" aria-label="更多操作" title="更多操作"><span aria-hidden="true">⋯</span></summary>
+        <summary class="hk-btn hk-btn--sm hk-btn--icon" aria-label="更多操作" title="更多操作"><span aria-hidden="true">⋯</span></summary>
         <div class="hk-menu hk-menu--end" role="menu">
           <a id="editor-view-public" class="hk-menu__item" role="menuitem" href="/" target="_blank" rel="noopener" hidden>檢視公開頁面</a>
           <button id="export-draft" class="hk-menu__item" type="button" role="menuitem">下載原稿</button>
@@ -271,19 +273,21 @@
   <p id="save-status" class="hk-editor__status" role="status" data-save-state="idle">尚未編輯</p>
   <div class="hk-editor__layout">
     <div class="hk-editor__main">
-      <div class="hk-lang-bar" data-editor-lang-bar>
-        <div class="hk-tabs" role="tablist" aria-label="文章語言版本" data-editor-lang-tabs></div>
-        <div class="hk-lang-bar__controls">
-          <label class="hk-lang-bar__primary"><span class="hk-sr">主要語言</span><select class="hk-select hk-lang-bar__select" name="language" title="主要語言"><option value="">原文語言（自動）</option><option value="zh-Hant">繁體中文</option><option value="zh">简体中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option></select></label>
-          <select class="hk-select hk-lang-bar__select" data-editor-lang-add aria-label="新增語言版本"><option value="">+ 新增語言版本…</option><option value="zh-Hant">繁體中文 (zh-Hant)</option><option value="zh">简体中文 (zh)</option><option value="en">English (en)</option><option value="ja">日本語 (ja)</option><option value="ko">한국어 (ko)</option></select>
-          <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-editor-lang-remove hidden>刪除此語言版本</button>
+      <div class="hk-editor__head-band" data-editor-head-band>
+        <label class="hk-editor__title-field"><span class="hk-sr">標題</span><input class="hk-editor__title-input" name="title" required maxlength="300" placeholder="輸入標題" autocomplete="off"></label>
+        <div class="hk-lang-bar" data-editor-lang-bar>
+          <div class="hk-tabs" role="tablist" aria-label="文章語言版本" data-editor-lang-tabs></div>
+          <div class="hk-lang-bar__controls">
+            <label class="hk-lang-bar__primary"><span class="hk-sr">主要語言</span><select class="hk-select hk-lang-bar__select" name="language" title="主要語言"><option value="">原文語言（自動）</option><option value="zh-Hant">繁體中文</option><option value="zh">简体中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option></select></label>
+            <select class="hk-select hk-lang-bar__select" data-editor-lang-add aria-label="新增語言版本"><option value="">+ 新增語言…</option><option value="zh-Hant">繁體中文 (zh-Hant)</option><option value="zh">简体中文 (zh)</option><option value="en">English (en)</option><option value="ja">日本語 (ja)</option><option value="ko">한국어 (ko)</option></select>
+            <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-editor-lang-remove hidden>刪除此語言版本</button>
+          </div>
         </div>
       </div>
-      <label class="hk-editor__title-field"><span class="hk-sr">標題</span><input class="hk-editor__title-input" name="title" required maxlength="300" placeholder="輸入標題" autocomplete="off"></label>
       <div class="hk-editor__panes" data-editor-panes data-mode="write">
         <div class="hk-editor__source" data-editor-source>
           <label class="hk-editor__body"><span class="hk-sr">內容</span><textarea name="body" rows="24" spellcheck="false" placeholder="開始寫作…支援 Markdown 與 HTML 語法，可直接貼上或拖放圖片"></textarea></label>
-          <details id="editor-plugins" class="hk-disclosure"><summary>外掛短碼</summary><div id="editor-plugin-list" class="hk-row"></div><p id="editor-plugin-status" class="hk-status" role="status"></p></details>
+          <details id="editor-plugins" class="hk-disclosure hk-editor__plugins"><summary>外掛短碼</summary><div class="hk-editor__plugins-body"><div id="editor-plugin-list" class="hk-row"></div><p id="editor-plugin-status" class="hk-status" role="status"></p></div></details>
         </div>
         <section id="editor-preview-panel" class="hk-editor__preview" aria-labelledby="editor-preview-title" hidden>
           <header class="hk-editor__preview-head"><h2 id="editor-preview-title">內容預覽</h2><button id="preview" type="button" class="hk-btn hk-btn--sm">更新預覽</button></header>
@@ -292,7 +296,7 @@
         </section>
       </div>
     </div>
-    <aside class="hk-editor__side" aria-label="文章設定">
+    <aside id="editor-side-panel" class="hk-editor__side" aria-label="文章設定">
       <details id="editor-group-publishing" class="hk-card hk-card--collapsible" open>
         <summary class="hk-card__head"><span class="hk-card__title">發佈</span><span class="hk-card__summary" data-editor-summary="publishing"></span></summary>
         <div class="hk-card__body hk-stack">
