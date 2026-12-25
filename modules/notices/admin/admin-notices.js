@@ -306,7 +306,7 @@
       }
       if (
         dirty &&
-        !(await Admin.confirm({
+        !(await ui.confirm({
           title: "放棄公告變更",
           message: "還有未保存的公告變更，確定要放棄嗎？",
           confirmLabel: "確定放棄",
@@ -355,7 +355,7 @@
           } catch (error) {
             setStatus(listStatus, errorText(error), "error");
           }
-        }, "hk-btn hk-btn--sm");
+        }, { size: "sm" });
         return el(
           "tr",
           { dataset: { noticeId: item.id } },
@@ -471,7 +471,7 @@
       deleteBtn.addEventListener("click", async () => {
         if (!selected || busy) return;
         if (
-          !(await Admin.confirm({
+          !(await ui.confirm({
             title: "刪除公告",
             message: `確定要刪除公告「${selected.title || selected.id}」嗎？`,
             confirmLabel: "確定刪除",

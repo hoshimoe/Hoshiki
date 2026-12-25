@@ -115,8 +115,7 @@
           <details id="editor-plugins" class="hk-disclosure hk-editor__plugins"><summary>外掛短碼</summary><div class="hk-editor__plugins-body"><div id="editor-plugin-list" class="hk-row"></div><p id="editor-plugin-status" class="hk-status" role="status"></p></div></details>
         </div>
         <section id="editor-preview-panel" class="hk-editor__preview" aria-labelledby="editor-preview-title" hidden>
-          <header class="hk-editor__preview-head"><h2 id="editor-preview-title">內容預覽</h2><button id="preview" type="button" class="hk-btn hk-btn--sm">更新預覽</button></header>
-          <p id="editor-preview-status" class="hk-status" role="status"></p>
+          <header class="hk-editor__preview-head"><h2 id="editor-preview-title">內容預覽</h2><p id="editor-preview-status" class="hk-status hk-editor__preview-status" role="status"></p><button id="preview" type="button" class="hk-btn hk-btn--sm">更新預覽</button></header>
           <div id="preview-content" class="prose" hidden></div>
         </section>
       </div>
@@ -218,7 +217,7 @@
   <div class="hk-split">
     <section class="hk-card" aria-labelledby="category-list-title">
       <header class="hk-card__head"><h2 class="hk-card__title" id="category-list-title">現有分類</h2><span class="hk-badge" data-category-total></span></header>
-      <div class="hk-table-wrap hk-table-wrap--flush"><table class="hk-table"><thead><tr><th scope="col">名稱</th><th scope="col">網址 slug</th><th scope="col">文章數</th></tr></thead><tbody id="admin-category-list"></tbody></table></div>
+      <div class="hk-table-wrap hk-table-wrap--flush"><table class="hk-table"><thead><tr><th scope="col">名稱</th><th scope="col">網址 slug</th><th scope="col">文章數</th><th scope="col" class="hk-col-actions">操作</th></tr></thead><tbody id="admin-category-list"></tbody></table></div>
       <div class="hk-empty" data-category-empty hidden><p class="hk-empty__text">目前還沒有分類。</p></div>
       <p class="hk-status" role="status" data-category-status></p>
     </section>
@@ -378,8 +377,16 @@
     <div class="hk-page__actions"><button type="button" id="role-add" class="hk-btn">新增角色組</button><button type="submit" form="role-form" id="role-save" class="hk-btn hk-btn--primary">保存角色與權限</button></div>
   </header>
   <p class="hk-note">部署設定綁定的站主保有恢復權限，修改角色組不會撤銷這項綁定。</p>
-  <form id="role-form" class="hk-role-list"><div id="role-manager" class="hk-stack"></div></form>
   <p id="role-status" class="hk-status" role="status"></p>
+  <form id="role-form" class="hk-role-list"><div id="role-manager" class="hk-stack"></div>
+    <div class="hk-savebar">
+      <span class="hk-savebar__status hk-muted" id="role-dirty-hint">變更需手動保存後才會生效。</span>
+      <div class="hk-row">
+        <button type="button" class="hk-btn hk-btn--sm" data-role-add-secondary>新增角色組</button>
+        <button type="submit" class="hk-btn hk-btn--primary hk-btn--sm" data-role-save-secondary>保存角色與權限</button>
+      </div>
+    </div>
+  </form>
 </div>
 {{end}}
 
@@ -388,21 +395,43 @@
   <header class="hk-page__head">
     <div class="hk-page__titles">
       <h1 class="hk-page__title" tabindex="-1">成員</h1>
-      <p class="hk-page__desc">為成員指派角色組，變更在下一次請求生效。</p>
+      <p class="hk-page__desc">辨識帳號來源與信箱、指派角色組或刪除不再使用的成員帳號。</p>
     </div>
   </header>
   <form id="member-filters" class="hk-filters" role="search" aria-label="搜尋成員">
-    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋名稱或 ID</span><input class="hk-input" name="q" type="search" maxlength="160" autocomplete="off"></label>
+    <label class="hk-field hk-field--grow"><span class="hk-field__label">搜尋名稱、信箱或 ID</span><input class="hk-input" name="q" type="search" maxlength="160" autocomplete="off" placeholder="輸入名稱、email、subject 或 ID"></label>
     <label class="hk-field"><span class="hk-field__label">角色</span><select class="hk-select" name="role"><option value="">全部角色</option></select></label>
     <button type="submit" class="hk-btn">搜尋</button>
   </form>
-  <div class="hk-table-wrap"><table class="hk-table hk-table--members"><thead><tr><th scope="col">成員</th><th scope="col">角色組</th><th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th></tr></thead><tbody id="member-list"></tbody></table></div>
+  <p id="member-status" class="hk-status" role="status"></p>
+  <div class="hk-table-wrap"><table class="hk-table hk-table--members"><thead><tr><th scope="col">成員與帳號來源</th><th scope="col">角色組</th><th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th></tr></thead><tbody id="member-list"></tbody></table></div>
   <div class="hk-empty" data-member-empty hidden><p class="hk-empty__text">沒有符合條件的成員。</p></div>
   <nav class="hk-pager" aria-label="成員分頁">
     <span id="member-page" class="hk-pager__info"></span>
     <div class="hk-pager__buttons"><button id="member-prev" type="button" class="hk-btn hk-btn--sm">上一頁</button><button id="member-next" type="button" class="hk-btn hk-btn--sm">下一頁</button></div>
   </nav>
-  <p id="member-status" class="hk-status" role="status"></p>
+  <dialog id="member-delete-dialog" class="hk-dialog hk-dialog--form" aria-labelledby="member-delete-title">
+    <form method="dialog" id="member-delete-form" class="hk-dialog__form">
+      <header class="hk-dialog__head">
+        <h2 id="member-delete-title">刪除成員帳號</h2>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" data-member-delete-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+      </header>
+      <div class="hk-dialog__body hk-stack">
+        <p id="member-delete-summary"></p>
+        <p class="hk-note">刪除後該帳號的登入工作階段、通知與個人設定會立即移除，且無法復原。若該帳號仍存在於身分提供者，日後重新登入會建立新的成員紀錄。</p>
+        <label class="hk-field" id="member-delete-transfer-wrap" hidden>
+          <span class="hk-field__label">既有內容處理方式</span>
+          <select class="hk-select" id="member-delete-transfer" name="transfer_to"></select>
+          <span class="hk-field__hint">可保留既有文章／留言署名並解除帳號連結，或將歸屬轉移給另一位成員。</span>
+        </label>
+        <p id="member-delete-status" class="hk-status" role="status"></p>
+      </div>
+      <footer class="hk-dialog__foot">
+        <button type="button" class="hk-btn" data-member-delete-close>取消</button>
+        <button type="submit" id="member-delete-confirm" class="hk-btn hk-btn--danger">確認刪除</button>
+      </footer>
+    </form>
+  </dialog>
 </div>
 {{end}}
 

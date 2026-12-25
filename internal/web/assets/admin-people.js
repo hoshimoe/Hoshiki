@@ -120,7 +120,10 @@
     const form = root.querySelector("#role-form");
     const manager = root.querySelector("#role-manager");
     const addButton = root.querySelector("#role-add");
+    const addSecondary = root.querySelector("[data-role-add-secondary]");
     const saveButton = root.querySelector("#role-save");
+    const saveSecondary = root.querySelector("[data-role-save-secondary]");
+    const dirtyHint = root.querySelector("#role-dirty-hint");
     const status = root.querySelector("#role-status");
     if (!form || !manager || !status) return { show: () => {} };
 
@@ -145,18 +148,22 @@
       dirty = true;
       setDirty(form, true);
       setStatus(status, "角色組有尚未保存的變更。", "dirty");
+      if (dirtyHint) dirtyHint.textContent = "有尚未保存的變更";
     }
 
     function markClean() {
       dirty = false;
       setDirty(form, false);
+      if (dirtyHint) dirtyHint.textContent = "所有變更已保存。";
     }
 
     function setBusy(value) {
       busy = value;
       for (const node of form.querySelectorAll("input, button")) node.disabled = value || node.hasAttribute("data-inactive-permission");
       if (addButton) addButton.disabled = value;
+      if (addSecondary) addSecondary.disabled = value;
       if (saveButton) saveButton.disabled = value;
+      if (saveSecondary) saveSecondary.disabled = value;
     }
 
     // The permissions the server knows, in their categories; unknown ones are
@@ -343,14 +350,16 @@
     });
     form.addEventListener("change", markDirty);
 
-    addButton?.addEventListener("click", () => {
+    const triggerAddRole = () => {
       if (!loaded || busy) return;
       const column = addColumn({ id: "", name: "", permissions: [] }, false, true);
       syncMatrix();
       markDirty();
       // Focusing scrolls the new column into view.
       column.name.focus();
-    });
+    };
+    addButton?.addEventListener("click", triggerAddRole);
+    addSecondary?.addEventListener("click", triggerAddRole);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -406,13 +415,122 @@
     const info = root.querySelector("#member-page");
     const previous = root.querySelector("#member-prev");
     const next = root.querySelector("#member-next");
+    const deleteDialog = root.querySelector("#member-delete-dialog");
+    const deleteForm = root.querySelector("#member-delete-form");
+    const deleteSummary = root.querySelector("#member-delete-summary");
+    const deleteTransferWrap = root.querySelector("#member-delete-transfer-wrap");
+    const deleteTransferSelect = root.querySelector("#member-delete-transfer");
+    const deleteStatus = root.querySelector("#member-delete-status");
+    const deleteConfirmBtn = root.querySelector("#member-delete-confirm");
 
     const retry = retryButton(status, () => reload());
     let page = 1;
     let generation = 0;
     let everLoaded = false;
     let savingRow = false;
+    let deletingMember = false;
+    let deleteTarget = null;
+    let currentItems = [];
+    let searchTimer = 0;
     let applied = { q: "", role: "" };
+
+    function shortIssuer(issuer) {
+      if (!issuer) return "";
+      if (issuer.startsWith("urn:hoshiki:local-admin")) return "本地舊管理員";
+      try { return new URL(issuer).host; } catch { return issuer; }
+    }
+
+    function shortSubject(subject) {
+      if (!subject) return "";
+      return subject.length > 22 ? subject.slice(0, 12) + "…" + subject.slice(-6) : subject;
+    }
+
+    function memberErrorText(error) {
+      const code = (error && error.code) || "";
+      if (code === "hoshiki.last_role_manager" || code === "last_role_manager") {
+        return "必須至少保留一位擁有「進入後臺」與「管理角色與成員」權限的成員，無法移除或刪除最後一位管理員。";
+      }
+      if (code === "hoshiki.cannot_delete_self" || code === "cannot_delete_self") {
+        return "無法刪除目前登入中的自己。";
+      }
+      if (code === "hoshiki.owner_protected" || code === "owner_protected") {
+        return "部署設定綁定的站主受到保護，無法刪除。";
+      }
+      if (error && error.status === 409) {
+        return errorText(error) + " 請重新載入成員清單後再試。";
+      }
+      return errorText(error);
+    }
+
+    function closeDeleteDialog() {
+      if (deletingMember) return;
+      deleteTarget = null;
+      setStatus(deleteStatus, "");
+      if (deleteDialog && deleteDialog.open) deleteDialog.close();
+    }
+
+    for (const btn of root.querySelectorAll("[data-member-delete-close]")) {
+      btn.addEventListener("click", closeDeleteDialog);
+    }
+    deleteDialog?.addEventListener("cancel", (event) => {
+      if (deletingMember) event.preventDefault();
+    });
+
+    function openDeleteDialog(item) {
+      if (!deleteDialog || savingRow || deletingMember) return;
+      deleteTarget = item;
+      const member = item.member || {};
+      const display = member.display_name || "未命名成員";
+      const parts = [`確定要刪除成員「${display}」？`];
+      if (item.email) parts.push(`信箱：${item.email}`);
+      if (item.subject) parts.push(`來源：${shortIssuer(item.issuer) || "帳號"} · ${item.subject}`);
+      const postCount = Number(item.post_count || 0);
+      const commentCount = Number(item.comment_count || 0);
+      if (postCount || commentCount) {
+        parts.push(`關聯內容：${postCount} 篇文章／頁面、${commentCount} 則留言。`);
+      }
+      if (deleteSummary) deleteSummary.textContent = parts.join(" ");
+      const hasContent = postCount > 0 || commentCount > 0;
+      if (deleteTransferWrap && deleteTransferSelect) {
+        deleteTransferWrap.hidden = !hasContent;
+        const candidates = currentItems.filter((candidate) => candidate.member && candidate.member.id !== member.id);
+        const options = [["", "保留既有署名，僅解除帳號關聯"]];
+        for (const candidate of candidates) {
+          const label = candidate.member.display_name + (candidate.email ? `（${candidate.email}）` : `（${candidate.member.id.slice(0, 8)}）`);
+          options.push([candidate.member.id, "轉移給：" + label]);
+        }
+        fillSelect(deleteTransferSelect, options, "");
+      }
+      setStatus(deleteStatus, "");
+      if (typeof deleteDialog.showModal === "function") deleteDialog.showModal();
+      else deleteDialog.setAttribute("open", "");
+    }
+
+    deleteForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!deleteTarget || deletingMember) return;
+      const targetID = deleteTarget.member && deleteTarget.member.id;
+      const display = (deleteTarget.member && deleteTarget.member.display_name) || targetID;
+      const transferTo = deleteTransferSelect && !deleteTransferWrap.hidden ? deleteTransferSelect.value : "";
+      deletingMember = true;
+      if (deleteConfirmBtn) deleteConfirmBtn.disabled = true;
+      setStatus(deleteStatus, "正在刪除成員…", "saving");
+      try {
+        await mutate(`/api/v1/admin/members/${encodeURIComponent(targetID)}`, {
+          method: "DELETE",
+          body: transferTo ? { transfer_to: transferTo } : {},
+        });
+        deletingMember = false;
+        if (deleteConfirmBtn) deleteConfirmBtn.disabled = false;
+        closeDeleteDialog();
+        toast(`已刪除成員「${display}」。`, "success");
+        await loadMembers(page, { announce: false });
+      } catch (error) {
+        deletingMember = false;
+        if (deleteConfirmBtn) deleteConfirmBtn.disabled = false;
+        setStatus(deleteStatus, memberErrorText(error), "error");
+      }
+    });
 
     const dirtyRows = () => [...list.querySelectorAll('tr[data-dirty="true"]')];
     const confirmDiscard = async () =>
@@ -432,20 +550,48 @@
     function memberRow(item) {
       const roles = policyStore.policy.roles;
       const original = new Set(item.role_ids || []);
-      const memberID = (item.member && item.member.id) || "";
-      const display = (item.member && item.member.display_name) || "未命名成員";
+      const member = item.member || {};
+      const memberID = member.id || "";
+      const display = member.display_name || "未命名成員";
+      const publicKey = member.public_key || "";
       const inputs = roles.map((role) => el("input", { type: "checkbox", name: "role", value: role.id, checked: original.has(role.id), "aria-label": `${display}：${role.name}` }));
       const boxes = inputs.map((input, index) => el("label", { class: "hk-check" }, input, el("span", {}, roles[index].name)));
       const save = button("保存", null, { size: "sm", ariaLabel: `保存 ${display} 的角色` });
       save.disabled = true;
-      const title = el("div", { class: "hk-cell-title" }, display);
+      const del = button("刪除", () => openDeleteDialog(item), { variant: "danger", size: "sm", ariaLabel: `刪除成員 ${display}` });
+      if (item.owner) {
+        del.disabled = true;
+        del.title = "部署設定綁定的站主無法刪除。";
+      } else if (item.current) {
+        del.disabled = true;
+        del.title = "無法刪除目前登入中的自己。";
+      }
+      const titleNode = publicKey
+        ? el("a", { class: "hk-cell-title hk-link", href: `/people/${encodeURIComponent(publicKey)}`, target: "_blank", rel: "noopener" }, display)
+        : el("div", { class: "hk-cell-title" }, display);
+      const headerChildren = [titleNode];
+      if (item.owner) headerChildren.push(el("span", { class: "hk-badge hk-badge--accent", dataset: { memberOwner: "" } }, "站主"));
+      if (item.current) headerChildren.push(el("span", { class: "hk-badge hk-badge--success", dataset: { memberCurrent: "" } }, "你"));
+      if (item.restricted) headerChildren.push(el("span", { class: "hk-badge hk-badge--danger" }, "禁言中"));
+      const identityParts = [];
+      if (item.email) identityParts.push(item.email);
+      const issuerLabel = shortIssuer(item.issuer);
+      const subjectLabel = shortSubject(item.subject);
+      if (issuerLabel || subjectLabel) identityParts.push([issuerLabel, subjectLabel].filter(Boolean).join(" · "));
+      const statParts = [];
+      if (item.post_count) statParts.push(`${item.post_count} 篇內容`);
+      if (item.comment_count) statParts.push(`${item.comment_count} 則留言`);
+      if (item.created_at) statParts.push(`加入於 ${admin.formatDate(item.created_at)}`);
+      const actionBox = el("div", { class: "hk-row-actions" }, save, del);
       const row = el("tr", { dataset: { memberId: memberID } },
-        el("td", { dataset: { label: "成員" } },
-          item.owner ? el("div", { class: "hk-row" }, title, el("span", { class: "hk-badge hk-badge--accent", dataset: { memberOwner: "" } }, "站主")) : title,
-          el("div", { class: "hk-cell-sub hk-mono" }, memberID),
+        el("td", { dataset: { label: "成員與帳號來源" } },
+          el("div", { class: "hk-row" }, headerChildren),
+          identityParts.length ? el("div", { class: "hk-cell-sub", title: item.subject || undefined }, identityParts.join(" · ")) : el("div", { class: "hk-cell-sub hk-muted" }, "未同步信箱（舊登入或尚未授權 email）"),
+          statParts.length ? el("div", { class: "hk-cell-sub" }, statParts.join(" · ")) : null,
+          el("div", { class: "hk-cell-sub hk-mono hk-muted" }, "ID: " + memberID),
           item.owner ? el("div", { class: "hk-cell-sub", dataset: { memberOwnerNote: "" } }, ownerNote) : null),
         el("td", { dataset: { label: "角色組" } }, el("div", { class: "hk-member-roles" }, boxes)),
-        el("td", { class: "hk-col-actions", dataset: { label: "操作" } }, save));
+        el("td", { class: "hk-col-actions", dataset: { label: "操作" } }, actionBox));
       const changed = () => {
         const checked = inputs.filter((input) => input.checked).map((input) => input.value);
         return checked.length !== original.size || checked.some((id) => !original.has(id));
@@ -487,6 +633,7 @@
         const pages = Math.max(1, Math.ceil(total / pageSize));
         if (!result.items.length && target > pages) return loadMembers(pages, { announce: false });
         page = result.page || target;
+        currentItems = result.items;
         const focused = list.contains(document.activeElement) ? document.activeElement.closest("tr")?.dataset.memberId : "";
         list.replaceChildren(...result.items.map(memberRow));
         admin.refreshUnsaved();
@@ -513,6 +660,22 @@
     async function saveRow(row, item, inputs, saveButton, sync) {
       if (savingRow) return;
       const roleIDs = inputs.filter((input) => input.checked).map((input) => input.value);
+      if (item.current && !item.owner) {
+        const policyRoles = (policyStore.policy && policyStore.policy.roles) || [];
+        const hasPerm = (perm) => roleIDs.some((id) => {
+          const found = policyRoles.find((r) => r.id === id);
+          return found && Array.isArray(found.permissions) && found.permissions.includes(perm);
+        });
+        if (!hasPerm("admin.access") || !hasPerm("roles.manage")) {
+          const confirmed = await admin.confirm({
+            title: "移除自身後臺權限",
+            message: "這項變更會移除你自己目前的後臺存取或角色管理權限，儲存後可能無法再回到此頁面。確定繼續？",
+            confirmLabel: "仍要移除並保存",
+            tone: "danger",
+          });
+          if (!confirmed) return;
+        }
+      }
       savingRow = true;
       for (const input of inputs) input.disabled = true;
       saveButton.disabled = true;
@@ -524,7 +687,7 @@
         if (dirtyRows().some((node) => node !== row)) {
           // Keep the other rows' unsaved edits: swap in only the saved member.
           // The save answer does not repeat the site-owner marking of the list.
-          const fresh = saved && saved.member ? { ...saved, owner: item.owner } : { ...item, revision: item.revision + 1, role_ids: roleIDs };
+          const fresh = saved && saved.member ? { ...item, ...saved, owner: item.owner, current: item.current } : { ...item, revision: item.revision + 1, role_ids: roleIDs };
           row.replaceWith(memberRow(fresh));
           refreshed = true;
         } else {
@@ -537,7 +700,7 @@
         for (const input of inputs) input.disabled = false;
         savingRow = false;
         sync();
-        setStatus(status, errorText(error) + (error && error.status === 409 ? " 請重新載入成員清單後再試。" : ""), "error");
+        setStatus(status, memberErrorText(error), "error");
       } finally {
         savingRow = false;
       }
@@ -571,7 +734,15 @@
 
     filters.addEventListener("submit", (event) => {
       event.preventDefault();
+      clearTimeout(searchTimer);
       apply();
+    });
+    queryInput?.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (dirtyRows().length) return;
+        apply();
+      }, 300);
     });
     roleSelect?.addEventListener("change", apply);
     policyStore.listeners.add(populateRoleFilter);

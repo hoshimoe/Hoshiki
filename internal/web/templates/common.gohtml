@@ -96,7 +96,7 @@
   <section class="account-card" aria-labelledby="account-profile-heading">
     <h2 id="account-profile-heading">信箱與頭像</h2>
     <dl class="account-facts">
-      <div class="account-fact"><dt>目前信箱</dt><dd data-account-email-value>尚未設定</dd></div>
+      <div class="account-fact"><dt>同步信箱</dt><dd data-account-email-value>尚未同步</dd></div>
       <div class="account-fact"><dt>目前頭像</dt><dd data-account-avatar-summary>讀取中…</dd></div>
     </dl>
     <div data-account-avatar-slot></div>
@@ -129,7 +129,7 @@
 {{define "privacy"}}<section class="reading privacy-page"><header class="reading-head"><p class="label">隱私<span class="label-en">Privacy</span></p><h1 class="reading-title">隱私說明</h1></header><div class="prose">
 <h2>登入與帳號</h2><p>閱讀公開內容不需登入。登入時，本站會取得你的帳號識別碼、顯示名稱與驗證信箱，用於維持登入狀態、判斷權限與顯示頭像。</p>
 <h2>留言與上傳內容</h2><p>你送出的留言、顯示名稱、留言時間與表情會公開顯示；作者上傳至公開文章的圖片與站點表情也會對外公開。請勿張貼不希望公開的個人資訊。</p>
-<h2>信箱與頭像</h2><p>驗證後的信箱僅用於寄送你開啟的回覆通知，以及由本站向 Gravatar 代理取得並快取頭像，不會公開顯示。訪客瀏覽器不會直接連線 Gravatar。你可以隨時在<a href="/account">我的帳號</a>關閉通知、停用 Gravatar 或移除信箱。</p>
+<h2>信箱與頭像</h2><p>電子郵件由你的登入帳號中心同步提供，本站不再另行維護第二套信箱。驗證後的信箱僅用於寄送你開啟的回覆通知，以及由本站向 Gravatar 代理取得並快取頭像，不會公開顯示。訪客瀏覽器不會直接連線 Gravatar。你可以隨時在<a href="/account">我的帳號</a>關閉通知或停用 Gravatar。</p>
 <h2>Cookie 與瀏覽器偏好</h2><p>本站以必要 Cookie 維持登入與記錄 Cookie 選擇，並預設在你的瀏覽器保存外觀與閱讀偏好（例如深淺色、語言轉換、排序方式）以及尚未送出的留言草稿。你可以在<a href="/settings">閱讀設定</a>調整或關閉保存。</p>
 <h2>連線紀錄與資料移除</h2><p>為維持服務正常運作與防範濫用，本站與 Cloudflare 會處理基本的連線資訊（如 IP 位址、瀏覽器類型與存取時間）。如需更正或刪除與你相關的公開內容，請透過<a href="/about">關於頁面</a>聯絡站主。</p>
 </div></section>{{end}}

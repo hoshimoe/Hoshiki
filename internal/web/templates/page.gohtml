@@ -42,7 +42,7 @@
 {{$brandTitle := .SiteTitle}}{{if $customLayout}}{{$brandTitle = .SiteLayout.HeaderTitle}}{{end}}
 {{$hasCustomBrand := and $customLayout (ne .SiteLayout.HeaderTitle "") (ne .SiteLayout.HeaderTitle .SiteTitle)}}
 {{$showSeal := and (not .SiteLayout.HideBrandSeal) (ne .ThemeID "forum")}}
-<body class="view-{{.View}}{{if .ShowMasthead}} has-masthead{{end}}{{if $hasCustomBrand}} has-custom-brand{{end}}" data-theme="{{.ThemeID}}"{{if .ActiveLanguage}} data-authored-lang="{{.ActiveLanguage}}"{{end}}{{if and .Entry .Entry.AvailableLangs}} data-entry-languages="{{.Entry.AvailableLangs}}"{{end}}>
+<body class="view-{{.View}}{{if .ShowMasthead}} has-masthead{{end}}{{if $hasCustomBrand}} has-custom-brand{{end}}" data-theme="{{.ThemeID}}" data-external-links-new-tab="{{.Reading.OpenExternalNewTab}}" data-comment-external-hint="{{.Reading.CommentExternalLinkHint}}"{{if .ActiveLanguage}} data-authored-lang="{{.ActiveLanguage}}"{{end}}{{if and .Entry .Entry.AvailableLangs}} data-entry-languages="{{.Entry.AvailableLangs}}"{{end}}>
   <div class="backdrop" aria-hidden="true"><span class="bloom bloom-a"></span><span class="bloom bloom-b"></span></div>
   <a class="skip-link" href="#main">{{.T "skip_to_content"}}</a>
   {{if ne .View "admin"}}{{template "site-notices-banner" .}}<div id="page-top" class="page-top-anchor" tabindex="-1"></div>{{if $showHeader}}<header class="site-header">
@@ -59,6 +59,7 @@
     <div class="site-tools">
       <a class="icon-button header-search-link" href="{{if .ClientSearch}}/search{{else}}/#journal{{end}}"{{if eq .View "search"}} aria-current="page"{{end}} aria-label="{{.T "header_search"}}" title="{{.T "header_search"}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
       {{if .AuthEnabled}}<a class="icon-button header-account-link" href="/account" data-header-account{{if eq .View "account"}} aria-current="page"{{end}} aria-label="{{.T "header_account"}}" title="{{.T "header_account"}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></a>{{end}}
+      {{if .CanAdmin}}<a class="icon-button header-admin-link" href="/admin" aria-label="後臺" title="進入後臺"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></a>{{end}}
       <div class="celestial-tools">
         <div class="bloom-dock" data-bloom-dock>
           <div class="bloom-swatches" role="radiogroup" aria-label="{{.T "theme_bloom_group"}}">
@@ -209,7 +210,7 @@
     {{else if eq .View "entry"}}
     {{if .PageBody}}{{.PageBody}}{{else}}{{with .Entry}}<article class="reading{{if eq .Kind "page"}} is-page{{end}}"{{if .ActiveLanguage}} lang="{{.ActiveLanguage}}" data-authored-lang="{{.ActiveLanguage}}"{{end}}{{if .AvailableLangs}} data-entry-languages="{{.AvailableLangs}}"{{end}}>
       <header class="reading-head">
-        {{if eq .Kind "post"}}<div class="article-heading-row"><p class="entry-meta">{{if gt .Pinned 0}}<span class="entry-pin-badge">{{$.T "badge_pinned"}}</span>{{end}}<time>{{.Date}}</time>{{if .AuthorName}}{{if .AuthorKey}}<a class="entry-author-link" href="/people/{{.AuthorKey}}">{{.AuthorName}}</a>{{else}}<span>{{.AuthorName}}</span>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "category"}}<a href="/category/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}</p>{{template "article-translation-controls" .}}</div>{{end}}
+        {{if eq .Kind "post"}}<div class="article-heading-row"><p class="entry-meta">{{if gt .Pinned 0}}<span class="entry-pin-badge">{{$.T "badge_pinned"}}</span>{{end}}<time>{{.Date}}</time>{{if .AuthorName}}{{if .AuthorKey}}<a class="entry-author-link" href="/people/{{.AuthorKey}}">{{.AuthorName}}</a>{{else}}<span>{{.AuthorName}}</span>{{end}}{{end}}{{range .Taxonomies}}{{if eq .Kind "category"}}<a href="/category/{{.Slug}}/">{{.Name}}</a>{{end}}{{end}}{{if $.CanEditEntry}}<a class="entry-edit-link" href="/admin#/entries/edit/{{.ID}}">編輯</a>{{end}}</p>{{template "article-translation-controls" .}}</div>{{else if $.CanEditEntry}}<p class="entry-meta"><a class="entry-edit-link" href="/admin#/entries/edit/{{.ID}}">編輯此頁</a></p>{{end}}
         {{if gt (len .Languages) 1}}<nav class="entry-languages" aria-label="{{$.T "entry_langs_aria"}}" data-entry-language-switcher translate="no">
           <span class="entry-languages__label">{{$.T "entry_langs_label"}}</span>
           {{range .Languages}}<a class="chip entry-languages__pill" href="{{.URL}}" data-entry-lang-link="{{.Lang}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}

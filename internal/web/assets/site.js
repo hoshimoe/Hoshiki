@@ -345,8 +345,9 @@ async function api(url, { method = "GET", body, key, ...options } = {}) {
       body,
       credentials: "same-origin",
     });
-  } catch {
-    throw new Error("網路連線失敗，文字已保留，請稍後重試。");
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    throw new Error("網路連線失敗，請檢查連線後再試。");
   }
   if (response.status === 401)
     document.dispatchEvent(new CustomEvent("hoshiki:unauthorized", { detail: { url } }));
@@ -732,6 +733,7 @@ async function loadReadingPolicy(force = false) {
 
 function applyExternalLinks(root = document) {
   if (!effectiveReading) return;
+  if (document.body?.hasAttribute("data-admin-app") && !root.closest?.("#preview-content")) return;
   for (const link of root.querySelectorAll("a[href]")) {
     let url;
     try {
@@ -2065,11 +2067,42 @@ async function changeReadingPreference(name, value) {
 }
 
 window.addEventListener("storage", async (event) => {
+  if (document.body?.hasAttribute("data-admin-app")) return;
   if (event.key !== visitorPreferenceKey && event.key !== null) return;
   try {
     await loadReadingPolicy(true);
     announceReadingPreferences();
   } catch {}
+});
+
+document.addEventListener("click", (event) => {
+  const topLink = event.target.closest?.('a[href="#page-top"]');
+  if (!topLink || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.scrollTo({ top: 0, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  document.querySelector("#page-top")?.focus({ preventScroll: true });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (document.body?.hasAttribute("data-admin-app")) return;
+  if (document.querySelector("dialog[open]")) return;
+  const target = event.target;
+  const typing = target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  const isSlash = event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
+  const isCmdK = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && String(event.key).toLowerCase() === "k";
+  if (!isSlash && !isCmdK) return;
+  const searchInput = document.querySelector("#public-search-input, #journal-search, #archive-search-input");
+  if (searchInput) {
+    event.preventDefault();
+    searchInput.focus();
+    searchInput.select?.();
+  } else if (isCmdK) {
+    const searchLink = document.querySelector(".header-search-link[href]");
+    if (searchLink) {
+      event.preventDefault();
+      location.href = searchLink.href;
+    }
+  }
 });
 
 function settingOptions(select, options, value) {
@@ -2309,7 +2342,7 @@ async function visitorAccountSettings() {
   actions.append(manage);
   for (const [permission, href, label] of [
     ["admin.access", "/admin", "進入後臺"],
-    ["entries.create", "/write", "發表文章"],
+    ["entries.create", hasPermission("admin.access") ? "/admin#/entries/new/post" : "/write", "發表文章"],
   ]) {
     if (hasPermission(permission)) {
       const link = document.createElement("a");
@@ -2404,7 +2437,7 @@ async function accountPage() {
     }
     for (const [permission, href, label] of [
       ["admin.access", "/admin", "進入後臺"],
-      ["entries.create", "/write", "發表文章"],
+      ["entries.create", hasPermission("admin.access") ? "/admin#/entries/new/post" : "/write", "發表文章"],
     ]) {
       if (hasPermission(permission)) {
         const link = document.createElement("a");
@@ -2466,7 +2499,7 @@ async function accountPage() {
     const pending = !!notifState?.pending_verification;
     if (email) {
       const stateLabel = verified
-        ? "已驗證"
+        ? "由登入帳號同步"
         : pending
           ? "等待驗證"
           : "未驗證";
@@ -2482,8 +2515,8 @@ async function accountPage() {
         emailValue.append(addr, tag);
       }
     } else {
-      text(heroEmailLine, "尚未設定通知與頭像信箱");
-      text(emailValue, "尚未設定");
+      text(heroEmailLine, "尚未同步登入帳號信箱（重新登入即可同步）");
+      text(emailValue, "尚未同步");
     }
 
     if (avatarState) {
@@ -2536,7 +2569,7 @@ async function accountPage() {
       } else {
         text(
           notifySummary,
-          "目前未開啟回覆通知。填寫並驗證信箱後，有人回覆你時就會寄信通知。",
+          "目前尚未從登入帳號同步到信箱。請重新登入以自動同步。",
         );
       }
     }
@@ -2819,6 +2852,8 @@ async function notificationSettings(section, options = {}) {
   status.className = "form-status";
   status.setAttribute("role", "status");
   const form = document.createElement("form");
+  const emailRow = document.createElement("p");
+  emailRow.className = "muted";
   const emailLabel = document.createElement("label");
   emailLabel.textContent = "通知信箱";
   const email = document.createElement("input");
@@ -2839,77 +2874,57 @@ async function notificationSettings(section, options = {}) {
   const privacy = document.createElement("p");
   privacy.className = "muted";
   privacy.textContent =
-    "信箱不會公開。完成驗證後才會寄送回覆通知，你可以隨時取消。";
+    "信箱由你的登入帳號同步提供，不會公開顯示。你可以隨時關閉回覆通知。";
   const save = document.createElement("button");
   save.type = "submit";
   save.textContent = "保存通知設定";
-  const resend = button("重新寄送驗證信", async () => {
-    resend.disabled = true;
-    try {
-      const result = await mutate("/api/v1/notifications/verification", {
-        body: {},
-      });
-      await show(result);
-      text(status, "驗證信已排入寄送，請查看你的信箱。");
-    } catch (error) {
-      text(status, error.message);
-    } finally {
-      resend.disabled = false;
-    }
-  });
+  const resync = document.createElement("a");
+  resync.className = "button secondary";
+  resync.href = "/auth/login?return=%2Faccount";
+  resync.textContent = "重新登入以同步信箱";
+  resync.hidden = true;
   const actions = document.createElement("div");
   actions.className = "form-actions";
-  actions.append(save, resend);
-  form.append(emailLabel, choice, privacy, actions);
+  actions.append(save, resync);
+  form.append(emailRow, emailLabel, choice, privacy, actions);
   wrapper.append(form, status);
   section.append(wrapper);
   let available = false;
+  let managedByOIDC = true;
+  let currentEmail = "";
   let currentReplies = false;
-  const remove = button("移除通知信箱", async () => {
-    if (
-      !(await HoshikiUI.confirm({
-        title: "移除通知信箱",
-        message: "移除通知信箱並停止 Email 通知？",
-        confirmLabel: "確定移除",
-        tone: "danger",
-      }))
-    )
-      return;
-    remove.disabled = true;
-    try {
-      await show(
-        await mutate("/api/v1/notifications/preferences", {
-          method: "PUT",
-          body: { email: "", replies: false },
-        }),
-      );
-      text(status, "通知信箱已移除。");
-    } catch (error) {
-      text(status, error.message);
-    } finally {
-      remove.disabled = false;
-    }
-  });
-  actions.append(remove);
   async function show(result) {
     available = !!result.available;
+    managedByOIDC = result.managed_by_oidc !== false;
+    currentEmail = result.email || "";
     currentReplies = !!result.replies;
-    email.value = result.email || "";
-    remove.hidden = !result.email;
+    email.value = currentEmail;
+    emailLabel.hidden = managedByOIDC;
+    emailRow.hidden = !managedByOIDC;
+    if (managedByOIDC) {
+      text(
+        emailRow,
+        currentEmail
+          ? "同步自登入帳號：" + currentEmail + "（如需變更信箱，請前往帳號中心修改後重新登入。）"
+          : "尚未取得登入帳號的電子郵件。請重新登入以同步。",
+      );
+    }
+    resync.hidden = !managedByOIDC || !!currentEmail;
     replies.checked = currentReplies;
-    email.disabled = !available;
-    replies.disabled = !available && !currentReplies;
-    save.disabled = !available && !currentReplies;
-    resend.hidden = !available || !result.pending_verification;
+    email.disabled = managedByOIDC || !available;
+    replies.disabled = (!available && !currentReplies) || (managedByOIDC && !currentEmail && !currentReplies);
+    save.disabled = (!available && !currentReplies) || (managedByOIDC && !currentEmail && !currentReplies);
     text(
       status,
       !available
         ? "Email 通知目前暫停寄送。"
-        : result.pending_verification
-          ? "請先打開驗證信確認信箱，確認後才會寄送回覆通知。"
-          : result.verified
-            ? "信箱已驗證。"
-            : "你尚未啟用 Email 通知。",
+        : !currentEmail
+          ? "尚未同步電子郵件，暫無法開啟回覆通知。"
+          : result.pending_verification
+            ? "請先打開驗證信確認信箱，確認後才會寄送回覆通知。"
+            : result.verified
+              ? currentReplies ? "回覆通知已開啟。" : "已同步信箱，尚未開啟回覆通知。"
+              : "你尚未啟用 Email 通知。",
     );
     await options.onUpdate?.(result);
   }
@@ -2919,33 +2934,26 @@ async function notificationSettings(section, options = {}) {
       text(status, "通知目前暫停寄送，你仍可取消既有訂閱。");
       return;
     }
-    if (replies.checked && !email.value.trim()) {
-      text(status, "請填寫接收通知的信箱。");
-      email.focus();
+    const targetEmail = managedByOIDC ? currentEmail : email.value.trim();
+    if (replies.checked && !targetEmail) {
+      text(status, managedByOIDC ? "尚未從登入帳號同步電子郵件，請先重新登入。" : "請填寫接收通知的信箱。");
       return;
     }
-    if (!form.reportValidity()) return;
+    if (!managedByOIDC && !form.reportValidity()) return;
     save.disabled = true;
     try {
-      const submitted = { email: email.value.trim(), replies: replies.checked };
+      const submitted = { email: targetEmail, replies: replies.checked };
       const result = await mutate("/api/v1/notifications/preferences", {
         method: "PUT",
         body: submitted,
       });
-      const newer = { email: email.value.trim(), replies: replies.checked };
-      const changed =
-        newer.email !== submitted.email || newer.replies !== submitted.replies;
       await show(result);
-      if (changed) {
-        email.value = newer.email;
-        replies.checked = newer.replies;
-        text(status, "先前設定已保存，新的變更尚未送出。");
-      } else if (!result.pending_verification)
+      if (!result.pending_verification)
         text(status, result.replies ? "通知偏好已保存。" : "已關閉回覆通知。");
     } catch (error) {
       text(status, error.message);
     } finally {
-      save.disabled = !available && !currentReplies;
+      save.disabled = (!available && !currentReplies) || (managedByOIDC && !currentEmail && !currentReplies);
     }
   });
   try {
@@ -3425,6 +3433,7 @@ function enhanceImages() {
   const selector =
     ".prose img:not(.inline-emote):not(.emote), img[data-lightbox]";
   for (const image of document.querySelectorAll(selector)) {
+    if (image.closest("a[href]")) continue;
     image.tabIndex = 0;
     image.setAttribute("role", "button");
     image.setAttribute(
@@ -3437,7 +3446,7 @@ function enhanceImages() {
   if (document.documentElement.dataset.imageViewer === "ready") return;
   document.documentElement.dataset.imageViewer = "ready";
   function openImage(target) {
-    const images = [...document.querySelectorAll(selector)];
+    const images = [...document.querySelectorAll(selector)].filter((img) => !img.closest("a[href]"));
     if (!images.includes(target)) return;
     if (!imageViewer) imageViewer = createImageViewer();
     imageViewer.open(images, images.indexOf(target));
@@ -3446,6 +3455,7 @@ function enhanceImages() {
     const image = event.target.closest?.(selector);
     if (
       !image ||
+      image.closest("a[href]") ||
       event.button !== 0 ||
       event.ctrlKey ||
       event.metaKey ||
@@ -3459,7 +3469,8 @@ function enhanceImages() {
   document.addEventListener("keydown", (event) => {
     if (
       (event.key === "Enter" || event.key === " ") &&
-      event.target.matches?.(selector)
+      event.target.matches?.(selector) &&
+      !event.target.closest("a[href]")
     ) {
       event.preventDefault();
       openImage(event.target);

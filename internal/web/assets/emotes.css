@@ -14,7 +14,7 @@
   top: 0;
   z-index: 1;
   padding: 0.75rem 1.25rem;
-  background: var(--surface);
+  background: var(--surface-solid, var(--surface));
   border-bottom: 1px solid var(--line);
 }
 .emoji-picker-header h2,
@@ -54,7 +54,7 @@ button.settings-dialog-close {
 .emoji-picker .emoji-groups button[aria-pressed="true"] {
   border-color: var(--accent) !important;
   background: var(--accent) !important;
-  color: var(--surface) !important;
+  color: var(--on-accent, #ffffff) !important;
   font-weight: 700;
 }
 .emoji-picker .emoji-grid {

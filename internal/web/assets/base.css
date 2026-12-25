@@ -64,6 +64,7 @@
   --g2: var(--b2);
   --accent-rgb: var(--a-l);
   --accent: rgb(var(--accent-rgb));
+  --on-accent: #ffffff;
   /* Transparent brand marks adapt contrast across paper and night surfaces. */
   --hoshivel-orbit-a: #3b889e;
   --hoshivel-orbit-b: #ba873c;
@@ -118,6 +119,7 @@ html[data-color-scheme="dark"] {
   --g1: var(--d1);
   --g2: var(--d2);
   --accent-rgb: var(--a-d);
+  --on-accent: #0e1016;
   --hoshivel-orbit-a: #59a0b4;
   --hoshivel-orbit-b: #c99a54;
   --hoshivel-star: #e8f6fd;
@@ -156,6 +158,7 @@ html[data-color-scheme="dark"] {
     --g1: var(--d1);
     --g2: var(--d2);
     --accent-rgb: var(--a-d);
+  --on-accent: #0e1016;
     --hoshivel-orbit-a: #59a0b4;
     --hoshivel-orbit-b: #c99a54;
     --hoshivel-star: #e8f6fd;
@@ -1293,6 +1296,11 @@ legend {
 .entry-meta a:hover {
   text-decoration: underline;
   text-underline-offset: 0.25em;
+}
+
+.entry-meta a.entry-edit-link {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .entry-meta > .tag {

@@ -35,8 +35,15 @@
         <span class="hk-brand__tag">後臺</span>
       </a>
       <nav class="hk-nav" aria-label="後臺功能" data-admin-nav>
-        {{range .Sections}}<a class="hk-nav__link" href="{{printf "#/%s" .DefaultRoute}}" data-admin-section-link="{{.ID}}" title="{{.Description}}">{{.Label}}</a>
-        {{end}}
+        {{range .NavItems}}{{if .IsGroup}}<details class="hk-nav-group" data-admin-nav-group="{{.GroupID}}">
+          <summary class="hk-nav__link hk-nav-group__trigger"><span class="hk-nav-group__label">{{.GroupLabel}}</span><span class="hk-nav-group__caret" aria-hidden="true">▾</span></summary>
+          <div class="hk-nav-group__menu hk-menu" role="menu">
+            {{range .Children}}<a class="hk-nav__link hk-menu__item" role="menuitem" href="{{printf "#/%s" .DefaultRoute}}" data-admin-section-link="{{.ID}}" title="{{.Description}}">{{.Label}}</a>
+            {{end}}
+          </div>
+        </details>
+        {{else}}<a class="hk-nav__link" href="{{printf "#/%s" .Section.DefaultRoute}}" data-admin-section-link="{{.Section.ID}}" title="{{.Section.Description}}">{{.Section.Label}}</a>
+        {{end}}{{end}}
       </nav>
       <div class="hk-topbar__tools">
         <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener">查看網站<span class="hk-external" aria-hidden="true">↗</span></a>
@@ -48,7 +55,9 @@
           </summary>
           <div class="hk-menu hk-menu--end" role="menu">
             <p class="hk-menu__meta"><strong>{{.DisplayName}}</strong><span>登入狀態閒置 {{.SessionIdle}} 或滿 {{.SessionLimit}} 後需重新登入</span></p>
-            <a class="hk-menu__item" role="menuitem" href="/settings" target="_blank" rel="noopener">帳號與閱讀設定</a>
+            <a class="hk-menu__item" role="menuitem" href="/" target="_blank" rel="noopener">查看網站首頁</a>
+            <a class="hk-menu__item" role="menuitem" href="/account" target="_blank" rel="noopener">我的帳號</a>
+            <a class="hk-menu__item" role="menuitem" href="/settings" target="_blank" rel="noopener">閱讀設定</a>
             <button id="logout" class="hk-menu__item" type="button" role="menuitem">登出</button>
           </div>
         </details>
@@ -77,6 +86,11 @@
   <dialog id="media-library" class="hk-dialog hk-dialog--wide media-library" aria-labelledby="media-library-title">
     <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><span aria-hidden="true">×</span></button></header>
     <div class="hk-dialog__body">
+      <div class="hk-media-picker-bar hk-row">
+        <input id="media-library-search" type="search" class="hk-input hk-input--sm" placeholder="搜尋檔名…" aria-label="搜尋圖片">
+        {{if .CanManageMedia}}<button id="media-library-upload" type="button" class="hk-btn hk-btn--sm hk-btn--primary" data-requires="media.manage">上傳圖片</button>
+        <input id="media-library-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden>{{end}}
+      </div>
       <div id="media-library-groups" class="hk-tabs hk-group-bar" role="group" aria-label="媒體分組" hidden></div>
       <div id="media-library-items" class="hk-media-grid hk-media-grid--compact"></div>
       <p id="media-library-status" class="hk-status" role="status"></p>

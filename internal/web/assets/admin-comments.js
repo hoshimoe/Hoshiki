@@ -299,12 +299,30 @@
       return line;
     }
 
+    function renderBodyParts(container, parts) {
+      if (!Array.isArray(parts) || !parts.length) return false;
+      for (const part of parts) {
+        if (part.emote && part.emote.url && publicPath(part.emote.url)) {
+          container.append(el("img", { src: part.emote.url, alt: part.emote.label || "", class: "hk-comment__emote", loading: "lazy" }));
+        } else if (part.link && part.link.href && /^https?:\/\//i.test(part.link.href)) {
+          container.append(el("a", { href: part.link.href, target: "_blank", rel: "noopener noreferrer nofollow" }, part.link.text || part.link.href));
+        } else if (part.text) {
+          container.append(document.createTextNode(part.text));
+        }
+      }
+      return true;
+    }
+
     function bodyBlock(item) {
       const full = typeof item.body === "string" ? item.body : "";
-      if (item.status === "deleted" || !full) {
+      if (item.status === "deleted" || (!full && (!Array.isArray(item.body_parts) || !item.body_parts.length))) {
         return [el("div", { class: "hk-comment__body hk-muted" }, item.status === "deleted" ? "（內容已刪除）" : "（沒有內容）")];
       }
       const body = el("div", { class: "hk-comment__body" });
+      if (Array.isArray(item.body_parts) && item.body_parts.some((p) => p.emote || p.link)) {
+        renderBodyParts(body, item.body_parts);
+        return [body];
+      }
       const short = preview(full);
       if (short === full) {
         body.textContent = full;
@@ -361,6 +379,47 @@
           addAction(change.state, change.label, (event) => changeState([item.id], change.state, event.currentTarget), { size: "sm", variant: change.danger ? "danger" : "", ariaLabel: change.label + "留言（" + author + "）" });
         }
       }
+      const replyHolder = el("div", { class: "hk-comment__reply-box", hidden: true });
+      if (!deleted && item.entry_id && can("comments.reply")) {
+        addAction("reply", "回覆", () => {
+          if (!replyHolder.hidden) {
+            replyHolder.hidden = true;
+            return;
+          }
+          if (!replyHolder.childNodes.length) {
+            const textarea = el("textarea", { class: "hk-textarea", rows: 3, placeholder: "輸入回覆內容…" });
+            const replyStatus = el("p", { class: "hk-form-status", role: "status" });
+            const sendBtn = button("送出回覆", async () => {
+              const text = textarea.value.trim();
+              if (!text) {
+                setStatus(replyStatus, "請輸入回覆內容。", "error");
+                textarea.focus();
+                return;
+              }
+              sendBtn.disabled = true;
+              setStatus(replyStatus, "送出中…", "loading");
+              try {
+                await mutate("/api/v1/entries/" + encodeURIComponent(item.entry_id) + "/comments", {
+                  method: "POST",
+                  body: { parent_id: item.id, body: text },
+                });
+                textarea.value = "";
+                replyHolder.hidden = true;
+                toast("已送出回覆。", "success");
+                load(page);
+              } catch (error) {
+                setStatus(replyStatus, errorText(error), "error");
+              } finally {
+                sendBtn.disabled = false;
+              }
+            }, { size: "sm", variant: "primary" });
+            const cancelBtn = button("取消", () => { replyHolder.hidden = true; }, { size: "sm", variant: "ghost" });
+            replyHolder.append(textarea, el("div", { class: "hk-row" }, sendBtn, cancelBtn, replyStatus));
+          }
+          replyHolder.hidden = false;
+          replyHolder.querySelector("textarea")?.focus();
+        }, { size: "sm", variant: "ghost", ariaLabel: "回覆留言（" + author + "）" });
+      }
       if (item.member_id && can("members.restrict")) {
         if (!standing?.restricted) {
           addAction("restrict", "禁言帳號", (event) => restrict(item, event.currentTarget), { size: "sm", variant: "ghost", ariaLabel: "禁言帳號（" + author + "）" });
@@ -373,7 +432,7 @@
       return el("li", { class: "hk-comment", dataset: { commentId: item.id, status: item.status } },
         checkbox,
         avatar,
-        el("div", { class: "hk-comment__main" }, head, entryLine(item), ...bodyBlock(item), actions.children.length ? actions : null));
+        el("div", { class: "hk-comment__main" }, head, entryLine(item), ...bodyBlock(item), actions.children.length ? actions : null, replyHolder));
     }
 
     function renderList() {

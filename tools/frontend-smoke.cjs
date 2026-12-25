@@ -455,6 +455,7 @@ async function testNotificationPreferencesAndLanding() {
     if (url === "/api/v1/notifications/preferences" && options.method === "GET")
       return okResponse({
         available: true,
+        managed_by_oidc: false,
         email: "",
         verified: false,
         replies: false,
@@ -465,6 +466,7 @@ async function testNotificationPreferencesAndLanding() {
       assert.equal(options.headers["X-CSRF-Token"], "csrf");
       return okResponse({
         available: true,
+        managed_by_oidc: false,
         email: calls.at(-1).email,
         replies: calls.at(-1).replies,
         pending_verification: calls.at(-1).replies,
@@ -497,9 +499,11 @@ async function testNotificationPreferencesAndLanding() {
     w.document.querySelector("[data-account-notify-summary]").textContent,
     /reader@example\.test/,
   );
-  [...form.querySelectorAll("button")]
-    .find((node) => node.textContent === "移除通知信箱")
-    .click();
+  form.elements.namedItem("email").value = "";
+  form.elements.namedItem("replies").checked = false;
+  form.dispatchEvent(
+    new w.Event("submit", { cancelable: true, bubbles: true }),
+  );
   await settle();
   assert.deepEqual(calls[1], { email: "", replies: false });
   assert.equal(form.elements.namedItem("email").value, "");

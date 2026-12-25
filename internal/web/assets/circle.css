@@ -6,6 +6,11 @@
   padding-bottom: 48px;
 }
 
+.circle-page .page-head {
+  max-width: none;
+  margin-inline: 0;
+}
+
 .circle-hero {
   margin-bottom: 24px;
 }

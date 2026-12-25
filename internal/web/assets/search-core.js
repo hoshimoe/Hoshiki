@@ -17,17 +17,28 @@
     }
     return [start, end];
   }
+  function queryTokens(query) {
+    return [...new Set(normalize(query).trim().split(/\s+/).filter(Boolean))];
+  }
   function matchRanges(text, query) {
     text = String(text || "");
-    const needle = normalize(query).trim(), normalized = normalize(text), ranges = [];
-    if (!needle) return ranges;
-    for (let offset = 0; offset < normalized.length;) {
-      const found = normalized.indexOf(needle, offset);
-      if (found < 0) break;
-      const range = sourceRange(text, found, found + needle.length), previous = ranges.at(-1);
+    const tokens = queryTokens(query).sort((a, b) => b.length - a.length);
+    const normalized = normalize(text), rawRanges = [];
+    if (!tokens.length) return rawRanges;
+    for (const needle of tokens) {
+      for (let offset = 0; offset < normalized.length;) {
+        const found = normalized.indexOf(needle, offset);
+        if (found < 0) break;
+        rawRanges.push(sourceRange(text, found, found + needle.length));
+        offset = found + needle.length;
+      }
+    }
+    rawRanges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const ranges = [];
+    for (const range of rawRanges) {
+      const previous = ranges.at(-1);
       if (previous && range[0] <= previous[1]) previous[1] = Math.max(previous[1], range[1]);
       else ranges.push(range);
-      offset = found + needle.length;
     }
     return ranges;
   }
@@ -35,17 +46,32 @@
     const chars = Array.from(value);
     const result = new Set();
     for (let i = 0; i + 2 < chars.length; i++) result.add(chars.slice(i, i + 3).join(""));
+    for (let i = 0; i + 1 < chars.length; i++) {
+      const a = chars[i], b = chars[i + 1];
+      if (/[\u3040-\u9fff\uac00-\ud7af]/.test(a) || /[\u3040-\u9fff\uac00-\ud7af]/.test(b)) {
+        result.add(a + b);
+      }
+    }
     return result;
   }
   function createIndex(items) {
     const documents = items.map(item => {
       const timestamp = Date.parse(item.published_at);
-      return { item, title: normalize(item.title), excerpt: normalize(item.excerpt), body: normalize(item.text), timestamp: Number.isFinite(timestamp) ? timestamp : Date.parse(item.date) || 0 };
+      const taxonomyText = normalize((item.taxonomies || []).map(term => (term.name || "") + " " + (term.slug || "")).join(" "));
+      return {
+        item,
+        title: normalize(item.title),
+        taxonomies: taxonomyText,
+        author: normalize(item.author_name),
+        excerpt: normalize(item.excerpt),
+        body: normalize(item.text),
+        timestamp: Number.isFinite(timestamp) ? timestamp : Date.parse(item.date) || 0,
+      };
     });
     const postings = new Map();
     for (let id = 0; id < documents.length; id++) {
       const doc = documents[id];
-      doc.corpus = doc.title + "\n" + doc.excerpt + "\n" + doc.body;
+      doc.corpus = doc.title + "\n" + doc.taxonomies + "\n" + doc.author + "\n" + doc.excerpt + "\n" + doc.body;
       for (const gram of grams(doc.corpus)) {
         let list = postings.get(gram);
         if (!list) postings.set(gram, list = []);
@@ -55,27 +81,41 @@
     return { documents, postings };
   }
   function snippet(item, query) {
-    const needle = normalize(query).trim();
-    if (!needle) return String(item.excerpt || item.text || "").slice(0, 200);
+    const tokens = queryTokens(query);
+    if (!tokens.length) return String(item.excerpt || item.text || "").slice(0, 200);
     let body = String(item.text || item.excerpt || "");
-    let found = normalize(body).indexOf(needle);
-    if (found < 0 && normalize(item.excerpt).includes(needle)) {
-      body = String(item.excerpt);
-      found = normalize(body).indexOf(needle);
+    const normBody = normalize(body);
+    let found = -1;
+    for (const needle of tokens) {
+      const idx = normBody.indexOf(needle);
+      if (idx >= 0 && (found < 0 || idx < found)) found = idx;
     }
+    if (found < 0) {
+      const normExcerpt = normalize(item.excerpt);
+      for (const needle of tokens) {
+        const idx = normExcerpt.indexOf(needle);
+        if (idx >= 0) {
+          body = String(item.excerpt);
+          found = idx;
+          break;
+        }
+      }
+    }
+    if (found < 0) found = 0;
     const offset = Math.max(0, found - 60);
     const [start, end] = sourceRange(body, offset, offset + 200);
     const fragment = body.slice(start, end).trim();
     return (start ? "…" : "") + fragment + (end < body.length ? "…" : "");
   }
   function search(index, { query = "", page = 1, limit = 20, taxonomy = "", taxonomyKind = "", year = 0, month = 0, author = "", pinned = "", sort = "relevance" }) {
-    const needle = normalize(query).trim();
+    const tokens = queryTokens(query);
+    const needle = tokens.join(" ");
     const authorFilter = String(author || "").trim();
     const pinnedOnly = pinned === "pinned" || pinned === "1";
-    if (!needle && !authorFilter && !pinnedOnly) return { items: [], total: 0, page: 1, page_size: limit };
+    if (!tokens.length && !authorFilter && !pinnedOnly) return { items: [], total: 0, page: 1, page_size: limit };
     let candidates = null;
-    if (needle) {
-      for (const gram of grams(needle)) {
+    for (const token of tokens) {
+      for (const gram of grams(token)) {
         const list = index.postings.get(gram);
         if (!list) return { items: [], total: 0, page: 1, page_size: limit };
         if (!candidates || list.length < candidates.length) candidates = list;
@@ -93,9 +133,24 @@
       const date = String(item.date || item.published_at || "").replaceAll(".", "-");
       if (year && Number(date.slice(0, 4)) !== Number(year) || month && Number(date.slice(5, 7)) !== Number(month)) continue;
       let rank = 1;
-      if (needle) {
-        if (!doc.title.includes(needle) && !doc.excerpt.includes(needle) && !doc.body.includes(needle)) continue;
-        rank = doc.title === needle ? 100 : doc.title.includes(needle) ? 50 : doc.excerpt.includes(needle) ? 20 : 1;
+      if (tokens.length) {
+        let matched = true;
+        rank = 0;
+        for (const token of tokens) {
+          const inTitle = doc.title.includes(token);
+          const inTax = doc.taxonomies.includes(token);
+          const inAuthor = doc.author.includes(token);
+          const inExcerpt = doc.excerpt.includes(token);
+          const inBody = doc.body.includes(token);
+          if (!inTitle && !inTax && !inAuthor && !inExcerpt && !inBody) {
+            matched = false;
+            break;
+          }
+          rank += inTitle ? 50 : inTax ? 30 : inAuthor ? 25 : inExcerpt ? 18 : 4;
+        }
+        if (!matched) continue;
+        if (doc.title === needle) rank += 80;
+        else if (tokens.length > 1 && doc.title.includes(needle)) rank += 40;
       }
       matches.push({ item, rank, pinned: itemPinned, priority: Number(item.priority) || 0, timestamp: doc.timestamp });
     }

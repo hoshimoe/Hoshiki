@@ -377,4 +377,23 @@
   syncScopeInputsFromURL(initialParams);
   syncClear();
   run(Number(initialParams.get("page")) || 1, "none");
+  if (!initialParams.get("q") && document.activeElement === document.body && !window.matchMedia?.("(pointer: coarse)").matches) {
+    field.focus({ preventScroll: true });
+  }
+  root.addEventListener("keydown", (event) => {
+    if (event.isComposing || composing) return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const links = [...results.querySelectorAll("a[href]")];
+    if (!links.length) return;
+    const currentIndex = links.indexOf(document.activeElement);
+    if (event.target === field && event.key === "ArrowDown") {
+      event.preventDefault();
+      links[0].focus();
+    } else if (currentIndex >= 0) {
+      event.preventDefault();
+      if (event.key === "ArrowDown") links[(currentIndex + 1) % links.length].focus();
+      else if (currentIndex === 0) field.focus();
+      else links[currentIndex - 1].focus();
+    }
+  });
 })();

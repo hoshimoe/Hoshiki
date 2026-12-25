@@ -55,7 +55,8 @@
     if (!item) return "";
     if (item.kind === "page") return item.slug ? "/" + encodeURIComponent(item.slug) : "";
     if (item.legacy_id) return "/archives/" + encodeURIComponent(item.legacy_id) + "/";
-    return item.slug ? "/posts/" + encodeURIComponent(item.slug) : "";
+    const prefix = (document.body.dataset.postUrlPrefix || "posts").replace(/^\/+|\/+$/g, "") || "posts";
+    return item.slug ? "/" + encodeURIComponent(prefix) + "/" + encodeURIComponent(item.slug) : "";
   }
 
   function isPublicPublished(item) {
@@ -961,7 +962,7 @@
     function values() {
       flushActiveLangTab();
       const terms = (fieldName, kind) => {
-        const names = [...new Set(field(fieldName).value.split(",").map((value) => value.trim()).filter(Boolean))];
+        const names = [...new Set(field(fieldName).value.split(/[,，、]/).map((value) => value.trim()).filter(Boolean))];
         return names.map((name) => {
           const existing = entry?.taxonomies?.find((term) => term.kind === kind && term.name === name) || (kind === "category" ? categories.find(name) : null);
           return existing ? stripTerm(existing) : { kind, name, slug: name };
@@ -1058,6 +1059,7 @@
       const categoryItems = (data?.taxonomies || []).filter((item) => item.kind === "category");
       field("categories").value = categoryItems.map((item) => item.name).join(", ");
       if (pageCategorySelect) pageCategorySelect.value = categoryItems[0] ? categories.key(categoryItems[0]) : "";
+      updateCharCount(field("body"));
       field("tags").value = (data?.taxonomies || []).filter((item) => item.kind === "tag").map((item) => item.name).join(", ");
       updateCoverPreview();
       syncFormatTools();
@@ -1488,6 +1490,7 @@
 
     async function save(automatic = false) {
       clearTimeout(timer);
+      clearTimeout(draftTimer);
       if (actionBusy) return false;
       if (saving) {
         const ok = await saving;
@@ -1500,14 +1503,29 @@
           status("恢復稿已保留，補上標題與網址後即可保存。", "error");
           return false;
         }
+        if (!automatic && entry) {
+          const time = new Date().toLocaleTimeString();
+          status("工作稿已同步 · " + time, "saved");
+          A.toast("工作稿已同步", "success");
+        }
         return true;
       }
-      if (automatic ? !form.checkValidity() : !validateEditorForm()) {
+      if (automatic && !form.checkValidity()) {
+        clearTimeout(draftTimer);
+        remember();
+        const pill = one("#editor-save-pill", form);
+        if (pill) {
+          pill.textContent = "本機暫存";
+          pill.dataset.saveState = "dirty";
+        }
+        return false;
+      }
+      if (!automatic && !validateEditorForm()) {
         status("恢復稿已保留，補上標題與網址後即可保存。", "error");
         return false;
       }
       // Keep the exact failed request until its outcome is resolved, even if typing continues.
-      pending ||= { id: entry?.id || null, payload: values(), key: crypto.randomUUID() };
+      pending ||= { id: entry?.id || null, payload: values(), key: crypto.randomUUID(), autosave: !!automatic };
       const request = pending;
       const originalKey = draftKey(request.id);
       const generation = editorGeneration;
@@ -1515,9 +1533,10 @@
       status("保存中…", "saving");
       saving = (async () => {
         try {
+          const reqBody = request.id && request.autosave ? { ...request.payload, autosave: true } : request.payload;
           const saved = await api("/api/v1/admin/entries" + (request.id ? "/" + encodeURIComponent(request.id) : ""), {
             method: request.id ? "PUT" : "POST",
-            body: request.payload,
+            body: reqBody,
             key: request.key,
           });
           if (generation !== editorGeneration) {
@@ -1537,6 +1556,7 @@
             if (remember() && originalKey !== draftKey()) removeDraft(originalKey);
             status("先前變更已保存，正在保存後續輸入…", "saving");
           } else {
+            clearTimeout(draftTimer);
             removeDraft(originalKey);
             removeDraft(draftKey());
             const time = new Date().toLocaleTimeString();
@@ -1606,10 +1626,17 @@
       return ok;
     }
 
+    let draftTimer = null;
+    let isComposing = false;
+    function scheduleRemember() {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => remember(), 400);
+    }
+
     function changed() {
       editGeneration++;
       if (isSingleCategoryPage() && pageCategorySelect && !pageCategorySelect.value) {
-        const first = field("categories").value.split(",").map((value) => value.trim()).find(Boolean);
+        const first = field("categories").value.split(/[,，、]/).map((value) => value.trim()).find(Boolean);
         const matched = categories.find(first);
         if (matched) pageCategorySelect.value = categories.key(matched);
       }
@@ -1618,15 +1645,16 @@
       if (mode === "preview") A.setStatus(previewStatus, "內容已變更，可更新預覽。", "dirty");
       else if (mode === "split") {
         clearTimeout(previewTimer);
-        previewTimer = setTimeout(() => renderPreview(), 900);
+        previewTimer = setTimeout(() => renderPreview(), 350);
       }
       const wasDirty = dirty;
       dirty = true;
       if (!wasDirty) A.setDirty(form, true);
-      status(remember() ? "尚未保存" : "尚未保存，瀏覽器無法保存恢復稿，關閉前請下載原稿。", "dirty");
+      scheduleRemember();
+      status("尚未保存", "dirty");
       notifyEditorState();
       clearTimeout(timer);
-      timer = setTimeout(() => save(true), 2000);
+      if (!isComposing) timer = setTimeout(() => save(true), 2000);
     }
 
     async function action(name, extra = {}) {
@@ -1635,8 +1663,9 @@
         return;
       }
       if (saving) {
-        status("草稿正在保存，完成後請再執行此操作。", "saving");
-        return;
+        status("正在完成草稿保存…", "saving");
+        const ok = await saving;
+        if (!ok) return;
       }
       if (!entry && name !== "publish") {
         status("請先保存文章。", "error");
@@ -1905,18 +1934,43 @@
       }
     }
 
+    function wrapSelection(target, before, after = before, placeholder = "") {
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const selected = target.value.slice(start, end) || placeholder;
+      const value = before + selected + after;
+      target.setRangeText(value, start, end, "select");
+      target.setSelectionRange(start + before.length, start + before.length + selected.length);
+      dispatchInput(target);
+    }
+
+    function updateCharCount(target) {
+      const countEl = one("[data-editor-char-count]", sourcePane);
+      if (!countEl || !target) return;
+      const text = target.value || "";
+      const chars = text.replace(/\s+/g, "").length;
+      const cjk = (text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+      const latinWords = (text.replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ").match(/[A-Za-z0-9_'-]+/g) || []).length;
+      const totalWords = cjk + latinWords;
+      countEl.textContent = totalWords ? `${totalWords} 字 · ${chars} 字元` : "0 字";
+    }
+
     function attachMarkdownToolbar(target) {
       if (!target || target.dataset.markdownToolbar) return;
       target.dataset.markdownToolbar = "ready";
       const toolbar = el("div", { class: "markdown-toolbar hk-md-toolbar", role: "toolbar", "aria-label": "文字格式" });
       const actions = [
+        ["粗體", () => wrapSelection(target, "**", "**", "粗體文字"), "Ctrl+B"],
+        ["斜體", () => wrapSelection(target, "*", "*", "斜體文字"), "Ctrl+I"],
+        ["連結", () => wrapSelection(target, "[", "](https://)", "連結文字"), "Ctrl+K"],
         ["標題", () => formatLines(target, "# ", /^#{1,6}\s+/)],
         ["副標題", () => formatLines(target, "## ", /^#{1,6}\s+/)],
+        ["引用", () => formatLines(target, "> ", /^>\s+/)],
         ["清單", () => formatLines(target, "- ", /^[-*+]\s+/)],
         ["程式碼", () => insertCodeBlock(target)],
       ];
-      for (const [label, run] of actions) {
-        const node = A.button(label, run, { size: "sm" });
+      for (const [label, run, shortcut] of actions) {
+        const node = A.button(label, run, { size: "sm", title: shortcut ? `${label} (${shortcut})` : label });
         node.dataset.markdownAction = "";
         toolbar.append(node);
       }
@@ -1951,10 +2005,60 @@
           }
         } catch {}
       }
+      const charCount = el("span", { class: "hk-md-toolbar__count hk-muted", dataset: { editorCharCount: "" } }, "0 字");
       const hint = el("span", { class: "hk-md-toolbar__hint", "aria-hidden": "true" }, "支援貼上或拖放圖片");
       hint.dataset.requires = "media.manage";
-      toolbar.append(hint);
+      const meta = el("span", { class: "hk-md-toolbar__meta" }, hint, charCount);
+      toolbar.append(meta);
       A.applyPermissions(toolbar);
+      updateCharCount(target);
+      target.addEventListener("input", () => updateCharCount(target));
+      target.addEventListener("compositionstart", () => { isComposing = true; clearTimeout(timer); });
+      target.addEventListener("compositionend", () => { isComposing = false; changed(); });
+      target.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+          const k = String(event.key).toLowerCase();
+          if (k === "b") { event.preventDefault(); wrapSelection(target, "**", "**", "粗體文字"); return; }
+          if (k === "i") { event.preventDefault(); wrapSelection(target, "*", "*", "斜體文字"); return; }
+          if (k === "k") { event.preventDefault(); wrapSelection(target, "[", "](https://)", "連結文字"); return; }
+        }
+        if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          const start = target.selectionStart;
+          const end = target.selectionEnd;
+          if (start !== end || event.shiftKey) {
+            event.preventDefault();
+            const lineStart = start === 0 ? 0 : target.value.lastIndexOf("\n", start - 1) + 1;
+            const lineEndIdx = target.value.indexOf("\n", end);
+            const lineEnd = lineEndIdx < 0 ? target.value.length : lineEndIdx;
+            const lines = target.value.slice(lineStart, lineEnd).split("\n");
+            const out = lines.map((line) => (event.shiftKey ? line.replace(/^(?: {1,2}|\t)/, "") : "  " + line)).join("\n");
+            target.setRangeText(out, lineStart, lineEnd, "select");
+            dispatchInput(target);
+          } else {
+            event.preventDefault();
+            target.setRangeText("  ", start, end, "end");
+            dispatchInput(target);
+          }
+          return;
+        }
+        if (event.key === "Enter" && !event.isComposing && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          const pos = target.selectionStart;
+          if (pos !== target.selectionEnd) return;
+          const lineStart = pos === 0 ? 0 : target.value.lastIndexOf("\n", pos - 1) + 1;
+          const line = target.value.slice(lineStart, pos);
+          const m = line.match(/^(\s*)([-*+]|\d+\.)(\s+)(.*)$/);
+          if (!m) return;
+          event.preventDefault();
+          const [, indent, marker, space, rest] = m;
+          if (!rest.trim()) {
+            target.setRangeText("", lineStart, pos, "end");
+          } else {
+            const nextMarker = /^\d+\.$/.test(marker) ? String(parseInt(marker, 10) + 1) + "." : marker;
+            target.setRangeText("\n" + indent + nextMarker + space, pos, pos, "end");
+          }
+          dispatchInput(target);
+        }
+      });
     }
 
     function attachDirectMediaUpload(target, dropZone) {
@@ -2113,9 +2217,13 @@
       return template.content;
     }
 
+    let previewAbort = null;
     async function renderPreview() {
       if (!previewContent) return;
       clearTimeout(previewTimer);
+      previewAbort?.abort();
+      const controller = new AbortController();
+      previewAbort = controller;
       const generation = ++previewGeneration;
       const edit = editGeneration;
       if (previewButton) previewButton.disabled = true;
@@ -2127,6 +2235,7 @@
         const previewBody = field("body")?.value ?? current.body;
         const result = await api("/api/v1/admin/preview", {
           method: "POST",
+          signal: controller.signal,
           body: {
             body: previewBody,
             format: current.format,
@@ -2152,11 +2261,31 @@
           optional("enhanceImages")?.();
         } catch {}
       } catch (error) {
+        if (error?.name === "AbortError") return;
         if (generation === previewGeneration) A.setStatus(previewStatus, errorText(error), "error");
       } finally {
+        if (previewAbort === controller) previewAbort = null;
         if (generation === previewGeneration && previewButton) previewButton.disabled = false;
       }
     }
+
+    // Proportional scroll sync between editor textarea and preview in split mode.
+    (() => {
+      const editorField = field("body");
+      if (!editorField || !previewContent) return;
+      let syncing = false;
+      const syncScroll = (from, to) => {
+        if (mode !== "split" || syncing) return;
+        const maxFrom = from.scrollHeight - from.clientHeight;
+        const maxTo = to.scrollHeight - to.clientHeight;
+        if (maxFrom <= 0 || maxTo <= 0) return;
+        syncing = true;
+        to.scrollTop = (from.scrollTop / maxFrom) * maxTo;
+        requestAnimationFrame(() => { syncing = false; });
+      };
+      editorField.addEventListener("scroll", () => syncScroll(editorField, previewContent), { passive: true });
+      previewContent.addEventListener("scroll", () => syncScroll(previewContent, editorField), { passive: true });
+    })();
 
     // ----- Media -----
 
@@ -2631,16 +2760,71 @@
       function render() {
         if (!tbody) return;
         const list = categories.list();
+        const canManage = A.can("entries.edit_all") || A.can("settings.manage");
         tbody.replaceChildren(
-          ...list.map((item) =>
-            el(
+          ...list.map((item) => {
+            const actions = el("div", { class: "hk-row hk-row--end" });
+            actions.append(
+              el("a", { class: "hk-btn hk-btn--sm hk-btn--ghost", href: "#/entries/posts?category=" + encodeURIComponent(item.slug || item.name) }, "查看文章"),
+            );
+            if (canManage && item.id) {
+              actions.append(
+                A.button(
+                  "編輯",
+                  async () => {
+                    const nextName = await A.prompt({ title: "編輯分類名稱", message: `分類「${item.name}」的新名稱：`, confirmLabel: "下一步" }, item.name);
+                    if (!nextName || !nextName.trim()) return;
+                    const nextSlug = await A.prompt({ title: "編輯分類 slug", message: "網址 slug（字母、數字、連字號與底線）：", confirmLabel: "保存" }, item.slug || slugify(nextName));
+                    if (!nextSlug || !nextSlug.trim()) return;
+                    try {
+                      const updated = await mutate("/api/v1/admin/categories/" + encodeURIComponent(item.id), {
+                        method: "PUT",
+                        body: { name: nextName.trim(), slug: nextSlug.trim() },
+                      });
+                      categories.items.delete(categories.key(item));
+                      categories.merge([{ ...updated, kind: "category", count: item.count }], { counts: true });
+                      A.toast(`已更新分類「${updated.name}」。`, "success");
+                      render();
+                      refreshCategoryView(true);
+                    } catch (error) {
+                      A.toast(errorText(error), "error");
+                    }
+                  },
+                  { size: "sm" },
+                ),
+                A.button(
+                  "刪除",
+                  async () => {
+                    const ok = await A.confirm({
+                      title: "刪除分類",
+                      message: `確定刪除分類「${item.name}」？既有文章不會被刪除，只會移除此分類標記。`,
+                      confirmLabel: "確定刪除",
+                      tone: "danger",
+                    });
+                    if (!ok) return;
+                    try {
+                      await mutate("/api/v1/admin/categories/" + encodeURIComponent(item.id), { method: "DELETE" });
+                      categories.items.delete(categories.key(item));
+                      A.toast(`已刪除分類「${item.name}」。`, "success");
+                      render();
+                      refreshCategoryView(true);
+                    } catch (error) {
+                      A.toast(errorText(error), "error");
+                    }
+                  },
+                  { size: "sm", variant: "danger" },
+                ),
+              );
+            }
+            return el(
               "tr",
               { dataset: { categoryId: item.id || item.slug } },
               el("td", { "data-label": "名稱" }, item.name),
               el("td", { "data-label": "網址 slug" }, el("span", { class: "hk-mono" }, item.slug || "")),
               el("td", { "data-label": "文章數" }, categories.countsKnown ? String(item.count || 0) : "—"),
-            ),
-          ),
+              el("td", { "data-label": "操作", class: "hk-col-actions" }, actions),
+            );
+          }),
         );
         if (total) {
           total.textContent = list.length ? list.length + " 個分類" : "";

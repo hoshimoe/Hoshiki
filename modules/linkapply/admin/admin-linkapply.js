@@ -259,16 +259,16 @@
         }
 
         const createdText = formatDateTime ? formatDateTime(app.created_at) : (app.created_at || "");
-        const inspectBtn = button("檢視管理", () => openDialog(app), "hk-btn hk-btn--sm");
+        const inspectBtn = button("檢視管理", () => openDialog(app), { size: "sm" });
 
         return el(
           "tr",
           { dataset: { appId: app.id } },
-          el("td", {}, siteWrap),
-          el("td", {}, verifyLink, el("div", { class: summaryCls }, summaryText)),
-          el("td", {}, statusWrap),
-          el("td", {}, el("div", {}, createdText), el("div", { class: "hk-la-url" }, `檢測 ${app.check_count || 0} 次`)),
-          el("td", { class: "hk-col-actions" }, inspectBtn),
+          el("td", { "data-label": "網站" }, siteWrap),
+          el("td", { "data-label": "驗證頁" }, verifyLink, el("div", { class: summaryCls }, summaryText)),
+          el("td", { "data-label": "狀態" }, statusWrap),
+          el("td", { "data-label": "時間" }, el("div", {}, createdText), el("div", { class: "hk-la-url" }, `檢測 ${app.check_count || 0} 次`)),
+          el("td", { "data-label": "操作", class: "hk-col-actions" }, inspectBtn),
         );
       });
       listBody.replaceChildren(...rows);
@@ -594,7 +594,7 @@
 
     return {
       show() {
-        if (!loaded || !dirty) load();
+        if (!loaded) load();
       },
       async canLeave() {
         if (!dirty) return true;

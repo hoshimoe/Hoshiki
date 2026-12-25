@@ -231,16 +231,16 @@
         const manageBtn = button("管理", () => {
           populateDialog(src);
           openModal(dialog);
-        }, "hk-btn hk-btn--sm");
+        }, { size: "sm" });
 
         return el(
           "tr",
           { dataset: { friendId: src.friend_id } },
-          el("td", {}, siteWrap),
-          el("td", {}, statusWrap),
-          el("td", {}, rssWrap),
-          el("td", {}, syncWrap),
-          el("td", { class: "hk-col-actions" }, manageBtn),
+          el("td", { "data-label": "站點" }, siteWrap),
+          el("td", { "data-label": "狀態" }, statusWrap),
+          el("td", { "data-label": "RSS 來源" }, rssWrap),
+          el("td", { "data-label": "同步" }, syncWrap),
+          el("td", { "data-label": "操作", class: "hk-col-actions" }, manageBtn),
         );
       });
       listBody.replaceChildren(...rows);
@@ -468,9 +468,17 @@
           } catch (error) {
             setStatus(statusEl, errorText(error), "error");
           }
-        }, "hk-btn hk-btn--sm");
+        }, { size: "sm" });
 
         const delBtn = button("刪除", async () => {
+          const ok = await Admin.confirm({
+            title: "刪除聚合文章",
+            message: `確定刪除「${it.title || it.id}」？`,
+            confirmLabel: "確定刪除",
+            tone: "danger",
+          });
+          if (!ok) return;
+          delBtn.disabled = true;
           try {
             await api(`/api/v1/admin/circle/items/${encodeURIComponent(it.id)}`, {
               method: "DELETE",
@@ -480,18 +488,19 @@
             toast("已刪除聚合文章");
             load(page);
           } catch (error) {
+            delBtn.disabled = false;
             setStatus(statusEl, errorText(error), "error");
           }
-        }, "hk-btn hk-btn--sm hk-btn--danger");
+        }, { size: "sm", variant: "danger" });
 
         return el(
           "tr",
           { dataset: { itemId: it.id } },
-          el("td", {}, mainWrap),
-          el("td", {}, it.friend_name || ""),
-          el("td", {}, formatDateTime ? formatDateTime(it.published_at) : (it.published_at || "")),
-          el("td", {}, el("span", { class: it.hidden ? "hk-badge" : "hk-badge hk-badge--ok" }, it.hidden ? "已隱藏" : "公開中")),
-          el("td", { class: "hk-col-actions" }, el("div", { class: "hk-row" }, toggleBtn, delBtn)),
+          el("td", { "data-label": "文章" }, mainWrap),
+          el("td", { "data-label": "來源" }, it.friend_name || ""),
+          el("td", { "data-label": "發佈時間" }, formatDateTime ? formatDateTime(it.published_at) : (it.published_at || "")),
+          el("td", { "data-label": "狀態" }, el("span", { class: it.hidden ? "hk-badge" : "hk-badge hk-badge--ok" }, it.hidden ? "已隱藏" : "公開中")),
+          el("td", { "data-label": "操作", class: "hk-col-actions" }, el("div", { class: "hk-row" }, toggleBtn, delBtn)),
         );
       });
       listBody.replaceChildren(...rows);
@@ -720,7 +729,7 @@
 
     return {
       show() {
-        if (!loaded || !dirty) load();
+        if (!loaded) load();
       },
       async canLeave() {
         if (!dirty) return true;

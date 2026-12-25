@@ -22,6 +22,11 @@
   padding-bottom: 48px;
 }
 
+.link-apply-page .page-head {
+  max-width: none;
+  margin-inline: 0;
+}
+
 .link-apply-page__head {
   margin-bottom: 24px;
 }

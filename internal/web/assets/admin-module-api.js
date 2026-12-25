@@ -43,6 +43,17 @@
     });
   }
   const ui = {};
-  for (const name of ["el", "button", "setStatus", "toast", "can", "canAny", "setDirty", "hasUnsaved", "renderPager", "emptyState", "formatDate", "formatDateTime"]) ui[name] = window.HoshikiAdmin[name];
+  for (const name of ["el", "button", "setStatus", "toast", "notify", "confirm", "prompt", "alert", "openMediaPicker", "can", "canAny", "setDirty", "hasUnsaved", "renderPager", "emptyState", "formatDate", "formatDateTime"]) ui[name] = window.HoshikiAdmin[name];
+  const baseButton = ui.button;
+  if (typeof baseButton === "function") {
+    ui.button = (label, onClick, opts) => {
+      if (typeof opts === "string") {
+        const node = baseButton(label, onClick, {});
+        if (opts.trim()) node.className = opts.trim();
+        return node;
+      }
+      return baseButton(label, onClick, opts);
+    };
+  }
   window.HoshikiModules = Object.freeze({ version: 1, forModule, ui: Object.freeze(ui) });
 })();

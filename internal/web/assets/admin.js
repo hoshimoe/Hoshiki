@@ -19,6 +19,10 @@
   let currentRoute = null;
   let previousHash = "";
   let identityLoaded = null;
+  const scrollPositions = new Map();
+  let popstateNav = false;
+  let forwardNav = false;
+  const RETURN_HASH_KEY = "hk.admin.returnHash";
 
   // ----- DOM helpers ------------------------------------------------------
 
@@ -168,6 +172,11 @@
       if (dirtySections.has(link.dataset.adminSectionLink)) link.dataset.unsaved = "true";
       else delete link.dataset.unsaved;
     }
+    for (const group of document.querySelectorAll("[data-admin-nav-group]")) {
+      const hasDirtyChild = !!group.querySelector('[data-admin-section-link][data-unsaved="true"]');
+      if (hasDirtyChild) group.dataset.unsaved = "true";
+      else delete group.dataset.unsaved;
+    }
   }
   function setDirty(node, dirty) {
     if (!node) return;
@@ -274,6 +283,12 @@
       if (link.dataset.adminSectionLink === section) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    for (const group of document.querySelectorAll("[data-admin-nav-group]")) {
+      const isCurrent = !!group.querySelector('[data-admin-section-link][aria-current="page"]');
+      if (isCurrent) group.dataset.active = "true";
+      else delete group.dataset.active;
+      group.open = false;
+    }
     for (const link of document.querySelectorAll("[data-admin-view-link]")) {
       if (link.dataset.adminViewLink === route) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
@@ -298,7 +313,28 @@
     }
   }
 
+  function saveCurrentScroll() {
+    if (!currentView) return;
+    const scroller = viewElement(currentView)?.querySelector(".hk-page");
+    scrollPositions.set(currentView, {
+      winY: window.scrollY || 0,
+      pageTop: scroller ? scroller.scrollTop || 0 : 0,
+    });
+  }
+
+  function restoreScrollFor(route, restore) {
+    const saved = restore ? scrollPositions.get(route) : null;
+    const winY = saved ? saved.winY : 0;
+    const pageTop = saved ? saved.pageTop : 0;
+    window.scrollTo({ top: winY, behavior: "auto" });
+    const scroller = viewElement(route)?.querySelector(".hk-page");
+    if (scroller && scroller.scrollHeight > scroller.clientHeight) {
+      scroller.scrollTop = pageTop;
+    }
+  }
+
   let renderSerial = 0;
+  let preCheckedLeaveForHash = "";
   async function render({ focus = false } = {}) {
     const parsed = parseHash();
     if (!parsed && currentView && location.hash && location.hash !== "#") return;
@@ -309,28 +345,38 @@
     const canonicalHash = "#/" + resolved.canonical;
     if (!parsed || resolved.missing || (legacyHashes[location.hash.slice(1)])) history.replaceState(null, "", canonicalHash);
     const ctx = context(resolved.route, resolved);
-    if (currentView && currentView !== resolved.route) {
-      const leaving = views.get(currentView);
-      if (leaving?.canLeave) {
-        const allowed = await leaving.canLeave(context(currentView, currentRoute));
+    const prevRoute = currentView;
+    const fromEditorToList = prevRoute === "entries/editor" && (resolved.route === "entries/posts" || resolved.route === "entries/pages");
+    const shouldRestoreScroll = (!forwardNav && popstateNav) || fromEditorToList;
+    popstateNav = false;
+    forwardNav = false;
+    if (prevRoute && prevRoute !== resolved.route) {
+      saveCurrentScroll();
+      const leaving = views.get(prevRoute);
+      if (preCheckedLeaveForHash !== canonicalHash && preCheckedLeaveForHash !== location.hash && leaving?.canLeave) {
+        const allowed = await leaving.canLeave(context(prevRoute, currentRoute));
         if (serial !== renderSerial) return;
         if (allowed === false) {
           revert();
           return;
         }
       }
-      leaving?.hide?.(context(currentView, currentRoute));
+      preCheckedLeaveForHash = "";
+      leaving?.hide?.(context(prevRoute, currentRoute));
+    } else {
+      preCheckedLeaveForHash = "";
     }
     currentView = resolved.route;
     currentRoute = resolved;
     updateChrome(resolved.route);
-    if (focus) {
-      window.scrollTo({ top: 0, behavior: "auto" });
+    if (focus || shouldRestoreScroll) {
+      restoreScrollFor(resolved.route, shouldRestoreScroll);
     }
     const ready = await initialize(resolved.route, ctx);
     if (serial !== renderSerial) return;
     if (ready) await views.get(resolved.route)?.show?.(ctx);
     if (serial !== renderSerial) return;
+    if (shouldRestoreScroll) restoreScrollFor(resolved.route, true);
     if (focus) {
       const heading = ctx.root?.querySelector(".hk-page__title, [data-view-focus]");
       heading?.focus({ preventScroll: true });
@@ -350,9 +396,11 @@
       return;
     }
     if (replace) {
+      forwardNav = true;
       history.replaceState(null, "", hash);
       render({ focus: true });
     } else {
+      forwardNav = true;
       location.hash = hash;
     }
   }
@@ -369,6 +417,11 @@
   // ----- Session expiry -------------------------------------------------------
 
   function reloginURL(target = "/admin" + (location.hash || "")) {
+    try {
+      if (location.hash && location.hash.startsWith("#/")) {
+        sessionStorage.setItem(RETURN_HASH_KEY, location.hash);
+      }
+    } catch {}
     return "/login?" + new URLSearchParams({ return: target });
   }
   function runHooks(list) {
@@ -435,16 +488,20 @@
     const items = document.querySelector("#media-library-items");
     const more = document.querySelector("#media-library-more");
     const status = document.querySelector("#media-library-status");
-    if (!dialog || !items || pickerState.busy) return;
+    if (!dialog || !items) return;
+    if (pickerState.busy && !reset) return;
+    if (reset) pickerState.session++;
     const session = pickerState.session;
     pickerState.busy = true;
     if (more) more.disabled = true;
     const next = reset ? 1 : pickerState.page + 1;
     setStatus(status, "正在載入圖片…", "loading");
     try {
-      const params = new URLSearchParams({ page: String(next), limit: "24" });
+      const params = new URLSearchParams({ page: String(next), limit: "24", exclude_emotes: "1" });
       if (pickerState.options?.imagesOnly) params.set("kind", "image");
       if (pickerState.groupID) params.set("group_id", pickerState.groupID);
+      const searchVal = document.querySelector("#media-library-search")?.value?.trim() || "";
+      if (searchVal) params.set("q", searchVal);
       let result;
       try {
         result = await api("/api/v1/admin/media?" + params);
@@ -545,6 +602,8 @@
     const title = dialog.querySelector("#media-library-title");
     if (title) title.textContent = options.title || "圖片庫";
     document.querySelector("#media-library-items")?.replaceChildren();
+    const searchInput = document.querySelector("#media-library-search");
+    if (searchInput) searchInput.value = "";
     const groupBar = document.querySelector("#media-library-groups");
     if (groupBar) {
       groupBar.replaceChildren();
@@ -743,12 +802,22 @@
     if (prevNode) {
       prevNode.hidden = false;
       prevNode.disabled = page <= 1;
-      prevNode.onclick = () => onPage?.(page - 1);
+      prevNode.onclick = () => {
+        window.scrollTo({ top: 0, behavior: "auto" });
+        const scroller = nav.closest?.(".hk-page");
+        if (scroller && scroller.scrollHeight > scroller.clientHeight) scroller.scrollTop = 0;
+        onPage?.(page - 1);
+      };
     }
     if (nextNode) {
       nextNode.hidden = false;
       nextNode.disabled = page >= pages;
-      nextNode.onclick = () => onPage?.(page + 1);
+      nextNode.onclick = () => {
+        window.scrollTo({ top: 0, behavior: "auto" });
+        const scroller = nav.closest?.(".hk-page");
+        if (scroller && scroller.scrollHeight > scroller.clientHeight) scroller.scrollTop = 0;
+        onPage?.(page + 1);
+      };
     }
     return pages;
   }
@@ -782,14 +851,58 @@
   // ----- Shell interactions ---------------------------------------------------
 
   function closeMenus(except) {
-    for (const menu of document.querySelectorAll("details.hk-account[open], details.hk-more[open], details.hk-editor__plugins[open]")) {
+    for (const menu of document.querySelectorAll("details.hk-account[open], details.hk-more[open], details.hk-editor__plugins[open], details.hk-nav-group[open]")) {
       if (menu !== except) menu.open = false;
     }
   }
 
+  function findDirtyViewInSection(section) {
+    const dirtyNode = document.querySelector(`#admin-app [data-admin-section="${CSS.escape(section)}"] [data-dirty="true"]`);
+    const view = dirtyNode?.closest("[data-admin-view]");
+    if (view?.dataset.adminView === "entries/editor") {
+      return window.HoshikiAdmin?.editor?.route?.() || null;
+    }
+    return view?.dataset.adminView || null;
+  }
+
   function bindShell() {
+    document.querySelector(".hk-nav")?.addEventListener("wheel", (event) => {
+      const nav = event.currentTarget;
+      if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        nav.scrollLeft += event.deltaY;
+        event.preventDefault();
+      }
+    }, { passive: false });
+    for (const group of document.querySelectorAll("details.hk-nav-group")) {
+      group.addEventListener("toggle", () => {
+        if (group.open) closeMenus(group);
+      });
+      group.addEventListener("focusout", (event) => {
+        if (group.open && !group.contains(event.relatedTarget)) group.open = false;
+      });
+      group.addEventListener("keydown", (event) => {
+        if (!group.open) return;
+        const items = [...group.querySelectorAll('[role="menuitem"]')];
+        if (!items.length) return;
+        const idx = items.indexOf(document.activeElement);
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          items[(idx + 1) % items.length].focus();
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          items[(idx - 1 + items.length) % items.length].focus();
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          items[0].focus();
+        } else if (event.key === "End") {
+          event.preventDefault();
+          items[items.length - 1].focus();
+        }
+      });
+    }
     document.addEventListener("click", (event) => {
-      const open = event.target.closest?.("details.hk-account, details.hk-more, details.hk-editor__plugins");
+      const open = event.target.closest?.("details.hk-account, details.hk-more, details.hk-editor__plugins, details.hk-nav-group");
       closeMenus(open);
       if (event.target.closest?.(".hk-menu__item")) closeMenus();
       const skip = event.target.closest?.("a.hk-skip");
@@ -800,11 +913,39 @@
       }
       const link = event.target.closest?.('a[href^="#/"]');
       if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-        if (link.getAttribute("href") === location.hash) {
+        let targetHref = link.getAttribute("href");
+        const sectionID = link.dataset.adminSectionLink;
+        if (sectionID && link.dataset.unsaved === "true") {
+          const dirtyRoute = findDirtyViewInSection(sectionID);
+          if (dirtyRoute) {
+            event.preventDefault();
+            const targetHash = "#/" + dirtyRoute;
+            if (targetHash === location.hash) render({ focus: true });
+            else navigate(dirtyRoute);
+            return;
+          }
+        }
+        if (targetHref === location.hash) {
           event.preventDefault();
           render({ focus: true });
         } else {
-          pendingFocus = true;
+          const parsed = parseHash(targetHref);
+          const resolved = resolve(parsed);
+          const leavingView = currentView && views.get(currentView);
+          if (leavingView?.canLeave && resolved.route && resolved.route !== currentView) {
+            event.preventDefault();
+            const serial = renderSerial;
+            Promise.resolve(leavingView.canLeave(context(currentView, currentRoute))).then((allowed) => {
+              if (serial !== renderSerial || allowed === false) return;
+              preCheckedLeaveForHash = "#/" + resolved.canonical;
+              pendingFocus = true;
+              forwardNav = true;
+              location.hash = targetHref;
+            });
+          } else {
+            pendingFocus = true;
+            forwardNav = true;
+          }
         }
       }
     });
@@ -815,13 +956,22 @@
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
-        const open = document.querySelector("details.hk-account[open], details.hk-more[open], details.hk-editor__plugins[open]");
+        const open = document.querySelector("details.hk-account[open], details.hk-more[open], details.hk-editor__plugins[open], details.hk-nav-group[open]");
         if (open) {
           open.open = false;
           open.querySelector("summary")?.focus();
         }
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+        if (currentView === "entries/editor" || document.querySelector("dialog[open]")) return;
+        const activeRoot = currentView ? viewElement(currentView) : null;
+        if (!activeRoot) return;
+        const saveBtn = activeRoot.querySelector('.hk-savebar button[type="submit"]:not(:disabled), .hk-savebar .hk-btn--primary:not(:disabled), form [data-settings-save]:not(:disabled)');
+        if (!saveBtn) return;
+        event.preventDefault();
+        saveBtn.click();
       }
     });
+    window.addEventListener("popstate", () => { popstateNav = true; });
     window.addEventListener("hashchange", () => {
       const focus = pendingFocus;
       pendingFocus = false;
@@ -875,6 +1025,35 @@
     });
     document.querySelector("#media-library-close")?.addEventListener("click", () => document.querySelector("#media-library")?.close());
     document.querySelector("#media-library-more")?.addEventListener("click", () => loadPicker(false));
+    const pickerSearch = document.querySelector("#media-library-search");
+    let pickerSearchTimer = null;
+    pickerSearch?.addEventListener("input", () => {
+      clearTimeout(pickerSearchTimer);
+      pickerSearchTimer = setTimeout(() => loadPicker(true), 250);
+    });
+    const pickerUploadBtn = document.querySelector("#media-library-upload");
+    const pickerFileInput = document.querySelector("#media-library-file");
+    pickerUploadBtn?.addEventListener("click", () => pickerFileInput?.click());
+    pickerFileInput?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      const status = document.querySelector("#media-library-status");
+      if (pickerUploadBtn) pickerUploadBtn.disabled = true;
+      setStatus(status, "正在上傳圖片…", "loading");
+      try {
+        const body = new FormData();
+        body.append("file", file);
+        if (pickerState.groupID && pickerState.groupID !== "ungrouped") body.append("group_id", pickerState.groupID);
+        const uploaded = await mutate("/api/v1/admin/media", { method: "POST", body });
+        toast(`已上傳「${uploaded.name || file.name}」。`, "success");
+        await loadPicker(true);
+      } catch (error) {
+        setStatus(status, error.message || "上傳失敗。", "error");
+      } finally {
+        if (pickerUploadBtn) pickerUploadBtn.disabled = false;
+      }
+    });
   }
   let pendingFocus = false;
 
@@ -896,6 +1075,15 @@
     applyPermissions(document);
     if (gate) gate.hidden = true;
     if (app) app.hidden = false;
+    try {
+      const savedHash = sessionStorage.getItem(RETURN_HASH_KEY);
+      if (savedHash && savedHash.startsWith("#/")) {
+        sessionStorage.removeItem(RETURN_HASH_KEY);
+        if (!location.hash || location.hash === "#" || location.hash === "#/") {
+          history.replaceState(null, "", savedHash);
+        }
+      }
+    } catch {}
     await render({ focus: false });
   }
 
