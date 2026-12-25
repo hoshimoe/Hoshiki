@@ -17,6 +17,10 @@ func (s *Server) readingSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if input.DefaultCoverMediaID != nil && *input.DefaultCoverMediaID != "" {
+			if err := s.checkMediaPermission(r.Context(), identity, []string{*input.DefaultCoverMediaID}); err != nil {
+				s.failure(w, r, err)
+				return
+			}
 			media, err := s.db.Media(r.Context(), *input.DefaultCoverMediaID)
 			if err == nil {
 				err = s.verifyMedia(r.Context(), media)

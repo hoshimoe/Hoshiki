@@ -21,6 +21,11 @@ func (s *Server) notificationPreferences(w http.ResponseWriter, r *http.Request)
 	if identity == nil {
 		return
 	}
+	if identity.EmailVerified && strings.TrimSpace(identity.Email) != "" {
+		if syncer, ok := s.db.(store.VerifiedEmailRepository); ok {
+			_ = syncer.SyncVerifiedEmail(r.Context(), identity.MemberID, identity.Email)
+		}
+	}
 	var preferences store.NotificationPreferences
 	var err error
 	if r.Method == http.MethodGet {
@@ -34,14 +39,36 @@ func (s *Server) notificationPreferences(w http.ResponseWriter, r *http.Request)
 			s.fail(w, r, 422, "invalid_input")
 			return
 		}
-		preferences, err = s.db.SetNotificationPreferences(r.Context(), identity.MemberID, input.Email, input.Replies, r.Header.Get("Idempotency-Key"), s.cfg.Notify.Enabled)
+		email := input.Email
+		if s.cfg.AuthEnabled() {
+			current, readErr := s.db.NotificationPreferences(r.Context(), identity.MemberID)
+			if readErr != nil {
+				s.notificationFailure(w, r, readErr)
+				return
+			}
+			email = current.Email
+			if identity.EmailVerified && strings.TrimSpace(identity.Email) != "" {
+				email = strings.TrimSpace(identity.Email)
+			}
+			if input.Replies && email == "" {
+				s.fail(w, r, 422, "email_required_from_identity")
+				return
+			}
+		}
+		preferences, err = s.db.SetNotificationPreferences(r.Context(), identity.MemberID, email, input.Replies, r.Header.Get("Idempotency-Key"), s.cfg.Notify.Enabled)
 	}
 	if err != nil {
 		s.notificationFailure(w, r, err)
 		return
 	}
 	preferences.Available = s.cfg.Notify.Enabled
-	jsonResponse(w, 200, preferences)
+	jsonResponse(w, 200, struct {
+		store.NotificationPreferences
+		ManagedByOIDC bool `json:"managed_by_oidc,omitempty"`
+	}{
+		NotificationPreferences: preferences,
+		ManagedByOIDC:           s.cfg.AuthEnabled(),
+	})
 }
 
 func (s *Server) notificationVerification(w http.ResponseWriter, r *http.Request) {
@@ -75,13 +102,11 @@ func (s *Server) notificationVerify(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, 422, "invalid_input")
 		return
 	}
-	preferences, err := s.db.VerifyNotificationEmail(r.Context(), input.Token)
-	if err != nil {
+	if _, err := s.db.VerifyNotificationEmail(r.Context(), input.Token); err != nil {
 		s.notificationFailure(w, r, err)
 		return
 	}
-	preferences.Available = s.cfg.Notify.Enabled
-	jsonResponse(w, 200, preferences)
+	jsonResponse(w, 200, map[string]bool{"verified": true})
 }
 
 func (s *Server) notificationUnsubscribe(w http.ResponseWriter, r *http.Request) {

@@ -132,6 +132,8 @@ type page struct {
 	Profile                                                                    *memberProfileView
 	Next, Previous                                                             string
 	AuthEnabled                                                                bool
+	CanAdmin                                                                   bool
+	CanEditEntry                                                               bool
 	FriendsEnabled                                                             bool
 	Notices                                                                    []notice
 	BannerNotices, HeroNotices, FullscreenNotices                              []siteNoticeView

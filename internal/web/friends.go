@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hoshimoe/hoshiki/internal/store"
@@ -74,9 +75,14 @@ func (s *Server) publicLinks(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
+	allowAvatars := visitorConsent(r).ThirdPartyAvatars
 	items := make([]publicFriend, 0, len(result.Items))
 	for _, item := range result.Items {
-		items = append(items, publicFriend{ID: item.ID, Name: item.Name, URL: item.URL, Category: item.Category, Description: item.Description, AvatarURL: item.AvatarURL, IconURL: item.IconURL, PreviewURL: item.PreviewURL, RSSURL: item.RSSURL, CardTemplate: item.CardTemplate, CreatedAt: item.CreatedAt})
+		avatarURL := item.AvatarURL
+		if !allowAvatars && avatarURL != "" && !strings.HasPrefix(avatarURL, "/avatars/") {
+			avatarURL = ""
+		}
+		items = append(items, publicFriend{ID: item.ID, Name: item.Name, URL: item.URL, Category: item.Category, Description: item.Description, AvatarURL: avatarURL, IconURL: item.IconURL, PreviewURL: item.PreviewURL, RSSURL: item.RSSURL, CardTemplate: item.CardTemplate, CreatedAt: item.CreatedAt})
 	}
 	jsonResponse(w, 200, map[string]any{"items": items, "total": result.Total, "page": result.Page, "page_size": result.PageSize, "sort": result.Sort, "direction": result.Direction, "category": result.Category, "seed": result.Seed, "categories": result.Categories})
 }

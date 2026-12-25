@@ -166,8 +166,10 @@ func (s *Server) backendPermission(path string) string {
 	switch {
 	case strings.HasPrefix(p, "roles"), p == "members", strings.HasSuffix(p, "/roles"):
 		return store.PermissionRolesManage
-	case strings.HasPrefix(p, "members/"):
+	case strings.HasPrefix(p, "members/") && strings.HasSuffix(p, "/restriction"):
 		return store.PermissionMembersRestrict
+	case strings.HasPrefix(p, "members/"):
+		return store.PermissionRolesManage
 	case p == "comments":
 		return store.PermissionCommentsModerate
 	case p == "media" || p == "media/group" || p == "media-groups" || strings.HasPrefix(p, "media-groups/"):
@@ -176,7 +178,7 @@ func (s *Server) backendPermission(path string) string {
 		return store.PermissionDataExport
 	case p == "site-layout" || p == "page-options" || p == "reading-settings" || p == "security-policy" || p == "comment-policy" || p == "themes" || p == "theme" || p == "modules":
 		return store.PermissionSettingsManage
-	case p == "categories" || p == "page-templates" || p == "entries" || strings.HasPrefix(p, "entries/") || p == "preview" || p == "plugins":
+	case p == "categories" || strings.HasPrefix(p, "categories/") || p == "page-templates" || p == "entries" || strings.HasPrefix(p, "entries/") || p == "preview" || p == "plugins":
 		// Ownership and action capabilities are checked by the handler.
 		return "entries"
 	}

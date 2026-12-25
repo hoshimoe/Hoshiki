@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/hoshimoe/hoshiki/internal/store"
@@ -28,7 +29,11 @@ const maxExifBytes = 64 << 10
 
 var thumbnailWidths = []int{320, 640, 960, 1600}
 var imageJobs = make(chan struct{}, 1)
-var thumbnailQueue = make(chan struct{}, 16)
+var thumbnailQueue = make(chan struct{}, 128)
+var (
+	thumbnailFlightsMu sync.Mutex
+	thumbnailFlights   = map[string]chan struct{}{}
+)
 
 func imageDimensionsAllowed(width, height int) bool {
 	return width > 0 && height > 0 && width <= 16384 && height <= 16384 && int64(width)*int64(height) <= 40_000_000
@@ -99,11 +104,35 @@ func (s *Server) cachedThumbnail(ctx context.Context, m store.Media, width int) 
 	} else if !os.IsNotExist(err) {
 		return "", "", err
 	}
-	target := filepath.Join(directory, thumbnailKey(m, width)+".image")
+	key := thumbnailKey(m, width)
+	target := filepath.Join(directory, key+".image")
 	contentType, found, err := cachedImageType(target)
 	if err != nil || found {
 		return target, contentType, err
 	}
+	thumbnailFlightsMu.Lock()
+	if wait, busy := thumbnailFlights[key]; busy {
+		thumbnailFlightsMu.Unlock()
+		select {
+		case <-wait:
+			contentType, found, err = cachedImageType(target)
+			if err != nil || found {
+				return target, contentType, err
+			}
+		case <-ctx.Done():
+			return "", "", ctx.Err()
+		}
+		thumbnailFlightsMu.Lock()
+	}
+	wait := make(chan struct{})
+	thumbnailFlights[key] = wait
+	thumbnailFlightsMu.Unlock()
+	defer func() {
+		thumbnailFlightsMu.Lock()
+		delete(thumbnailFlights, key)
+		close(wait)
+		thumbnailFlightsMu.Unlock()
+	}()
 	select {
 	case thumbnailQueue <- struct{}{}:
 		defer func() { <-thumbnailQueue }()
@@ -137,9 +166,6 @@ func (s *Server) cachedThumbnail(ctx context.Context, m store.Media, width int) 
 	temporary := file.Name()
 	defer os.Remove(temporary)
 	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
 	closeErr := file.Close()
 	if err == nil {
 		err = closeErr

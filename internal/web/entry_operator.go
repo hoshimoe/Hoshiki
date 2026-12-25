@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +17,7 @@ import (
 // Input.Slug also act as selectors for reads and state changes.
 type EntryOperation struct {
 	Mode, ID, Actor, Key string
+	ExplicitActor        bool
 	Revision             int64
 	Publish              bool
 	ExplicitKey          bool
@@ -119,6 +122,51 @@ func RunEntry(ctx context.Context, cfg config.Config, db store.Repository, blobs
 	default:
 		return nil, store.ErrInvalid
 	}
+}
+
+func (s *Server) resolveOperatorOwner(ctx context.Context) (string, string) {
+	accessRepo, ok := s.db.(store.AccessRepository)
+	if !ok {
+		return "", ""
+	}
+	lookup := func(issuer, subject string) (string, string) {
+		if issuer == "" || subject == "" {
+			return "", ""
+		}
+		items, _, err := accessRepo.ListMembers(ctx, 1, 50, subject, "")
+		if err != nil {
+			return "", ""
+		}
+		for _, item := range items {
+			if item.Member.Issuer == issuer && item.Member.Subject == subject {
+				name := strings.TrimSpace(item.Member.DisplayName)
+				if name == "" {
+					name = strings.TrimSpace(s.cfg.Author)
+				}
+				return item.Member.ID, name
+			}
+		}
+		return "", ""
+	}
+	for _, admin := range s.cfg.Admins {
+		if id, name := lookup(admin.Issuer, admin.Subject); id != "" {
+			return id, name
+		}
+	}
+	if s.cfg.AuthEnabled() && s.cfg.Setup.AdminEmail != "" {
+		if subject, err := s.db.AuthAdministrator(ctx, "oidc_setup_admin_"+operatorDigest(s.cfg.OIDC.Issuer+"\x00"+s.cfg.Setup.AdminEmail)); err == nil && subject != "" {
+			if id, name := lookup(s.cfg.OIDC.Issuer, subject); id != "" {
+				return id, name
+			}
+		}
+	}
+	return "", ""
+}
+
+func operatorDigest(value string) string {
+	// Keep consistent with internal/auth setupAdminKey.
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
 
 func entryByID(ctx context.Context, db store.Repository, id, kind, slug string) (store.Entry, error) {
@@ -243,6 +291,19 @@ func (s *Server) upsertEntry(ctx context.Context, op EntryOperation) (store.Entr
 		}
 		if in.PublishedAt.IsZero() {
 			in.PublishedAt = current.PublishedAt
+		}
+	} else if !op.ExplicitActor && (op.Actor == "" || op.Actor == "operator") {
+		if ownerID, ownerName := s.resolveOperatorOwner(ctx); ownerID != "" {
+			op.Actor = ownerID
+			if strings.TrimSpace(in.AuthorName) == "" {
+				in.AuthorName = ownerName
+			}
+		} else if strings.TrimSpace(in.AuthorName) == "" {
+			if strings.TrimSpace(s.cfg.Author) != "" {
+				in.AuthorName = strings.TrimSpace(s.cfg.Author)
+			} else {
+				in.AuthorName = "operator"
+			}
 		}
 	} else if strings.TrimSpace(in.AuthorName) == "" {
 		in.AuthorName = "operator"

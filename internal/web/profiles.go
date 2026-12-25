@@ -269,7 +269,7 @@ func (s *Server) memberProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	location, _ := time.LoadLocation(s.cfg.Timezone)
 	basePath := "/people/" + url.PathEscape(profile.PublicKey)
-	avatar := localAvatarURL(profile.AvatarURL)
+	avatar := s.avatars.localURL(profile.AvatarURL)
 	if avatar != "" && !strings.HasPrefix(avatar, "/avatars/") && !visitorConsent(r).ThirdPartyAvatars {
 		avatar = ""
 	}

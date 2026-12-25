@@ -56,18 +56,29 @@ func TestAvatarProxyCacheAndFixedOrigin(t *testing.T) {
 }
 
 func TestAvatarProxyRejectsInvalidSourceAndCachesMiss(t *testing.T) {
-	s, _, _ := fixture(t)
+	s, db, _ := fixture(t)
+	if err := db.SyncVerifiedEmail(t.Context(), "reader", "avatar-miss@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := db.AvatarPreferences(t.Context(), "reader")
+	if err != nil || prefs.AvatarURL == "" {
+		t.Fatalf("avatar preferences = %+v, err=%v", prefs, err)
+	}
+	opaquePath := s.avatars.localURL(prefs.AvatarURL)
+	if !strings.HasPrefix(opaquePath, "/avatars/") || strings.Contains(opaquePath, strings.TrimPrefix(prefs.AvatarURL, "https://www.gravatar.com/avatar/")) {
+		t.Fatalf("expected opaque avatar token URL, got %q", opaquePath)
+	}
 	var calls atomic.Int32
 	s.avatars.client.Transport = avatarRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
 		return &http.Response{StatusCode: 302, Header: http.Header{"Location": []string{"http://127.0.0.1/private"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
-	for _, path := range []string{"/avatars/localhost", "/avatars/" + strings.Repeat("a", 64), "/avatars/" + strings.Repeat("a", 64)} {
+	for _, path := range []string{"/avatars/localhost", "/avatars/" + strings.Repeat("a", 64), opaquePath, opaquePath} {
 		if got := request(s, "GET", path, ""); got.Code != 404 {
 			t.Fatal(path, got.Code)
 		}
 	}
 	if calls.Load() != 1 {
-		t.Fatal("invalid hash fetched or failed fetch not cached", calls.Load())
+		t.Fatal("invalid/unregistered hash fetched or failed fetch not cached", calls.Load())
 	}
 }

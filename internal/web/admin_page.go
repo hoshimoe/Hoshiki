@@ -25,12 +25,14 @@ type adminPageData struct {
 	DisplayName       string
 	Initial           string
 	Sections          []adminSectionData
+	NavItems          []adminNavItem
 	Scripts           []string
 	Styles            []string
 	DefaultRoute      string
 	SessionIdle       string
 	SessionLimit      string
 	CanManageSettings bool
+	CanManageMedia    bool
 	FriendsEnabled    bool
 	PostURLPrefix     string
 	PostSlugMode      string
@@ -40,6 +42,14 @@ type adminSectionData struct {
 	adminSection
 	Views        []adminViewData
 	DefaultRoute string
+}
+
+type adminNavItem struct {
+	IsGroup    bool
+	GroupID    string
+	GroupLabel string
+	Section    adminSectionData
+	Children   []adminSectionData
 }
 
 type adminViewData struct {
@@ -90,6 +100,7 @@ func (s *Server) parseAdminTemplates() error {
 			s.moduleAssets[id][asset.Name] = asset
 		}
 	}
+	s.moduleCompiled = compileModuleAssets(s.adminContributions)
 	return nil
 }
 
@@ -114,6 +125,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := adminPageData{
 		CanManageSettings: permitted(identity, "settings.manage"),
+		CanManageMedia:    permitted(identity, "media.manage"),
 		FriendsEnabled:    s.links != nil,
 		PostURLPrefix:     postPrefix,
 		PostSlugMode:      postSlugMode,
@@ -160,6 +172,31 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
 	if moduleScript {
 		data.Scripts = append([]string{"/assets/admin-module-api.js"}, data.Scripts...)
 	}
+	var community []adminSectionData
+	flushCommunity := func() {
+		if len(community) >= 2 {
+			data.NavItems = append(data.NavItems, adminNavItem{
+				IsGroup:    true,
+				GroupID:    "community",
+				GroupLabel: "友鏈與社群",
+				Children:   community,
+			})
+		} else {
+			for _, sec := range community {
+				data.NavItems = append(data.NavItems, adminNavItem{Section: sec})
+			}
+		}
+		community = nil
+	}
+	for _, sec := range data.Sections {
+		if sec.ID == "links" || sec.ID == "linkapply" || sec.ID == "circle" {
+			community = append(community, sec)
+			continue
+		}
+		flushCommunity()
+		data.NavItems = append(data.NavItems, adminNavItem{Section: sec})
+	}
+	flushCommunity()
 	for i := range data.Sections {
 		for j := range data.Sections[i].Views {
 			var body bytes.Buffer

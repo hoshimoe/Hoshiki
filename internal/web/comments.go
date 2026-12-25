@@ -66,7 +66,7 @@ func (s *Server) comments(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	localizeCommentAvatars(result.Items)
+	s.localizeCommentAvatars(result.Items)
 	filterCommentAvatars(result.Items, visitorConsent(r).ThirdPartyAvatars)
 	ui := s.publicUIMessages(r)
 	preparePublicComments(result.Items, s.cfg.PublicURL, policy, ui)
@@ -141,7 +141,8 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, 200, row)
 }
 func (s *Server) adminComments(w http.ResponseWriter, r *http.Request) {
-	if s.identity(w, r, true, false) == nil {
+	identity := s.identity(w, r, true, false)
+	if identity == nil {
 		return
 	}
 	page, limit := pageNumber(r), adminPageSize(r, 20)
@@ -160,7 +161,7 @@ func (s *Server) adminComments(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	entries, err := s.adminCommentEntries(r.Context(), rows)
+	entries, err := s.adminCommentEntries(r.Context(), rows, identity.MemberID, permitted(identity, "entries.edit_all"))
 	if err != nil {
 		s.failure(w, r, err)
 		return
@@ -170,7 +171,7 @@ func (s *Server) adminComments(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	localizeCommentAvatars(rows)
+	s.localizeCommentAvatars(rows)
 	filterCommentAvatars(rows, visitorConsent(r).ThirdPartyAvatars)
 	jsonResponse(w, 200, map[string]any{"items": rows, "total": total, "page": page, "page_size": limit, "entries": entries, "members": members})
 }
@@ -221,7 +222,7 @@ type adminCommentEntry struct {
 
 // adminCommentEntries looks up each distinct entry of a page of comments once,
 // keyed by entry ID. Entries that no longer exist are left out.
-func (s *Server) adminCommentEntries(ctx context.Context, rows []store.Comment) (map[string]adminCommentEntry, error) {
+func (s *Server) adminCommentEntries(ctx context.Context, rows []store.Comment, viewerID string, canViewAll bool) (map[string]adminCommentEntry, error) {
 	entries := map[string]adminCommentEntry{}
 	checked := map[string]bool{}
 	for _, row := range rows {
@@ -235,6 +236,22 @@ func (s *Server) adminCommentEntries(ctx context.Context, rows []store.Comment) 
 		}
 		if err != nil {
 			return nil, err
+		}
+		if !canViewAll && entry.AuthorID != viewerID {
+			if entry.PublishedRevisionID == "" || entry.Visibility != "public" || (entry.Status != "published" && entry.Status != "trash") {
+				continue
+			}
+			if entry.WorkingRevisionID != entry.PublishedRevisionID {
+				if revRepo, ok := s.db.(store.RevisionRepository); ok {
+					rev, revErr := revRepo.Revision(ctx, row.EntryID, entry.PublishedRevisionID)
+					if revErr != nil || rev.Input.Visibility != "public" {
+						continue
+					}
+					entry = store.Entry{Title: rev.Input.Title, Slug: rev.Input.Slug, Kind: rev.Input.Kind, LegacyID: entry.LegacyID}
+				} else {
+					continue
+				}
+			}
 		}
 		entries[row.EntryID] = adminCommentEntry{Title: entry.Title, URL: entryURL(entry), Kind: entry.Kind}
 	}

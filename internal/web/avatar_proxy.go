@@ -3,6 +3,10 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"image"
 	"image/png"
 	"io"
@@ -13,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
 	"golang.org/x/image/draw"
 )
@@ -24,15 +29,96 @@ type cachedAvatar struct {
 	expires, touched time.Time
 }
 type avatarCache struct {
-	mu      sync.Mutex
-	items   map[string]cachedAvatar
-	flights map[string]chan struct{}
-	client  *http.Client
-	limit   chan struct{}
+	mu           sync.Mutex
+	secret       []byte
+	items        map[string]cachedAvatar
+	tokenToHash  map[string]string
+	missedTokens map[string]time.Time
+	flights      map[string]chan struct{}
+	client       *http.Client
+	limit        chan struct{}
+}
+
+func deriveAvatarSecret(cfg config.Config) []byte {
+	if raw := strings.TrimSpace(cfg.Secrets.IPHashKey); raw != "" {
+		if decoded, err := config.Key(raw); err == nil {
+			sum := sha256.Sum256(append([]byte("hoshiki-avatar-v1\x00"), decoded...))
+			return sum[:]
+		}
+	}
+	if raw := strings.TrimSpace(cfg.Secrets.TokenKey); raw != "" {
+		if decoded, err := config.Key(raw); err == nil {
+			sum := sha256.Sum256(append([]byte("hoshiki-avatar-v1\x00"), decoded...))
+			return sum[:]
+		}
+	}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return key
 }
 
 func newAvatarCache() *avatarCache {
-	return &avatarCache{items: map[string]cachedAvatar{}, flights: map[string]chan struct{}{}, limit: make(chan struct{}, 4), client: &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return newAvatarCacheWithSecret(key)
+}
+
+func newAvatarCacheWithConfig(cfg config.Config) *avatarCache {
+	return newAvatarCacheWithSecret(deriveAvatarSecret(cfg))
+}
+
+func newAvatarCacheWithSecret(secret []byte) *avatarCache {
+	return &avatarCache{
+		secret:      secret,
+		items:       map[string]cachedAvatar{},
+		tokenToHash: map[string]string{},
+		flights:     map[string]chan struct{}{},
+		limit:       make(chan struct{}, 4),
+		client:      &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
+}
+
+func (c *avatarCache) tokenForHash(emailHash string) string {
+	mac := hmac.New(sha256.New, c.secret)
+	mac.Write([]byte("gravatar:"))
+	mac.Write([]byte(emailHash))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (c *avatarCache) registerHash(emailHash string) string {
+	token := c.tokenForHash(emailHash)
+	c.mu.Lock()
+	if len(c.tokenToHash) >= 4096 {
+		clear(c.tokenToHash)
+	}
+	c.tokenToHash[token] = emailHash
+	c.mu.Unlock()
+	return token
+}
+
+func (c *avatarCache) lookupHash(token string) string {
+	c.mu.Lock()
+	hash := c.tokenToHash[token]
+	c.mu.Unlock()
+	return hash
+}
+
+func (c *avatarCache) localURL(value string) string {
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Host != "www.gravatar.com" {
+		return value
+	}
+	hash := strings.TrimPrefix(u.Path, "/avatar/")
+	if !avatarHashPattern.MatchString(hash) {
+		return ""
+	}
+	return "/avatars/" + c.registerHash(hash)
+}
+
+func (s *Server) localizeCommentAvatars(comments []store.Comment) {
+	for index := range comments {
+		comments[index].AvatarURL = s.avatars.localURL(comments[index].AvatarURL)
+	}
 }
 
 func localAvatarURL(value string) string {
@@ -47,15 +133,9 @@ func localAvatarURL(value string) string {
 	return "/avatars/" + hash
 }
 
-func localizeCommentAvatars(comments []store.Comment) {
-	for index := range comments {
-		comments[index].AvatarURL = localAvatarURL(comments[index].AvatarURL)
-	}
-}
-
 func (s *Server) avatarProxy(w http.ResponseWriter, r *http.Request) {
-	hash := r.PathValue("hash")
-	if !avatarHashPattern.MatchString(hash) {
+	token := r.PathValue("hash")
+	if !avatarHashPattern.MatchString(token) {
 		http.NotFound(w, r)
 		return
 	}
@@ -63,6 +143,50 @@ func (s *Server) avatarProxy(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !policy.GravatarEnabled {
 		http.NotFound(w, r)
 		return
+	}
+	hash := s.avatars.lookupHash(token)
+	if hash == "" {
+		if !s.attemptScoped(r, "avatar-proxy", 120) {
+			s.fail(w, r, http.StatusTooManyRequests, "rate_limited")
+			return
+		}
+		now := time.Now()
+		s.avatars.mu.Lock()
+		missExp, isMissed := s.avatars.missedTokens[token]
+		s.avatars.mu.Unlock()
+		if isMissed && missExp.After(now) {
+			http.NotFound(w, r)
+			return
+		}
+		if resolver, ok := s.db.(store.AvatarTokenRepository); ok {
+			resolved, err := resolver.ResolveAvatarEmailHash(r.Context(), token, func(candidate string) bool {
+				return hmac.Equal([]byte(s.avatars.tokenForHash(candidate)), []byte(token))
+			})
+			if err != nil || !avatarHashPattern.MatchString(resolved) {
+				s.avatars.mu.Lock()
+				if s.avatars.missedTokens == nil {
+					s.avatars.missedTokens = map[string]time.Time{}
+				}
+				if len(s.avatars.missedTokens) >= 4096 {
+					clear(s.avatars.missedTokens)
+				}
+				s.avatars.missedTokens[token] = now.Add(5 * time.Minute)
+				s.avatars.mu.Unlock()
+				http.NotFound(w, r)
+				return
+			}
+			hash = resolved
+			s.avatars.mu.Lock()
+			if len(s.avatars.tokenToHash) >= 4096 {
+				clear(s.avatars.tokenToHash)
+			}
+			s.avatars.tokenToHash[token] = hash
+			delete(s.avatars.missedTokens, token)
+			s.avatars.mu.Unlock()
+		} else {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	data := s.avatars.get(r.Context(), hash)
 	w.Header().Set("Cache-Control", "public, max-age=3600")

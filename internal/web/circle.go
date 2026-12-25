@@ -448,6 +448,18 @@ func (s *Server) publicCircleItems(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, circleError(err))
 		return
 	}
+	if !visitorConsent(r).ThirdPartyAvatars {
+		for idx := range res.Items {
+			if !strings.HasPrefix(res.Items[idx].FriendAvatar, "/avatars/") {
+				res.Items[idx].FriendAvatar = ""
+			}
+		}
+		for idx := range res.Friends {
+			if !strings.HasPrefix(res.Friends[idx].AvatarURL, "/avatars/") {
+				res.Friends[idx].AvatarURL = ""
+			}
+		}
+	}
 	jsonResponse(w, http.StatusOK, map[string]any{
 		"items":        res.Items,
 		"total":        res.Total,
@@ -872,6 +884,7 @@ func (s *Server) adminCircleSettings(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, r, circleError(err))
 			return
 		}
+		cfg.ProxyURL = redactProxyURL(cfg.ProxyURL)
 		jsonResponse(w, http.StatusOK, cfg)
 		return
 	}
@@ -887,11 +900,21 @@ func (s *Server) adminCircleSettings(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
+	if current, curErr := s.circleRepo.Config(r.Context()); curErr == nil {
+		in.ProxyURL = mergeProxyURL(in.ProxyURL, current.ProxyURL)
+		if !i.IsAdmin && !s.circleAllowLoopback && in.ProxyURL != "" && in.ProxyURL != current.ProxyURL {
+			if _, pErr := ValidatePublicProxyURL(in.ProxyURL, false); pErr != nil {
+				s.failure(w, r, store.ErrInvalid)
+				return
+			}
+		}
+	}
 	saved, err := s.circleRepo.SaveConfig(r.Context(), i.MemberID, in.Revision, in.ConfigInput, s.mutationKey(r, "ci-cfg"))
 	if err != nil {
 		s.failure(w, r, circleError(err))
 		return
 	}
+	saved.ProxyURL = redactProxyURL(saved.ProxyURL)
 	jsonResponse(w, http.StatusOK, saved)
 }
 
@@ -900,7 +923,8 @@ func (s *Server) adminCircleTestSource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, "not_found")
 		return
 	}
-	if s.identity(w, r, true, true) == nil {
+	identity := s.identity(w, r, true, true)
+	if identity == nil {
 		return
 	}
 	var in struct {
@@ -936,6 +960,13 @@ func (s *Server) adminCircleTestSource(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Config != nil {
 		draft := *in.Config
+		draft.ProxyURL = mergeProxyURL(draft.ProxyURL, cfg.ProxyURL)
+		if !identity.IsAdmin && !s.circleAllowLoopback && draft.ProxyURL != "" && draft.ProxyURL != cfg.ProxyURL {
+			if _, pErr := ValidatePublicProxyURL(draft.ProxyURL, false); pErr != nil {
+				s.failure(w, r, store.ErrInvalid)
+				return
+			}
+		}
 		if err := circle.ValidateConfig(&draft); err != nil {
 			s.failure(w, r, circleError(err))
 			return

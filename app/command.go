@@ -13,6 +13,8 @@ import (
 	"syscall"
 	_ "time/tzdata"
 
+	"github.com/gofrs/flock"
+
 	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/migration"
 	"github.com/hoshimoe/hoshiki/internal/render"
@@ -66,10 +68,15 @@ func RunWithOptions(args []string, version string, options CommandOptions) error
 	mode := flags.String("mode", defaultMode, "Typecho: inspect, plan, apply or verify; stickers: inspect or apply; theme: list or set; entry: list, get, upsert, publish, withdraw, trash or restore")
 	themeID := flags.String("theme", "", "installed theme id")
 	var entry entryFlags
+	parseArgs := args[1:]
 	if command == "entry" {
+		if len(parseArgs) > 0 && isEntrySubcommand(parseArgs[0]) {
+			*mode = parseArgs[0]
+			parseArgs = parseArgs[1:]
+		}
 		entry.register(flags)
 	}
-	if err := flags.Parse(args[1:]); err != nil {
+	if err := flags.Parse(parseArgs); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
@@ -101,13 +108,33 @@ func RunWithOptions(args []string, version string, options CommandOptions) error
 		fmt.Println("configuration valid")
 		return nil
 	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
 	if command == "entry" {
 		if err := entry.prepare(flags, *mode, options.Stdin); err != nil {
 			return err
 		}
+		// Zero-downtime live delegation: when the site's SQLite lock is held by
+		// a running local hoshiki server, send the sealed operation over loopback
+		// instead of asking the operator to stop the site.
+		if !entry.offlineOnly && options.Factory == nil && (cfg.DatabaseDriver == "" || cfg.DatabaseDriver == "sqlite") && cfg.DatabasePath != "" && cfg.DatabasePath != ":memory:" {
+			lock := flock.New(cfg.DatabasePath + ".lock")
+			locked, lockErr := lock.TryLock()
+			if lockErr == nil {
+				_ = lock.Close()
+				if !locked {
+					raw, callErr := web.CallLiveEntry(ctx, cfg, entry.EntryOperation)
+					if callErr != nil {
+						return callErr
+					}
+					_, err = os.Stdout.Write(append(raw, '\n'))
+					return err
+				}
+			} else {
+				_ = lock.Close()
+			}
+		}
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	if command == "migrate-typecho" && (*mode == "inspect" || *mode == "plan") {
 		report, err := migration.Inspect(*source)
 		if err != nil {

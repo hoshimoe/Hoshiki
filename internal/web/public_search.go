@@ -66,8 +66,9 @@ type publicSearchSnapshot struct {
 type publicSearchIndex struct {
 	// Publishing mutations and builds share this lock. A build that read an
 	// older state cannot replace the snapshot produced by a newer mutation.
-	mu      sync.Mutex
-	current atomic.Pointer[publicSearchSnapshot]
+	mu        sync.Mutex
+	itemsByID map[string]publicSearchItem
+	current   atomic.Pointer[publicSearchSnapshot]
 }
 
 func (s *Server) clientSearch() bool { return s.cfg.SearchMode != "server" }
@@ -81,6 +82,7 @@ func (s *Server) RebuildPublicSearch(ctx context.Context) error {
 	}
 	s.search.mu.Lock()
 	defer s.search.mu.Unlock()
+	s.search.itemsByID = nil
 	s.search.current.Store(nil)
 	return s.rebuildPublicSearchLocked(ctx)
 }
@@ -95,34 +97,50 @@ func (s *Server) rebuildPublicSearchLocked(ctx context.Context) error {
 	}
 	location, _ := time.LoadLocation(s.cfg.Timezone)
 	items := make([]publicSearchItem, 0, len(entries))
+	itemsByID := make(map[string]publicSearchItem, len(entries))
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		kind := entry.Kind
-		if kind == "" {
-			kind = "post"
-		}
-		if (kind != "post" && kind != "page") || (kind == "page" && (isSearchCollectionPage(entry.PageTemplate) || isLegacyEmptyArchivePage(kind, entry.Slug, entry.PageTemplate, entry.Body))) {
+		item, ok := s.buildPublicSearchItem(entry, location)
+		if !ok {
 			continue
 		}
-		rendered := string(s.renderer.HTML(entry.Body, entry.Format))
-		text := searchPlainText(rendered)
-		excerpt := strings.Join(strings.Fields(entry.Excerpt), " ")
-		if excerpt == "" {
-			excerpt = contentExcerpt(rendered, 140)
-		}
-		taxonomies := make([]publicSearchTaxonomy, 0, len(entry.Taxonomies))
-		for _, taxonomy := range entry.Taxonomies {
-			taxonomies = append(taxonomies, publicSearchTaxonomy{ID: taxonomy.ID, Kind: taxonomy.Kind, Slug: taxonomy.Slug, Name: taxonomy.Name})
-		}
-		items = append(items, publicSearchItem{ID: entry.ID, Kind: kind, Title: entry.Title,
-			URL:  entryURL(store.Entry{Kind: kind, Slug: entry.Slug, LegacyID: entry.LegacyID}),
-			Date: entry.PublishedAt.In(location).Format("2006-01-02"), Excerpt: excerpt,
-			Text: text, AuthorName: entry.AuthorName, AuthorKey: entry.AuthorKey,
-			Pinned: entry.Pinned, Priority: entry.Priority,
-			Taxonomies: taxonomies, PublishedAt: entry.PublishedAt})
+		items = append(items, item)
+		itemsByID[item.ID] = item
 	}
+	return s.storePublicSearchItemsLocked(ctx, items, itemsByID)
+}
+
+func (s *Server) buildPublicSearchItem(entry store.PublicSearchEntry, location *time.Location) (publicSearchItem, bool) {
+	kind := entry.Kind
+	if kind == "" {
+		kind = "post"
+	}
+	if (kind != "post" && kind != "page") || (kind == "page" && (isSearchCollectionPage(entry.PageTemplate) || isLegacyEmptyArchivePage(kind, entry.Slug, entry.PageTemplate, entry.Body))) {
+		return publicSearchItem{}, false
+	}
+	rendered := string(s.renderer.HTML(entry.Body, entry.Format))
+	text := searchPlainText(rendered)
+	excerpt := strings.Join(strings.Fields(entry.Excerpt), " ")
+	if excerpt == "" {
+		excerpt = contentExcerpt(rendered, 140)
+	}
+	taxonomies := make([]publicSearchTaxonomy, 0, len(entry.Taxonomies))
+	for _, taxonomy := range entry.Taxonomies {
+		taxonomies = append(taxonomies, publicSearchTaxonomy{ID: taxonomy.ID, Kind: taxonomy.Kind, Slug: taxonomy.Slug, Name: taxonomy.Name})
+	}
+	return publicSearchItem{
+		ID: entry.ID, Kind: kind, Title: entry.Title,
+		URL:  entryURL(store.Entry{Kind: kind, Slug: entry.Slug, LegacyID: entry.LegacyID}),
+		Date: entry.PublishedAt.In(location).Format("2006-01-02"), Excerpt: excerpt,
+		Text: text, AuthorName: entry.AuthorName, AuthorKey: entry.AuthorKey,
+		Pinned: entry.Pinned, Priority: entry.Priority,
+		Taxonomies: taxonomies, PublishedAt: entry.PublishedAt,
+	}, true
+}
+
+func (s *Server) storePublicSearchItemsLocked(ctx context.Context, items []publicSearchItem, itemsByID map[string]publicSearchItem) error {
 	encodedItems, err := json.Marshal(items)
 	if err != nil {
 		return err
@@ -144,8 +162,63 @@ func (s *Server) rebuildPublicSearchLocked(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	s.search.itemsByID = itemsByID
 	s.search.current.Store(&publicSearchSnapshot{plain: plain, compressed: compressed.Bytes(), plainETag: `"` + version + `-json"`, gzipETag: `"` + version + `-gzip"`})
 	return nil
+}
+
+func (s *Server) patchPublicSearchEntryLocked(ctx context.Context, entry store.Entry) error {
+	if _, isBuiltinStore := s.db.(*store.Store); !isBuiltinStore || s.search.itemsByID == nil {
+		return s.rebuildPublicSearchLocked(ctx)
+	}
+	nextByID := make(map[string]publicSearchItem, len(s.search.itemsByID)+1)
+	for k, v := range s.search.itemsByID {
+		nextByID[k] = v
+	}
+	if entry.ID != "" {
+		if entry.Status == "published" && entry.Visibility == "public" {
+			location, _ := time.LoadLocation(s.cfg.Timezone)
+			pub, err := s.db.Entry(ctx, entry.ID, true)
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
+					delete(nextByID, entry.ID)
+				} else {
+					return err
+				}
+			} else if pub.Status == "published" && pub.Visibility == "public" {
+				authorName := ""
+				if pub.AuthorKey != "" {
+					authorName = pub.AuthorName
+				}
+				if item, ok := s.buildPublicSearchItem(store.PublicSearchEntry{
+					ID: pub.ID, Kind: pub.Kind, Slug: pub.Slug, LegacyID: pub.LegacyID,
+					PageTemplate: pub.PageTemplate, Title: pub.Title, Body: pub.Body,
+					Format: pub.Format, Excerpt: pub.Excerpt, AuthorName: authorName,
+					AuthorKey: pub.AuthorKey, Pinned: pub.Pinned, Priority: pub.Priority,
+					PublishedAt: pub.PublishedAt, Taxonomies: pub.Taxonomies,
+				}, location); ok {
+					nextByID[item.ID] = item
+				} else {
+					delete(nextByID, entry.ID)
+				}
+			} else {
+				delete(nextByID, entry.ID)
+			}
+		} else {
+			delete(nextByID, entry.ID)
+		}
+	}
+	items := make([]publicSearchItem, 0, len(nextByID))
+	for _, item := range nextByID {
+		items = append(items, item)
+	}
+	// Deterministic order by PublishedAt desc, then ID.
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && (items[j].PublishedAt.After(items[j-1].PublishedAt) || (items[j].PublishedAt.Equal(items[j-1].PublishedAt) && items[j].ID < items[j-1].ID)); j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+	return s.storePublicSearchItemsLocked(ctx, items, nextByID)
 }
 
 func (s *Server) publicSearchEntries(ctx context.Context) ([]store.PublicSearchEntry, error) {
@@ -209,14 +282,23 @@ func (s *Server) mutatePublicSearch(ctx context.Context, mutate func() (store.En
 	}
 	s.search.mu.Lock()
 	defer s.search.mu.Unlock()
-	// Stop advertising an old public snapshot before the transaction can revoke
-	// visibility. During a rebuild the endpoint returns an uncached 503.
-	s.search.current.Store(nil)
 	entry, mutationErr := mutate()
-	if err := s.rebuildPublicSearchLocked(ctx); err != nil {
-		// The publishing outcome remains authoritative. A successful publication
-		// is not reported as a failure solely because the index needs rebuilding.
-		slog.Error("public search index rebuild failed", "code", "public_search_unavailable")
+	if mutationErr == nil && entry.ID != "" {
+		// Atomic O(1) incremental swap for built-in Store; custom providers rebuild
+		// directly so failure/revocation semantics remain exact.
+		if err := s.patchPublicSearchEntryLocked(ctx, entry); err != nil {
+			slog.Error("public search index patch failed", "code", "public_search_unavailable")
+			if rebuildErr := s.rebuildPublicSearchLocked(ctx); rebuildErr != nil {
+				s.search.itemsByID = nil
+				s.search.current.Store(nil)
+			}
+		}
+	} else if mutationErr == nil {
+		if err := s.rebuildPublicSearchLocked(ctx); err != nil {
+			slog.Error("public search index rebuild failed", "code", "public_search_unavailable")
+			s.search.itemsByID = nil
+			s.search.current.Store(nil)
+		}
 	}
 	return entry, mutationErr
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 
 	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
@@ -175,10 +176,19 @@ func (s *Server) setTheme(ctx context.Context, id, actor, key string) error {
 	return s.db.SetTheme(ctx, actor, id, key)
 }
 
+func allowedThemeAssetExt(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".css", ".js", ".mjs", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".woff", ".woff2", ".json", ".txt":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Server) themeAsset(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.themes.Get(r.PathValue("theme"))
 	name := r.PathValue("path")
-	if !ok || !fs.ValidPath(name) {
+	if !ok || !fs.ValidPath(name) || !allowedThemeAssetExt(path.Base(name)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -193,6 +203,10 @@ func (s *Server) themeAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if strings.ToLower(path.Ext(name)) == ".svg" {
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	copyRequest := r.Clone(r.Context())
 	u := *r.URL
 	u.Path = "/" + name
@@ -210,7 +224,7 @@ func setThemeFields(p *page, t theme.Theme) {
 	}
 	p.ThemeStyles = append(p.ThemeStyles, "/assets/appearance.css")
 	p.ThemeStyles = append(p.ThemeStyles, "/assets/code-copy.css")
-	if p.View == "entry" || p.View == "admin" {
+	if p.View == "entry" || p.View == "admin" || len(p.Notices) > 0 || len(p.BannerNotices) > 0 || len(p.HeroNotices) > 0 || len(p.FullscreenNotices) > 0 {
 		p.ThemeStyles = append(p.ThemeStyles, "/assets/code-highlight.css")
 	}
 	if p.Entry != nil && p.Entry.PageTemplate != "" {

@@ -1,7 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -144,7 +148,7 @@ func (s *Server) accessMembers(w http.ResponseWriter, r *http.Request) {
 		}
 		member, err := repo.SetMemberRoles(r.Context(), i.MemberID, r.PathValue("id"), body.Revision, body.RoleIDs, r.Header.Get("Idempotency-Key"), i.IsAdmin)
 		if err != nil {
-			s.failure(w, r, err)
+			s.memberFailure(w, r, err)
 			return
 		}
 		jsonResponse(w, 200, member)
@@ -156,6 +160,19 @@ func (s *Server) accessMembers(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
+	var metadata map[string]store.MemberAdminMeta
+	if mgmt, ok := s.db.(store.MemberManagementRepository); ok {
+		ids := make([]string, len(items))
+		for idx, item := range items {
+			ids[idx] = item.Member.ID
+		}
+		var metaErr error
+		metadata, metaErr = mgmt.MemberMetadata(r.Context(), ids)
+		if metaErr != nil {
+			s.failure(w, r, metaErr)
+			return
+		}
+	}
 	listed := make([]adminMemberAccess, len(items))
 	for index, item := range items {
 		owner, err := s.siteOwner(r.Context(), item.Member)
@@ -163,16 +180,106 @@ func (s *Server) accessMembers(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, r, err)
 			return
 		}
-		listed[index] = adminMemberAccess{MemberAccess: item, Owner: owner}
+		meta := metadata[item.Member.ID]
+		listed[index] = adminMemberAccess{
+			MemberAccess:  item,
+			Owner:         owner,
+			Current:       item.Member.ID == i.MemberID,
+			Subject:       meta.Subject,
+			Email:         meta.Email,
+			EmailVerified: meta.EmailVerified,
+			PostCount:     meta.PostCount,
+			CommentCount:  meta.CommentCount,
+			Restricted:    meta.Restricted,
+			CreatedAt:     meta.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		}
+		if meta.CreatedAt.IsZero() {
+			listed[index].CreatedAt = ""
+		}
 	}
 	jsonResponse(w, 200, map[string]any{"items": listed, "total": total, "page": page, "page_size": limit})
+}
+
+func (s *Server) memberFailure(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrLastRoleManager):
+		s.fail(w, r, http.StatusConflict, "last_role_manager")
+	case errors.Is(err, store.ErrSelfDelete):
+		s.fail(w, r, http.StatusConflict, "cannot_delete_self")
+	case errors.Is(err, store.ErrOwnerProtected):
+		s.fail(w, r, http.StatusConflict, "owner_protected")
+	default:
+		s.failure(w, r, err)
+	}
+}
+
+func (s *Server) deleteMember(w http.ResponseWriter, r *http.Request) {
+	i := s.requirePermission(w, r, "roles.manage", true)
+	if i == nil {
+		return
+	}
+	mgmt, ok := s.db.(store.MemberManagementRepository)
+	if !ok {
+		s.fail(w, r, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
+	targetID := strings.TrimSpace(r.PathValue("id"))
+	if targetID == "" {
+		s.fail(w, r, http.StatusUnprocessableEntity, "invalid_input")
+		return
+	}
+	var body struct {
+		TransferTo string `json:"transfer_to"`
+	}
+	if r.Body != nil {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 4096))
+		if err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 {
+			dec := json.NewDecoder(bytes.NewReader(trimmed))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&body); err != nil {
+				s.fail(w, r, http.StatusUnprocessableEntity, "invalid_input")
+				return
+			}
+		}
+	}
+	target, err := s.db.GetMember(r.Context(), targetID)
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	targetOwner, err := s.siteOwner(r.Context(), target)
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	result, err := mgmt.DeleteMember(r.Context(), i.MemberID, targetID, body.TransferTo, r.Header.Get("Idempotency-Key"), i.IsAdmin, targetOwner)
+	if err != nil {
+		s.memberFailure(w, r, err)
+		return
+	}
+	if result.EntriesAffected > 0 && s.clientSearch() {
+		_ = s.RebuildPublicSearch(r.Context())
+	}
+	jsonResponse(w, http.StatusOK, result)
 }
 
 // adminMemberAccess marks the members the deployment binds as site owners:
 // they keep every permission whatever role groups they are in.
 type adminMemberAccess struct {
 	store.MemberAccess
-	Owner bool `json:"owner,omitempty"`
+	Owner         bool   `json:"owner,omitempty"`
+	Current       bool   `json:"current,omitempty"`
+	Subject       string `json:"subject,omitempty"`
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
+	PostCount     int    `json:"post_count"`
+	CommentCount  int    `json:"comment_count"`
+	Restricted    bool   `json:"restricted,omitempty"`
+	CreatedAt     string `json:"created_at,omitempty"`
 }
 
 // siteOwner reports whether the deployment configuration, or the one-time

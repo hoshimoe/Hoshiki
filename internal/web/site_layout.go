@@ -378,11 +378,17 @@ func (s *Server) siteLayoutSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) pageOptions(w http.ResponseWriter, r *http.Request) {
-	if s.requirePermission(w, r, "settings.manage", false) == nil {
+	identity := s.requirePermission(w, r, "settings.manage", false)
+	if identity == nil {
 		return
 	}
+	canViewAll := permitted(identity, "entries.edit_all")
 	page, limit := pageNumber(r), adminPageSize(r, 30)
-	items, total, err := s.db.ListEntries(r.Context(), store.ListOptions{Kind: "page", Page: page, Limit: limit, Query: r.URL.Query().Get("q")})
+	opts := store.ListOptions{Kind: "page", Page: page, Limit: limit, Query: r.URL.Query().Get("q")}
+	if !canViewAll {
+		opts.Public = true
+	}
+	items, total, err := s.db.ListEntries(r.Context(), opts)
 	if err != nil {
 		s.failure(w, r, err)
 		return
@@ -445,4 +451,53 @@ func (s *Server) categories(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jsonResponse(w, 200, map[string]any{"items": categories})
+}
+
+func (s *Server) categoryItem(w http.ResponseWriter, r *http.Request) {
+	i := s.identity(w, r, true, true)
+	if i == nil {
+		return
+	}
+	if !permitted(i, "entries.edit_all") {
+		s.fail(w, r, http.StatusForbidden, "forbidden")
+		return
+	}
+	repo, ok := s.db.(store.CategoryManagementRepository)
+	if !ok {
+		s.fail(w, r, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		s.fail(w, r, http.StatusUnprocessableEntity, "invalid_input")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if err := repo.DeleteCategory(r.Context(), i.MemberID, id, r.Header.Get("Idempotency-Key")); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		if s.clientSearch() {
+			_ = s.RebuildPublicSearch(r.Context())
+		}
+		jsonResponse(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	}
+	if err := decode(r, &input); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	updated, err := repo.UpdateCategory(r.Context(), i.MemberID, id, input.Name, input.Slug, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	if s.clientSearch() {
+		_ = s.RebuildPublicSearch(r.Context())
+	}
+	jsonResponse(w, http.StatusOK, updated)
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -199,13 +200,87 @@ func (s *Server) sameOriginAllowed(r *http.Request) bool {
 	return strings.EqualFold(parsed.Scheme, expected.Scheme) && strings.EqualFold(parsed.Host, expected.Host)
 }
 
+func ValidatePublicProxyURL(raw string, allowLoopback bool) (*url.URL, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 2048 {
+		return nil, errors.New("proxy URL invalid")
+	}
+	pu, err := url.Parse(trimmed)
+	if err != nil || pu.Host == "" {
+		return nil, errors.New("proxy URL invalid")
+	}
+	switch strings.ToLower(pu.Scheme) {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return nil, errors.New("unsupported proxy scheme")
+	}
+	if !allowLoopback {
+		// Temporarily strip userinfo and normalize scheme for public host/IP validation.
+		checkU := &url.URL{Scheme: "http", Host: pu.Host}
+		if _, vErr := linkapply.ValidatePublicURL(checkU.String(), false); vErr != nil {
+			return nil, vErr
+		}
+	}
+	return pu, nil
+}
+
+func redactProxyURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	return u.Redacted()
+}
+
+func mergeProxyURL(submitted, stored string) string {
+	sub := strings.TrimSpace(submitted)
+	old := strings.TrimSpace(stored)
+	if sub == "" || old == "" {
+		return sub
+	}
+	su, err := url.Parse(sub)
+	if err != nil || su.User == nil {
+		return sub
+	}
+	pass, hasPass := su.User.Password()
+	if !hasPass || pass != "xxxxx" {
+		return sub
+	}
+	ou, err := url.Parse(old)
+	if err != nil || ou.User == nil {
+		return sub
+	}
+	oldPass, oldHasPass := ou.User.Password()
+	if !oldHasPass {
+		return sub
+	}
+	if strings.EqualFold(su.Scheme, ou.Scheme) && strings.EqualFold(su.Host, ou.Host) && su.User.Username() == ou.User.Username() {
+		su.User = url.UserPassword(su.User.Username(), oldPass)
+		return su.String()
+	}
+	return sub
+}
+
 func (s *Server) hashedClientIP(r *http.Request) string {
 	ip := s.clientIP(r)
 	if ip == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(s.cfg.PublicURL + "\x00linkapply\x00" + ip))
-	return hex.EncodeToString(sum[:8])
+	key := strings.TrimSpace(s.cfg.Secrets.IPHashKey)
+	if key == "" {
+		key = strings.TrimSpace(s.cfg.Secrets.TokenKey)
+	}
+	if key == "" {
+		key = s.cfg.PublicURL + "\x00linkapply"
+	}
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte("linkapply\x00"))
+	mac.Write([]byte(ip))
+	return hex.EncodeToString(mac.Sum(nil)[:8])
 }
 
 func (s *Server) friendAlreadyListed(ctx context.Context, rawURL string) (bool, error) {
@@ -319,6 +394,28 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if strings.TrimSpace(in.AvatarURL) != "" {
+		if _, err := linkapply.ValidatePublicURL(in.AvatarURL, opts.AllowLoopback); err != nil {
+			jsonResponse(w, http.StatusUnprocessableEntity, map[string]any{
+				"ok":      false,
+				"code":    "hoshiki.invalid_url",
+				"message": "頭像網址無效或指向受限制位址：" + err.Error(),
+			})
+			return
+		}
+	}
+	var rssU *url.URL
+	if strings.TrimSpace(in.RSSURL) != "" {
+		rssU, err = linkapply.ValidatePublicURL(in.RSSURL, opts.AllowLoopback)
+		if err != nil {
+			jsonResponse(w, http.StatusUnprocessableEntity, map[string]any{
+				"ok":      false,
+				"code":    "hoshiki.invalid_url",
+				"message": "RSS 網址無效或指向受限制位址：" + err.Error(),
+			})
+			return
+		}
+	}
 	domain, same := linkapply.SameDomain(siteU, verifyU, cfg.SameDomainMode)
 	if !same {
 		msg := "驗證頁必須與申請網站位於同一主網域下"
@@ -396,7 +493,13 @@ func (s *Server) publicLinkApplySubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if report.Verified {
-		if cfg.AutoApprove && s.links != nil {
+		allowAuto := cfg.AutoApprove && s.links != nil
+		if allowAuto && rssU != nil {
+			if _, sameRSS := linkapply.SameDomain(siteU, rssU, cfg.SameDomainMode); !sameRSS {
+				allowAuto = false
+			}
+		}
+		if allowAuto {
 			friendIn := store.FriendInput{
 				Name:        in.Name,
 				URL:         formatApprovedFriendURL(in.URL, s.cfg.PublicURL, cfg.AppendFromParam),
@@ -890,6 +993,7 @@ func (s *Server) adminLinkApplySettings(w http.ResponseWriter, r *http.Request) 
 			s.failure(w, r, linkApplyError(err))
 			return
 		}
+		cfg.ProxyURL = redactProxyURL(cfg.ProxyURL)
 		jsonResponse(w, http.StatusOK, cfg)
 		return
 	}
@@ -901,16 +1005,27 @@ func (s *Server) adminLinkApplySettings(w http.ResponseWriter, r *http.Request) 
 		s.failure(w, r, err)
 		return
 	}
+	if current, curErr := s.linkApplyRepo.Config(r.Context()); curErr == nil {
+		in.ProxyURL = mergeProxyURL(in.ProxyURL, current.ProxyURL)
+		if !identity.IsAdmin && !s.linkApplyAllowLoopback && in.ProxyURL != "" && in.ProxyURL != current.ProxyURL {
+			if _, pErr := ValidatePublicProxyURL(in.ProxyURL, false); pErr != nil {
+				s.fail(w, r, http.StatusUnprocessableEntity, "invalid_input")
+				return
+			}
+		}
+	}
 	saved, err := s.linkApplyRepo.SaveConfig(r.Context(), identity.MemberID, in.Revision, in.ConfigInput, s.mutationKey(r, "la-cfg"))
 	if err != nil {
 		s.failure(w, r, linkApplyError(err))
 		return
 	}
+	saved.ProxyURL = redactProxyURL(saved.ProxyURL)
 	jsonResponse(w, http.StatusOK, saved)
 }
 
 func (s *Server) adminLinkApplyTestFetch(w http.ResponseWriter, r *http.Request) {
-	if s.identity(w, r, true, true) == nil {
+	identity := s.identity(w, r, true, true)
+	if identity == nil {
 		return
 	}
 	if s.linkApplyRepo == nil {
@@ -939,6 +1054,13 @@ func (s *Server) adminLinkApplyTestFetch(w http.ResponseWriter, r *http.Request)
 	}
 	if in.Config != nil {
 		draft := in.Config.ConfigInput
+		draft.ProxyURL = mergeProxyURL(draft.ProxyURL, cfg.ProxyURL)
+		if !identity.IsAdmin && !s.linkApplyAllowLoopback && draft.ProxyURL != "" && draft.ProxyURL != cfg.ProxyURL {
+			if _, pErr := ValidatePublicProxyURL(draft.ProxyURL, false); pErr != nil {
+				s.fail(w, r, http.StatusUnprocessableEntity, "invalid_input")
+				return
+			}
+		}
 		if err := linkapply.ValidateConfig(&draft); err != nil {
 			s.failure(w, r, linkApplyError(err))
 			return

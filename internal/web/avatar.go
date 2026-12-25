@@ -25,6 +25,6 @@ func (s *Server) avatarPreferences(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	prefs.AvatarURL = localAvatarURL(prefs.AvatarURL)
+	prefs.AvatarURL = s.avatars.localURL(prefs.AvatarURL)
 	jsonResponse(w, http.StatusOK, prefs)
 }

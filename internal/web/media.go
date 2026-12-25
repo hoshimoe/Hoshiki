@@ -121,7 +121,17 @@ func (s *Server) media(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		w.Header().Set("Cache-Control", "public, no-cache, max-age=0, must-revalidate")
+		w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
+		if m.Checksum != "" {
+			etag := `"` + m.Checksum + `"`
+			if _, hasWidth := r.URL.Query()["width"]; !hasWidth {
+				w.Header().Set("ETag", etag)
+				if matchETag(r.Header.Get("If-None-Match"), etag) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
+		}
 	}
 	if err := hmedia.ValidateKey(m.StorageKey); err != nil {
 		s.fail(w, r, 404, "not_found")
@@ -295,7 +305,7 @@ func (s *Server) mediaList(w http.ResponseWriter, r *http.Request) {
 	var total int
 	var err error
 	if repo, ok := s.db.(store.AdminQueryRepository); ok {
-		rows, total, err = repo.AdminMedia(r.Context(), store.AdminMediaOptions{Page: page, Limit: limit, Kind: r.URL.Query().Get("kind"), Query: r.URL.Query().Get("q"), GroupID: groupID})
+		rows, total, err = repo.AdminMedia(r.Context(), store.AdminMediaOptions{Page: page, Limit: limit, Kind: r.URL.Query().Get("kind"), Query: r.URL.Query().Get("q"), GroupID: groupID, ExcludeEmotes: r.URL.Query().Get("exclude_emotes") == "1"})
 	} else if r.URL.Query().Get("kind") != "" || r.URL.Query().Get("q") != "" || groupID != "" {
 		s.fail(w, r, 503, "storage_unavailable")
 		return

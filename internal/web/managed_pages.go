@@ -180,6 +180,13 @@ func (s *Server) populatePageCollections(r *http.Request, p *page) error {
 		if err != nil {
 			return err
 		}
+		if !visitorConsent(r).ThirdPartyAvatars {
+			for idx := range links.Items {
+				if links.Items[idx].AvatarURL != "" && !strings.HasPrefix(links.Items[idx].AvatarURL, "/avatars/") {
+					links.Items[idx].AvatarURL = ""
+				}
+			}
+		}
 		p.Friends = &links
 		p.FriendsVisible = map[string]bool{}
 		for _, friend := range links.Items {

@@ -173,3 +173,54 @@ func TestRoleAuthorizationAcrossFrontendAndBackend(t *testing.T) {
 		t.Fatal("revoked permission retained", w.Code)
 	}
 }
+
+func TestAdminMemberDeletionAndMetadata(t *testing.T) {
+	s, db, _ := fixture(t)
+	owner, _ := db.ResolveMember(t.Context(), "https://id.example", "sub-owner", "Hoshi")
+	oldDup, _ := db.ResolveMember(t.Context(), "https://id.example", "sub-old", "Hoshi")
+	s.cfg.Admins = []config.Admin{{Issuer: "https://id.example", Subject: "sub-owner"}}
+	if err := db.SyncVerifiedEmail(t.Context(), owner, "hoshi@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SyncVerifiedEmail(t.Context(), oldDup, "old@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := db.CreateEntry(t.Context(), oldDup, store.EntryInput{Kind: "post", Slug: "dup-post", Title: "Old Hoshi Post", Body: "body", Visibility: "public", AllowComments: true}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err = db.PublishEntry(t.Context(), oldDup, entry.ID, entry.Revision, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &testIdentityService{Identity: &auth.Identity{MemberID: owner, Issuer: "https://id.example", Subject: "sub-owner", CSRFToken: "test-csrf", IsAdmin: true}}
+	s.auth = service
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://localhost:26820"+path, strings.NewReader(body))
+		r.Header.Set("X-CSRF-Token", "test-csrf")
+		r.Header.Set("Idempotency-Key", store.ID())
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	// Rich listing includes email, subject and search by email.
+	w := call("GET", "/api/v1/admin/members?q=old@example.test", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"email":"old@example.test"`) || !strings.Contains(w.Body.String(), `"subject":"sub-old"`) || !strings.Contains(w.Body.String(), `"post_count":1`) {
+		t.Fatalf("unexpected member metadata listing: %d %s", w.Code, w.Body.String())
+	}
+	// Cannot delete self / deployment owner.
+	if w := call("DELETE", "/api/v1/admin/members/"+owner, ""); w.Code != 409 {
+		t.Fatalf("owner self delete should fail: %d %s", w.Code, w.Body.String())
+	}
+	// Delete old duplicate and transfer its entry to active owner.
+	if w := call("DELETE", "/api/v1/admin/members/"+oldDup, `{"transfer_to":"`+owner+`"}`); w.Code != 200 {
+		t.Fatalf("delete member failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := db.GetMember(t.Context(), oldDup); err != store.ErrNotFound {
+		t.Fatalf("deleted member still exists: %v", err)
+	}
+	updated, err := db.Entry(t.Context(), entry.ID, false)
+	if err != nil || updated.AuthorID != owner || updated.AuthorName != "Hoshi" {
+		t.Fatalf("entry not transferred: %+v err=%v", updated, err)
+	}
+}

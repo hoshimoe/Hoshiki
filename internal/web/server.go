@@ -67,6 +67,7 @@ type Server struct {
 	publicOnly             bool
 	avatars                *avatarCache
 	search                 publicSearchIndex
+	operatorNonces         operatorNonceCache
 	// Feature modules and the admin shell assembled from core and modules.
 	modules             []module
 	adminSections       []adminSection
@@ -78,6 +79,9 @@ type Server struct {
 	adminContributions  map[string]*adminui.Contribution
 	moduleTemplates     map[string]*template.Template
 	moduleAssets        map[string]map[string]adminui.Asset
+	moduleCompiled      map[string]map[string]*compiledAsset
+	staticAssets        *assetStore
+	entryHTMLCache      *renderHTMLCache
 }
 
 func NewPublicReadOnly(cfg config.Config, db store.Repository, manager auth.Service) (*Server, error) {
@@ -120,7 +124,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, blobs: hmedia.LocalDir(cfg.MediaDir), auth: manager, mux: http.NewServeMux(), uploads: make(chan struct{}, 2), exports: make(chan struct{}, 1), attempts: map[string][]time.Time{}, avatars: newAvatarCache()}
+	s := &Server{cfg: cfg, db: db, blobs: hmedia.LocalDir(cfg.MediaDir), auth: manager, mux: http.NewServeMux(), uploads: make(chan struct{}, 2), exports: make(chan struct{}, 1), attempts: map[string][]time.Time{}, avatars: newAvatarCacheWithConfig(cfg), entryHTMLCache: newRenderHTMLCache(256)}
 	s.circleBgCtx, s.circleBgCancel = context.WithCancel(context.Background())
 	s.publicOnly = publicOnly
 	s.adminContributions = map[string]*adminui.Contribution{}
@@ -227,6 +231,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	}
 
 	static, _ := fs.Sub(assets, "assets")
+	s.staticAssets = newAssetStore(static, render.HighlightStyles())
 	s.themes, err = ThemeRegistry(cfg)
 	if err != nil {
 		return nil, err
@@ -242,11 +247,14 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("GET /search/index.json", s.publicSearchIndex)
 	s.mux.HandleFunc("GET /people/{key}", s.memberProfile)
 	s.mux.HandleFunc("GET /people/{key}/", s.memberProfile)
-	s.mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(static))))
+	s.mux.HandleFunc("GET /assets/", s.serveStaticAsset)
 	s.mux.HandleFunc("GET /assets/modules/{module}/{asset...}", s.moduleAsset)
 	// Keep the historical built-in asset URL for existing clients and themes.
 	s.mux.HandleFunc("GET /assets/admin-links.js", s.legacyFriendAsset)
-	s.mux.HandleFunc("GET /assets/code-highlight.css", func(w http.ResponseWriter, _ *http.Request) {
+	s.mux.HandleFunc("GET /assets/code-highlight.css", func(w http.ResponseWriter, r *http.Request) {
+		if s.staticAssets.serve(w, r, "code-highlight.css", false) {
+			return
+		}
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = io.WriteString(w, render.HighlightStyles())
 	})
@@ -267,7 +275,13 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 		}
 		manager.Login(w, r)
 	})
-	s.mux.HandleFunc("GET /auth/callback", manager.Callback)
+	s.mux.HandleFunc("GET /auth/callback", func(w http.ResponseWriter, r *http.Request) {
+		if !s.attemptScoped(r, "auth-callback", 40) {
+			s.fail(w, r, 429, "rate_limited")
+			return
+		}
+		manager.Callback(w, r)
+	})
 	s.mux.HandleFunc("POST /auth/logout", manager.Logout)
 	s.mux.HandleFunc("GET "+auth.LoggedOutPath, s.loggedOut)
 	s.mux.HandleFunc("GET /api/v1/me", s.me)
@@ -279,8 +293,20 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("GET /api/v1/notifications/preferences", s.notificationPreferences)
 	s.mux.HandleFunc("PUT /api/v1/notifications/preferences", s.notificationPreferences)
 	s.mux.HandleFunc("POST /api/v1/notifications/verification", s.notificationVerification)
-	s.mux.HandleFunc("POST /api/v1/notifications/verify", s.notificationVerify)
-	s.mux.HandleFunc("POST /api/v1/notifications/unsubscribe", s.notificationUnsubscribe)
+	s.mux.HandleFunc("POST /api/v1/notifications/verify", func(w http.ResponseWriter, r *http.Request) {
+		if !s.attemptScoped(r, "notify-verify", 20) {
+			s.fail(w, r, 429, "rate_limited")
+			return
+		}
+		s.notificationVerify(w, r)
+	})
+	s.mux.HandleFunc("POST /api/v1/notifications/unsubscribe", func(w http.ResponseWriter, r *http.Request) {
+		if !s.attemptScoped(r, "notify-unsub", 30) {
+			s.fail(w, r, 429, "rate_limited")
+			return
+		}
+		s.notificationUnsubscribe(w, r)
+	})
 	s.mux.HandleFunc("GET /api/v1/admin/entries", s.adminEntries)
 	s.mux.HandleFunc("GET /api/v1/admin/roles", s.accessPolicy)
 	s.mux.HandleFunc("PUT /api/v1/admin/roles", s.accessPolicy)
@@ -290,21 +316,38 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("GET /api/v1/admin/page-templates", s.pageTemplatesAPI)
 	s.mux.HandleFunc("GET /api/v1/admin/categories", s.categories)
 	s.mux.HandleFunc("POST /api/v1/admin/categories", s.categories)
+	s.mux.HandleFunc("PUT /api/v1/admin/categories/{id}", s.categoryItem)
+	s.mux.HandleFunc("DELETE /api/v1/admin/categories/{id}", s.categoryItem)
 	s.mux.HandleFunc("GET /api/v1/admin/members", s.accessMembers)
 	s.mux.HandleFunc("PUT /api/v1/admin/members/{id}/roles", s.accessMembers)
+	s.mux.HandleFunc("DELETE /api/v1/admin/members/{id}", s.deleteMember)
 	s.mux.HandleFunc("GET /api/v1/entries", s.adminEntries)
-	s.mux.HandleFunc("POST /api/v1/entries", s.saveEntry)
+	s.mux.HandleFunc("POST /api/v1/entries", func(w http.ResponseWriter, r *http.Request) {
+		if !s.attemptScoped(r, "entries-write", 120) {
+			s.fail(w, r, 429, "rate_limited")
+			return
+		}
+		s.saveEntry(w, r)
+	})
 	s.mux.HandleFunc("GET /api/v1/entries/{id}", s.adminEntry)
 	s.mux.HandleFunc("GET /api/v1/entries/{id}/revisions", s.entryRevisions)
 	s.mux.HandleFunc("GET /api/v1/entries/{id}/revisions/{revision}", s.entryRevisions)
-	s.mux.HandleFunc("PUT /api/v1/entries/{id}", s.saveEntry)
+	s.mux.HandleFunc("PUT /api/v1/entries/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !s.attemptScoped(r, "entries-write", 120) {
+			s.fail(w, r, 429, "rate_limited")
+			return
+		}
+		s.saveEntry(w, r)
+	})
 	s.mux.HandleFunc("POST /api/v1/entries/{id}/{action}", s.entryAction)
+	s.mux.HandleFunc("DELETE /api/v1/entries/{id}", s.deleteEntry)
 	s.mux.HandleFunc("GET /api/v1/admin/plugins", s.adminPlugins)
 	s.mux.HandleFunc("POST /api/v1/admin/entries", s.saveEntry)
 	s.mux.HandleFunc("GET /api/v1/admin/entries/{id}", s.adminEntry)
 	s.mux.HandleFunc("GET /api/v1/admin/entries/{id}/revisions", s.entryRevisions)
 	s.mux.HandleFunc("GET /api/v1/admin/entries/{id}/revisions/{revision}", s.entryRevisions)
 	s.mux.HandleFunc("PUT /api/v1/admin/entries/{id}", s.saveEntry)
+	s.mux.HandleFunc("DELETE /api/v1/admin/entries/{id}", s.deleteEntry)
 	s.mux.HandleFunc("POST /api/v1/admin/entries/{id}/{action}", s.entryAction)
 	s.mux.HandleFunc("POST /api/v1/admin/preview", s.preview)
 	s.mux.HandleFunc("GET /api/v1/admin/comments", s.adminComments)
@@ -326,6 +369,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("GET /attachment/{id}/", s.attachment)
 	s.mux.HandleFunc("GET /api/v1/admin/export", s.export)
 	s.mux.HandleFunc("GET /api/v1/admin/modules", s.dataModuleList)
+	s.mux.HandleFunc("POST "+OperatorEntryPath, s.operatorEntry)
 	s.mux.HandleFunc("GET /api/v1/modules/{module}", s.moduleCatalog)
 	s.mux.HandleFunc("GET /api/v1/modules/{module}/operations/{operation}", s.moduleOperation)
 	s.mux.HandleFunc("POST /api/v1/modules/{module}/operations/{operation}", s.moduleOperation)
@@ -731,7 +775,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	avatarURL := ""
 	if prefs, err := s.db.AvatarPreferences(r.Context(), i.MemberID); err == nil {
-		avatarURL = localAvatarURL(prefs.AvatarURL)
+		avatarURL = s.avatars.localURL(prefs.AvatarURL)
 	}
 	publicKey := ""
 	if member, err := s.db.GetMember(r.Context(), i.MemberID); err == nil {
@@ -784,6 +828,14 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	p.FriendsEnabled = s.links != nil
 	p.ClientSearch = s.clientSearch()
 	p.SearchPageSize = reading.HomePageSize
+	if p.View != "admin" && s.auth.Enabled() {
+		if id, idErr := s.currentIdentity(r, false); idErr == nil && id != nil {
+			p.CanAdmin = id.CanAdmin
+			if p.Entry != nil && p.Entry.ID != "" && id.CanAdmin {
+				p.CanEditEntry = permitted(id, "entries.edit_all") || (p.Entry.AuthorID == id.MemberID && (permitted(id, "entries.edit_own") || permitted(id, "entries.create")))
+			}
+		}
+	}
 	if p.View != "admin" {
 		rawLayout, err := s.loadSiteLayout(r.Context())
 		if err != nil {
@@ -865,7 +917,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	if p.PreviewURL == "" && reading.DefaultCoverMediaID != "" {
 		p.PreviewURL = s.cfg.PublicURL + "/media/" + reading.DefaultCoverMediaID + "/cover"
 	}
-	localizeCommentAvatars(p.Comments)
+	s.localizeCommentAvatars(p.Comments)
 	filterCommentAvatars(p.Comments, visitorConsent(r).ThirdPartyAvatars)
 	_, hasPrefsCookie := r.Cookie("hoshiki.preferences")
 	_, hasConsentCookie := r.Cookie("hoshiki.consent")
@@ -950,7 +1002,18 @@ func (s *Server) entryViewForLang(e store.Entry, desiredLang string) entryView {
 	localized.PublishedAt = localized.PublishedAt.In(location)
 	localized.CreatedAt = localized.CreatedAt.In(location)
 	localized.UpdatedAt = localized.UpdatedAt.In(location)
-	body := responsiveImages(s.renderer.HTML(localized.Body, localized.Format), s.cfg.PublicURL)
+	var body template.HTML
+	cacheKey := ""
+	if e.Status == "published" && e.ID != "" && e.Revision > 0 && localized.Body != "" {
+		cacheKey = e.ID + ":" + strconv.FormatInt(e.Revision, 10) + ":" + activeLang + ":" + localized.Format
+		body, _ = s.entryHTMLCache.get(cacheKey)
+	}
+	if body == "" {
+		body = responsiveImages(s.renderer.HTML(localized.Body, localized.Format), s.cfg.PublicURL)
+		if cacheKey != "" {
+			s.entryHTMLCache.set(cacheKey, body)
+		}
+	}
 	explicitExcerpt := strings.TrimSpace(localized.Excerpt) != ""
 	if localized.Excerpt == "" {
 		localized.Excerpt = contentExcerpt(string(body), 140)
@@ -1348,7 +1411,12 @@ func (s *Server) adminEntries(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	taxonomies, err := s.db.AllTaxonomies(r.Context())
+	var taxonomies []store.Taxonomy
+	if canViewAll {
+		taxonomies, err = s.db.AllTaxonomies(r.Context())
+	} else {
+		taxonomies, err = s.db.Taxonomies(r.Context())
+	}
 	if err != nil {
 		s.failure(w, r, err)
 		return
@@ -1362,7 +1430,24 @@ func (s *Server) adminEntries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if query.Get("counts") == "1" {
-		counts, err := adminEntryTally(list, options.Kind)
+		var counts adminEntryCounts
+		var err error
+		if tallyRepo, ok := s.db.(store.AdminEntryTallyRepository); ok {
+			tallyAuthor := ""
+			if scope != "all" {
+				tallyAuthor = i.MemberID
+			} else if requestedAuthor != "" {
+				tallyAuthor = requestedAuthor
+			}
+			got, tallyErr := tallyRepo.AdminEntryTally(r.Context(), options.Kind, tallyAuthor)
+			if tallyErr != nil {
+				err = tallyErr
+			} else {
+				counts = adminEntryCounts{Active: got.Active, Published: got.Published, Draft: got.Draft, Trash: got.Trash}
+			}
+		} else {
+			counts, err = adminEntryTally(list, options.Kind)
+		}
 		if err != nil {
 			s.failure(w, r, err)
 			return
@@ -1461,6 +1546,7 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		store.EntryInput
 		Revision int64 `json:"revision"`
+		Autosave bool  `json:"autosave"`
 	}
 	if decode(r, &payload) != nil {
 		s.fail(w, r, 422, "invalid_input")
@@ -1512,6 +1598,12 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	} else if payload.Autosave {
+		if autoRepo, ok := s.db.(store.AutosaveEntryRepository); ok {
+			e, err = autoRepo.AutosaveEntry(r.Context(), i.MemberID, r.PathValue("id"), payload.Revision, payload.EntryInput, r.Header.Get("Idempotency-Key"))
+		} else {
+			e, err = s.db.SaveEntry(r.Context(), i.MemberID, r.PathValue("id"), payload.Revision, payload.EntryInput, r.Header.Get("Idempotency-Key"))
+		}
 	} else {
 		e, err = s.db.SaveEntry(r.Context(), i.MemberID, r.PathValue("id"), payload.Revision, payload.EntryInput, r.Header.Get("Idempotency-Key"))
 	}
@@ -1520,6 +1612,31 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, 200, e)
+}
+
+func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request) {
+	i := s.entryIdentity(w, r, true)
+	if i == nil {
+		return
+	}
+	delRepo, ok := s.db.(store.EntryDeletionRepository)
+	if !ok {
+		s.fail(w, r, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		s.fail(w, r, http.StatusUnprocessableEntity, "invalid_input")
+		return
+	}
+	if err := delRepo.DeleteTrashedEntry(r.Context(), i.MemberID, id, r.Header.Get("Idempotency-Key")); err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	if s.clientSearch() {
+		_ = s.RebuildPublicSearch(r.Context())
+	}
+	jsonResponse(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
 func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 	i := s.entryIdentity(w, r, true)
@@ -1607,7 +1724,8 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, 200, e)
 }
 func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
-	if s.identity(w, r, true, true) == nil {
+	identity := s.identity(w, r, true, true)
+	if identity == nil {
 		return
 	}
 	var in struct {
@@ -1626,9 +1744,11 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var cover string
-	if in.PageTemplate != "" && in.CoverMediaID != "" {
-		if _, err := s.db.Media(r.Context(), in.CoverMediaID); err == nil {
-			cover = in.CoverMediaID
+	if in.CoverMediaID != "" {
+		if err := s.checkMediaPermission(r.Context(), identity, []string{in.CoverMediaID}); err == nil {
+			if _, mErr := s.db.Media(r.Context(), in.CoverMediaID); mErr == nil {
+				cover = in.CoverMediaID
+			}
 		}
 	}
 	if len(in.Taxonomies) > 100 {
@@ -1802,9 +1922,22 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) {
 			v.Channel.Items = append(v.Channel.Items, item{e.Title, url, guid, string(s.renderer.HTML(e.Body, e.Format)), e.PublishedAt.Format(time.RFC1123Z)})
 		}
 	}
+	var buf bytes.Buffer
+	buf.WriteString(xml.Header)
+	_ = xml.NewEncoder(&buf).Encode(v)
+	sum := sha256.Sum256(buf.Bytes())
+	etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-	w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(v)
+	w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
+	w.Header().Set("ETag", etag)
+	if matchETag(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(buf.Bytes())
+	}
 }
 func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 	type node struct {
