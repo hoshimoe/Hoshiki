@@ -94,7 +94,27 @@ func TestTypechoStickerMigrationKeepsChronologyAndCanRepeat(t *testing.T) {
 	if err != nil || repeated.Rewrites.Comments != 0 || repeated.Rewrites.Replaced != 0 || repeated.Rewrites.Unmatched != 1 {
 		t.Fatal(repeated, err)
 	}
-	if _, count, err := db.ListEmotes(ctx, "", false, 1, 100); err != nil || count != 2 {
+	if emotes, count, err := db.ListEmotes(ctx, "", false, 1, 100); err != nil || count != 2 {
 		t.Fatal("duplicate sticker on retry", count, err)
+	} else {
+		for _, e := range emotes {
+			if !e.SiteOwned {
+				t.Fatalf("migrated Typecho sticker must be site-owned: %#v", e)
+			}
+		}
+	}
+	packs, err := db.ListEmotePacks(ctx, "owner", true)
+	if err != nil {
+		t.Fatal("list site emote packs failed", err)
+	}
+	wantPacks := map[string]int{"原神": 1, "貼吧": 1}
+	gotPacks := map[string]int{}
+	for _, p := range packs {
+		if !p.IsDefault {
+			gotPacks[p.Name] = p.Count
+		}
+	}
+	if len(gotPacks) != len(wantPacks) || gotPacks["原神"] != 1 || gotPacks["貼吧"] != 1 {
+		t.Fatalf("unexpected site emote packs: got %#v want %#v", gotPacks, wantPacks)
 	}
 }

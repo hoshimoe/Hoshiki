@@ -248,6 +248,7 @@
       items: [],
     };
     let searchTimer = null;
+    let routeKey = "";
 
     const canViewAll = () => A.can("entries.edit_all");
     if (scopeNote) scopeNote.hidden = canViewAll();
@@ -312,10 +313,48 @@
 
     function renderCategoryFilter() {
       if (!categoryFilter) return;
-      const selected = categoryFilter.value;
-      const options = [["", "所有分類"], ...categories.list().map((item) => [item.id || item.slug, item.name])];
-      if (selected && !options.some(([value]) => value === selected)) options.push([selected, selected]);
+      let selected = categoryFilter.value;
+      const list = categories.list();
+      const options = [["", "所有分類"], ...list.map((item) => [item.id || item.slug, item.name])];
+      if (selected && !options.some(([value]) => value === selected)) {
+        const match = categories.find(selected);
+        if (match) selected = match.id || match.slug;
+        else options.push([selected, selected]);
+      }
       fillSelect(categoryFilter, options, selected);
+    }
+
+    function selectCategory(token) {
+      if (!categoryFilter) return;
+      const match = categories.find(token);
+      const value = match ? match.id || match.slug : token;
+      if (value && ![...categoryFilter.options].some((opt) => opt.value === value)) {
+        categoryFilter.append(el("option", { value }, match?.name || token));
+      }
+      categoryFilter.value = value;
+    }
+
+    function applyRouteQuery(query) {
+      if (!query || !filters) return false;
+      const keys = ["q", "author", "category", "pinned", "sort"];
+      const values = keys.map((name) => String(query.get(name) || "").trim());
+      const key = values.join("\n");
+      if (!values.some(Boolean) || key === routeKey) return false;
+      routeKey = key;
+      const [q, author, category, pinned, sort] = values;
+      const setControl = (name, val) => {
+        const ctrl = filters.elements.namedItem(name);
+        if (ctrl) ctrl.value = val;
+      };
+      setControl("q", q);
+      setControl("author", author);
+      setControl("pinned", pinned);
+      setControl("sort", sort);
+      if (category) selectCategory(category);
+      else if (categoryFilter) categoryFilter.value = "";
+      state.status = "active";
+      setPressed(tabs, "data-status", "active");
+      return true;
     }
 
     function renderCounts(counts) {
@@ -577,17 +616,20 @@
     const controller = {
       root,
       kind,
-      show() {
+      show(ctx) {
         const repeat = state.visible;
         state.visible = true;
+        const filtered = applyRouteQuery(ctx?.query);
         syncEditorState();
         A.revealPressed?.(tabs);
         if (kind === "page") pageTemplates.load();
+        if (filtered) return load(1, { counts: true });
         if (!state.loaded || state.stale || repeat) return load(state.page, { counts: !state.loaded || state.countsStale });
         return Promise.resolve();
       },
       hide() {
         state.visible = false;
+        routeKey = "";
       },
       invalidate({ counts = true } = {}) {
         state.stale = true;
@@ -610,8 +652,8 @@
         controller = createList(root);
         categories.load().catch(() => {});
       },
-      show() {
-        return controller?.show();
+      show(ctx) {
+        return controller?.show(ctx);
       },
       hide() {
         controller?.hide();

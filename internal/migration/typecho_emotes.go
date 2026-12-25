@@ -116,7 +116,7 @@ func MigrateTypechoEmotes(ctx context.Context, db store.Repository, source, medi
 				MIME: "image/png", Size: item.Size, Checksum: item.SHA256,
 			})
 			snapshot.Emotes = append(snapshot.Emotes, store.Emote{
-				ID: emoteID, Label: item.Label, MediaID: mediaID, Status: "active", PackID: packID, PackName: pack.Name,
+				ID: emoteID, SiteOwned: true, Label: item.Label, MediaID: mediaID, Status: "active", PackID: "site-" + packID, PackName: pack.Name,
 			})
 			mapping[item.Token] = emoteID
 			files[mediaID] = assetPath

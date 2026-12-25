@@ -414,10 +414,30 @@ async function testPriorityPinningAndAuthorFilter() {
   }
 }
 
+async function testCategoryLinkPrefiltersTheList() {
+  const h = await openAdmin({ hash: "#/entries/posts?category=tech", data: { entries: ENTRIES, categories: CATEGORIES } });
+  try {
+    const last = listCalls(h).at(-1);
+    assert.ok(last, "list request was sent");
+    const catParam = last.query.get("category");
+    assert.ok(catParam === "tech" || catParam === "cat-tech", `unexpected category query param: ${catParam}`);
+    const select = h.list("post").querySelector('[data-entry-filters] select[name="category"]');
+    assert.ok(select.value, "category select should be set");
+    assert.equal(select.selectedOptions[0]?.textContent, "技術");
+    const techOptions = [...select.options].filter((opt) => opt.textContent === "技術");
+    assert.equal(techOptions.length, 1, "should not render duplicate category option");
+    assert.deepEqual(titles(h), ["Alpha"]);
+    h.assertNoErrors();
+  } finally {
+    h.close();
+  }
+}
+
 run({
   testListStatusScopeCountsAndFilters,
   testListPagingStaleResponsesAndErrors,
   testListFallsBackOnOlderServers,
   testAuthorSeesOnlyOwnEntries,
   testPriorityPinningAndAuthorFilter,
+  testCategoryLinkPrefiltersTheList,
 });

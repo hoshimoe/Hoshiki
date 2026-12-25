@@ -957,10 +957,11 @@ body[data-admin-route="entries/editor"] .hk-subnav,
   vertical-align: middle;
 }
 
-.hk-nav-group__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+.hk-nav-group > .hk-nav-group__menu {
+  position: fixed;
+  top: var(--hk-nav-menu-top, var(--hk-topbar-h));
+  left: var(--hk-nav-menu-left, 16px);
+  right: auto;
   z-index: 60;
   min-width: 170px;
   display: flex;
@@ -4886,14 +4887,5 @@ button.hk-cell-title:focus-visible {
     animation: none !important;
     scroll-behavior: auto !important;
     transition: none !important;
-  }
-}
-
-@media (max-width: 959px) {
-  .hk-nav-group__menu {
-    position: fixed;
-    top: var(--hk-topbar-h);
-    left: 16px;
-    right: auto;
   }
 }

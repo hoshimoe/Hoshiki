@@ -865,18 +865,66 @@
     return view?.dataset.adminView || null;
   }
 
+  function placeNavMenu(group) {
+    const trigger = group?.querySelector(":scope > summary");
+    const menu = group?.querySelector(":scope > .hk-nav-group__menu");
+    if (!trigger || !menu) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = menu.offsetWidth || 180;
+    const left = Math.round(Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8)));
+    menu.style.setProperty("--hk-nav-menu-left", left + "px");
+    menu.style.setProperty("--hk-nav-menu-top", Math.round(rect.bottom + 4) + "px");
+  }
+
   function bindShell() {
-    document.querySelector(".hk-nav")?.addEventListener("wheel", (event) => {
-      const nav = event.currentTarget;
-      if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+    const navBar = document.querySelector(".hk-nav");
+    navBar?.addEventListener("wheel", (event) => {
+      if (!navBar || navBar.scrollWidth <= navBar.clientWidth) return;
       if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-        nav.scrollLeft += event.deltaY;
+        navBar.scrollLeft += event.deltaY;
         event.preventDefault();
       }
     }, { passive: false });
+    const closeNavGroups = () => {
+      for (const group of document.querySelectorAll("details.hk-nav-group[open]")) group.open = false;
+    };
+    navBar?.addEventListener("scroll", closeNavGroups, { passive: true });
+    window.addEventListener("resize", closeNavGroups);
     for (const group of document.querySelectorAll("details.hk-nav-group")) {
+      const summary = group.querySelector(":scope > summary");
+      let hoverTimer = 0;
       group.addEventListener("toggle", () => {
-        if (group.open) closeMenus(group);
+        if (group.open) {
+          closeMenus(group);
+          placeNavMenu(group);
+        } else {
+          delete group.dataset.hoverOpen;
+          clearTimeout(hoverTimer);
+        }
+      });
+      summary?.addEventListener("click", (event) => {
+        if (group.open && group.dataset.hoverOpen === "true") {
+          event.preventDefault();
+          delete group.dataset.hoverOpen;
+        } else {
+          placeNavMenu(group);
+        }
+      });
+      group.addEventListener("pointerenter", (event) => {
+        if (event.pointerType !== "mouse") return;
+        clearTimeout(hoverTimer);
+        if (!group.open) {
+          placeNavMenu(group);
+          group.dataset.hoverOpen = "true";
+          group.open = true;
+        }
+      });
+      group.addEventListener("pointerleave", (event) => {
+        if (event.pointerType !== "mouse") return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => {
+          if (group.dataset.hoverOpen === "true") group.open = false;
+        }, 250);
       });
       group.addEventListener("focusout", (event) => {
         if (group.open && !group.contains(event.relatedTarget)) group.open = false;
