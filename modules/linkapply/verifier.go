@@ -1,6 +1,7 @@
 package linkapply
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -351,12 +353,34 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	}
 	scan := scanBacklinks(body, baseURL, targets, cfg.MatchMode, cfg.RejectNofollow)
 	report.PageTitle = scan.Title
-	report.CheckedLinks = scan.CheckedLinks
+	report.CheckedLinks = scan.Anchors
 	if scan.Matched {
 		report.Verified = true
+		report.MatchSource = "anchor"
 		report.MatchedURL = scan.MatchedURL
 		report.MatchedText = scan.MatchedText
 		report.MatchedRel = scan.MatchedRel
+		return finish(report)
+	}
+	isMarkup := looksLikeMarkup(body)
+	var embCount int
+	var embMatched string
+	if !isMarkup {
+		embCount, embMatched = scanEmbeddedURLs(string(body), targets, cfg.MatchMode)
+	} else if scan.DataScripts != "" {
+		embCount, embMatched = scanEmbeddedURLs(scan.DataScripts, targets, cfg.MatchMode)
+	}
+	report.CheckedLinks += embCount
+	if embMatched != "" {
+		report.Verified = true
+		report.MatchedURL = embMatched
+		if !isMarkup {
+			report.MatchSource = "data_document"
+			report.MatchedText = "（JSON／文字資料）"
+		} else {
+			report.MatchSource = "embedded_data"
+			report.MatchedText = "（頁面內嵌 JSON 資料）"
+		}
 		return finish(report)
 	}
 	if scan.NofollowOnly {
@@ -367,8 +391,13 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 		report.MatchedRel = scan.MatchedRel
 		return finish(report)
 	}
+	if isMarkup && scan.Anchors <= 3 && scan.ScriptSrc && scan.MountShell {
+		report.FailureCode = "client_rendered"
+		report.FailureMessage = fmt.Sprintf("驗證頁是需要 JavaScript 才會顯示內容的單頁應用（伺服器抓到的 HTML 只有 %d 個連結），無法直接看到友鏈列表。請改填可直接看到本站連結的頁面，或填寫同一主網域下輸出友鏈資料的 JSON／RSS 網址。", scan.Anchors)
+		return finish(report)
+	}
 	report.FailureCode = "link_not_found"
-	report.FailureMessage = fmt.Sprintf("已成功開啟驗證頁（檢查了 %d 個連結），但尚未找到指向本站（%s）的連結", scan.CheckedLinks, formatTargetList(targets))
+	report.FailureMessage = fmt.Sprintf("已成功開啟驗證頁（檢查了 %d 個連結），但尚未找到指向本站（%s）的連結", report.CheckedLinks, formatTargetList(targets))
 	return finish(report)
 }
 
@@ -608,6 +637,10 @@ func safeDialContext(ctx context.Context, dialer *net.Dialer, network, addr stri
 type scanResult struct {
 	Title        string
 	CheckedLinks int
+	Anchors      int
+	ScriptSrc    bool
+	MountShell   bool
+	DataScripts  string
 	Matched      bool
 	NofollowOnly bool
 	MatchedURL   string
@@ -615,11 +648,64 @@ type scanResult struct {
 	MatchedRel   string
 }
 
+var (
+	embeddedURLNormalizer = strings.NewReplacer(
+		`\/`, `/`,
+		`\u002F`, `/`,
+		`\u002f`, `/`,
+		`\u0026`, `&`,
+		`&amp;`, `&`,
+		`&#x2F;`, `/`,
+		`&#47;`, `/`,
+	)
+	embeddedURLPattern = regexp.MustCompile(`(?i)https?://[a-z0-9.-]+(?::\d{1,5})?(?:/[^\s"'<>\\` + "`" + `)\]}]*)?`)
+)
+
+func looksLikeMarkup(raw []byte) bool {
+	trimmed := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	trimmed = bytes.TrimLeft(trimmed, " \t\r\n")
+	if len(trimmed) > 4096 {
+		trimmed = trimmed[:4096]
+	}
+	head := strings.ToLower(string(trimmed))
+	return strings.Contains(head, "<html") ||
+		strings.Contains(head, "<!doctype html") ||
+		strings.Contains(head, "<body") ||
+		strings.Contains(head, "<a ")
+}
+
+func scanEmbeddedURLs(text string, targets []*url.URL, matchMode string) (int, string) {
+	if strings.TrimSpace(text) == "" {
+		return 0, ""
+	}
+	normalized := embeddedURLNormalizer.Replace(text)
+	matches := embeddedURLPattern.FindAllString(normalized, 10000)
+	count := 0
+	for _, raw := range matches {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if (scheme != "http" && scheme != "https") || u.Hostname() == "" {
+			continue
+		}
+		count++
+		if matchesAnyTarget(u, targets, matchMode) {
+			return count, u.String()
+		}
+	}
+	return count, ""
+}
+
 func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMode string, rejectNofollow bool) scanResult {
 	var res scanResult
 	z := html.NewTokenizer(strings.NewReader(string(rawHTML)))
 
 	skipDepth := 0
+	inDataScript := false
+	dataScriptDepth := 0
+	var dataBuf strings.Builder
 	inTitle := false
 	inAnchor := false
 	var titleBuf strings.Builder
@@ -659,6 +745,7 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 			return
 		}
 		res.CheckedLinks++
+		res.Anchors++
 		if res.Matched {
 			return
 		}
@@ -690,12 +777,60 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 			nameBytes, hasAttr := z.TagName()
 			tag := strings.ToLower(string(nameBytes))
 			if tag == "script" || tag == "style" || tag == "template" {
+				if tag == "script" && skipDepth == 0 {
+					var scriptSrc, scriptType, scriptID string
+					for hasAttr {
+						k, v, more := z.TagAttr()
+						key := strings.ToLower(string(k))
+						switch key {
+						case "src":
+							scriptSrc = strings.TrimSpace(string(v))
+						case "type":
+							scriptType = strings.TrimSpace(string(v))
+						case "id":
+							scriptID = strings.TrimSpace(string(v))
+						}
+						hasAttr = more
+					}
+					if scriptSrc != "" || strings.EqualFold(scriptType, "module") {
+						res.ScriptSrc = true
+					}
+					if tt == html.StartTagToken {
+						skipDepth++
+						lowerType := strings.ToLower(scriptType)
+						if lowerType == "application/json" || lowerType == "application/ld+json" || scriptID == "__NEXT_DATA__" || scriptID == "__NUXT_DATA__" {
+							inDataScript = true
+							dataScriptDepth = skipDepth
+							if dataBuf.Len() > 0 && dataBuf.Len() < maxHTMLBodyBytes {
+								dataBuf.WriteByte('\n')
+							}
+						}
+					}
+					continue
+				}
 				if tt == html.StartTagToken {
 					skipDepth++
 				}
 				continue
 			}
 			if skipDepth > 0 {
+				continue
+			}
+			if tag == "noscript" {
+				res.MountShell = true
+				continue
+			}
+			if tag == "div" {
+				for hasAttr {
+					k, v, more := z.TagAttr()
+					if strings.EqualFold(string(k), "id") {
+						switch strings.ToLower(strings.TrimSpace(string(v))) {
+						case "app", "root", "__nuxt", "__next", "q-app":
+							res.MountShell = true
+						}
+					}
+					hasAttr = more
+				}
 				continue
 			}
 			if tag == "title" && tt == html.StartTagToken && res.Title == "" {
@@ -727,6 +862,10 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 			nameBytes, _ := z.TagName()
 			tag := strings.ToLower(string(nameBytes))
 			if tag == "script" || tag == "style" || tag == "template" {
+				if inDataScript && skipDepth == dataScriptDepth {
+					inDataScript = false
+					dataScriptDepth = 0
+				}
 				if skipDepth > 0 {
 					skipDepth--
 				}
@@ -743,6 +882,16 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 				commitAnchor()
 			}
 		case html.TextToken:
+			if inDataScript {
+				if rem := maxHTMLBodyBytes - dataBuf.Len(); rem > 0 {
+					txt := z.Text()
+					if len(txt) > rem {
+						txt = txt[:rem]
+					}
+					dataBuf.Write(txt)
+				}
+				continue
+			}
 			if skipDepth > 0 {
 				continue
 			}
@@ -755,6 +904,7 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 		}
 	}
 
+	res.DataScripts = dataBuf.String()
 	if !res.Matched && nofollowFallback.found {
 		res.NofollowOnly = true
 		res.MatchedURL = nofollowFallback.url

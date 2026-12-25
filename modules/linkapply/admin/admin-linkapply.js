@@ -82,6 +82,7 @@
       if (check.page_title) addFact("頁面標題", check.page_title);
       if (typeof check.checked_links === "number") addFact("掃描連結數", String(check.checked_links));
       if (check.matched_url) addFact("命中連結", check.matched_url, check.matched_url);
+      if (check.match_source) addFact("比對來源", ({ anchor: "頁面連結", embedded_data: "頁面內嵌 JSON 資料", data_document: "JSON／文字資料" })[check.match_source] || check.match_source);
       if (check.matched_text) addFact("連結文字", check.matched_text);
       if (check.matched_rel) addFact("連結 rel", check.matched_rel);
       const routeText = check.via_proxy ? "經由設定代理" : (check.used_fallback ? "代理失敗後回退直連" : "伺服器直連");

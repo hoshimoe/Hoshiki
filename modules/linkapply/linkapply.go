@@ -172,6 +172,7 @@ type CheckReport struct {
 	MatchedURL     string    `json:"matched_url,omitempty"`
 	MatchedText    string    `json:"matched_text,omitempty"`
 	MatchedRel     string    `json:"matched_rel,omitempty"`
+	MatchSource    string    `json:"match_source,omitempty"`
 	PageTitle      string    `json:"page_title,omitempty"`
 	CheckedLinks   int       `json:"checked_links,omitempty"`
 	ViaProxy       bool      `json:"via_proxy"`

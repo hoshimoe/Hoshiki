@@ -203,3 +203,51 @@ func TestPublicConfigNeverLeaksProxyOrInternalSettings(t *testing.T) {
 		t.Fatalf("proxy normalized unexpectedly: %q", in.ProxyURL)
 	}
 }
+
+func TestVerifyEmbeddedDataAndClientRenderedPages(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api":
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = io.WriteString(w, `{"data":[{"name":"Hoshiki","url":"https:\/\/blog.hoshiki.moe"}]}`)
+		case "/next":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<!doctype html><html><head><title>Next</title></head><body><div id="__next"></div><script id="__NEXT_DATA__" type="application/json">{"links":[{"url":"https://blog.hoshiki.moe/"}]}</script></body></html>`)
+		case "/spa":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<!doctype html><html><body><noscript>需要 JavaScript</noscript><div id="app"></div><script type="module" src="/assets/i.js"></script></body></html>`)
+		case "/textmention":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<html><body><p>https://blog.hoshiki.moe</p></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer target.Close()
+
+	cfg := DefaultConfig()
+	cfg.RequiredTargets = []string{"https://blog.hoshiki.moe"}
+
+	report := Verify(context.Background(), cfg, target.URL, target.URL+"/api", VerifyOptions{AllowLoopback: true})
+	if !report.Verified || report.MatchSource != "data_document" {
+		t.Fatalf("expected JSON api verification to pass as data_document, got %+v", report)
+	}
+	if !strings.Contains(strings.ToLower(report.MatchedURL), "blog.hoshiki.moe") {
+		t.Fatalf("unexpected matched URL from /api: %+v", report)
+	}
+
+	report = Verify(context.Background(), cfg, target.URL, target.URL+"/next", VerifyOptions{AllowLoopback: true})
+	if !report.Verified || report.MatchSource != "embedded_data" {
+		t.Fatalf("expected __NEXT_DATA__ verification to pass as embedded_data, got %+v", report)
+	}
+
+	report = Verify(context.Background(), cfg, target.URL, target.URL+"/spa", VerifyOptions{AllowLoopback: true})
+	if report.Verified || report.FailureCode != "client_rendered" {
+		t.Fatalf("expected SPA shell to report client_rendered, got %+v", report)
+	}
+
+	report = Verify(context.Background(), cfg, target.URL, target.URL+"/textmention", VerifyOptions{AllowLoopback: true})
+	if report.Verified || report.FailureCode != "link_not_found" {
+		t.Fatalf("expected plain text mention to report link_not_found, got %+v", report)
+	}
+}
