@@ -132,7 +132,18 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, 422, "invalid_input")
 		return
 	}
-	row, err := s.db.ChangeComment(r.Context(), i.MemberID, r.PathValue("id"), in.Revision, "deleted", r.Header.Get("Idempotency-Key"), permitted(i, "comments.moderate"))
+	id := r.PathValue("id")
+	admin := permitted(i, "comments.moderate")
+	key := r.Header.Get("Idempotency-Key")
+	if repo, ok := s.db.(store.CommentPurgeRepository); ok {
+		if err := repo.PurgeComment(r.Context(), i.MemberID, id, in.Revision, key, admin); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		jsonResponse(w, 200, map[string]any{"id": id, "status": "deleted", "deleted": true})
+		return
+	}
+	row, err := s.db.ChangeComment(r.Context(), i.MemberID, id, in.Revision, "deleted", key, admin)
 	if err != nil {
 		s.failure(w, r, err)
 		return
@@ -270,7 +281,17 @@ func (s *Server) moderate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, 422, "invalid_input")
 		return
 	}
-	result, err := s.db.ModerateComments(r.Context(), i.MemberID, in.IDs, in.State)
+	var result []store.ActionResult
+	var err error
+	if in.State == "deleted" {
+		if repo, ok := s.db.(store.CommentPurgeRepository); ok {
+			result, err = repo.PurgeComments(r.Context(), i.MemberID, in.IDs)
+		} else {
+			result, err = s.db.ModerateComments(r.Context(), i.MemberID, in.IDs, in.State)
+		}
+	} else {
+		result, err = s.db.ModerateComments(r.Context(), i.MemberID, in.IDs, in.State)
+	}
 	if err != nil {
 		s.failure(w, r, err)
 		return

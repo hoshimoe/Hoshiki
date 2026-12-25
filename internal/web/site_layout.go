@@ -275,7 +275,7 @@ func (s *Server) applySiteLayoutWith(ctx context.Context, current string, layout
 	// Localize default view titles when not explicitly authored.
 	switch p.View {
 	case "search":
-		if p.Title == "" || p.Title == "搜尋" {
+		if p.Title == "" || p.Title == "搜尋" || p.Title == "搜尋內容" {
 			p.Title = p.T("search_heading")
 		}
 	case "settings":

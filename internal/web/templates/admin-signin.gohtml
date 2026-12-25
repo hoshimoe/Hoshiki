@@ -19,17 +19,17 @@
     <a class="wordmark admin-signin-brand" href="/" aria-label="{{.SiteTitle}} 首頁"><span class="wordmark-name">{{.SiteTitle}}</span><span class="seal seal-sm" aria-hidden="true"><span>星記</span></span></a>
     <section class="admin-signin-card" id="hoshi-id-login" aria-labelledby="admin-signin-title">
       <h1 id="admin-signin-title" class="page-title">登入</h1>
-      {{if .Authenticated}}<p class="admin-signin-lead">你已登入，可以直接繼續瀏覽。</p>{{else}}<p class="admin-signin-lead">{{if .ProviderName}}使用 {{.ProviderName}} 帳號繼續。{{else}}使用身分提供者的帳號繼續。{{end}}</p>{{end}}
+      {{if .Authenticated}}<p class="admin-signin-lead">你已登入，可以直接繼續瀏覽。</p>{{else}}<p class="admin-signin-lead">{{if .ProviderName}}使用 {{.ProviderName}} 帳號繼續。{{else}}使用外部帳號繼續。{{end}}</p>{{end}}
       {{if .Message}}<p class="admin-signin-message" role="alert">{{.Message}}</p>{{end}}
       {{if .Authenticated}}<div class="admin-signin-actions">
         <a class="button admin-signin-button" href="{{.ReturnURL}}">繼續瀏覽</a>
         {{if .Enabled}}<a class="admin-signin-secondary" id="hoshi-id-login-button" href="{{.LoginURL}}">重新登入</a>{{end}}
       </div>{{else if .Enabled}}<div class="admin-signin-actions">
-        <a class="button admin-signin-button" id="hoshi-id-login-button" href="{{.LoginURL}}">{{if .ProviderName}}使用 {{.ProviderName}} 登入{{else}}前往登入{{end}}</a>
-      </div>{{end}}
+        <a class="button admin-signin-button" id="hoshi-id-login-button" href="{{.LoginURL}}" aria-describedby="admin-signin-note">{{if .ProviderName}}前往 {{.ProviderName}} 登入{{else}}前往登入{{end}}</a>
+      </div>
+      <p class="admin-signin-note" id="admin-signin-note">{{if .ProviderName}}本站使用 {{.ProviderName}} 提供身分認證服務，您即將前往 {{.ProviderName}} 登入與註冊。{{else}}本站使用外部身分服務進行認證，您即將前往該服務登入與註冊。{{end}}</p>{{end}}
     </section>
-    {{if .ShowReturnLink}}<a class="admin-signin-home" href="{{.ReturnURL}}">返回原本頁面</a>{{end}}
-    <a class="admin-signin-home" href="/">回到網站</a>
+    {{if .ShowReturnLink}}<a class="admin-signin-home" href="{{.ReturnURL}}">返回原本頁面</a>{{else}}<a class="admin-signin-home" href="/">回到網站</a>{{end}}
   </main>
 </body>
 </html>

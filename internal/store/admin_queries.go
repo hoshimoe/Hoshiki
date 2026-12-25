@@ -72,6 +72,8 @@ func (s *Store) AdminComments(ctx context.Context, o AdminCommentOptions) ([]Com
 	if o.Status != "" {
 		where += " AND status=?"
 		args = append(args, o.Status)
+	} else {
+		where += " AND status<>'deleted'"
 	}
 	if o.EntryID != "" {
 		where += " AND entry_id=?"

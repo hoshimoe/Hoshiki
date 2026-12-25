@@ -37,6 +37,18 @@ func (s *Server) loggedOut(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
+// identityProviderName names the sign-in provider: the configured display
+// name, else the issuer host, else "" (generic wording).
+func (s *Server) identityProviderName() string {
+	if name := strings.TrimSpace(s.cfg.OIDC.DisplayName); name != "" {
+		return name
+	}
+	if u, err := url.Parse(strings.TrimSpace(s.cfg.OIDC.Issuer)); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return ""
+}
+
 // loginPage preserves a local destination while the identity provider signs in.
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	returnURL := "/settings"
@@ -92,7 +104,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		SiteTitle, Message, LoginURL, ReturnURL, ThemeID, ProviderName string
 		ThemeStyles                                                    []string
 		Enabled, Authenticated, ShowReturnLink                         bool
-	}{s.cfg.Title, message, loginURL, returnURL, look.ThemeID, s.cfg.OIDC.DisplayName, look.ThemeStyles, s.auth.Enabled(), authenticated, showReturnLink}); err != nil {
+	}{s.cfg.Title, message, loginURL, returnURL, look.ThemeID, s.identityProviderName(), look.ThemeStyles, s.auth.Enabled(), authenticated, showReturnLink}); err != nil {
 		http.Error(w, "登入頁面暫時無法使用。", http.StatusServiceUnavailable)
 		return
 	}

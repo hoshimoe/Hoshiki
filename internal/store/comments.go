@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/hoshimoe/hoshiki/internal/database"
 )
 
 var commentLink = regexp.MustCompile(`(?i)(https?\s*:|www\.|\[[^\]]*\]\s*\(|<\s*a(?:\s|>)|[a-z][a-z0-9+.-]*://)`)
@@ -452,6 +454,112 @@ func (s *Store) ModerateComments(ctx context.Context, actor string, ids []string
 		c.Status = status
 		c.Revision++
 		if err = enqueueCommentNotifications(ctx, tx, c); err != nil {
+			return nil, err
+		}
+		row.OK = true
+		results = append(results, row)
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// CommentPurgeRepository permanently removes comments. Direct replies move up
+// to the removed comment's parent (or become top-level) so the rest of the
+// thread stays connected.
+type CommentPurgeRepository interface {
+	PurgeComment(ctx context.Context, actor, id string, expected int64, key string, admin bool) error
+	PurgeComments(ctx context.Context, actor string, ids []string) ([]ActionResult, error)
+}
+
+var _ CommentPurgeRepository = (*Store)(nil)
+
+func purgeCommentTx(ctx context.Context, tx *database.Tx, actor string, c Comment) error {
+	var parent any
+	if c.ParentID != "" {
+		parent = c.ParentID
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE comments SET parent_id=? WHERE parent_id=?", parent, c.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM notification_outbox WHERE comment_id=?", c.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM legacy_comment_avatars WHERE comment_id=?", c.ID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM comments WHERE id=?", c.ID)
+	if err != nil {
+		return err
+	}
+	if affected, _ := res.RowsAffected(); affected != 1 {
+		return ErrNotFound
+	}
+	return audit(ctx, tx, actor, "comment.purge", c.ID, c.Status)
+}
+
+func (s *Store) PurgeComment(ctx context.Context, actor, id string, expected int64, key string, admin bool) error {
+	if actor == "" {
+		return ErrForbidden
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	input := struct {
+		ID       string
+		Revision int64
+	}{id, expected}
+	var done bool
+	if ok, err := replay(ctx, tx, actor, "comment.purge", key, input, &done); err != nil || ok {
+		return err
+	}
+	current, err := scanComment(tx.QueryRowContext(ctx, commentSelect+" WHERE id=?", id))
+	if err != nil {
+		return err
+	}
+	if !admin && current.MemberID != actor {
+		return ErrForbidden
+	}
+	if current.Revision != expected {
+		return ErrConflict
+	}
+	if err = purgeCommentTx(ctx, tx, actor, current); err != nil {
+		return err
+	}
+	if err = remember(ctx, tx, actor, "comment.purge", key, input, true); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) PurgeComments(ctx context.Context, actor string, ids []string) ([]ActionResult, error) {
+	if actor == "" {
+		return nil, ErrForbidden
+	}
+	if len(ids) == 0 || len(ids) > 100 {
+		return nil, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	results := make([]ActionResult, 0, len(ids))
+	for _, id := range ids {
+		row := ActionResult{ID: id}
+		c, cErr := scanComment(tx.QueryRowContext(ctx, commentSelect+" WHERE id=?", id))
+		if cErr != nil {
+			if !errors.Is(cErr, ErrNotFound) && !errors.Is(cErr, ErrInvalid) {
+				return nil, cErr
+			}
+			row.Error = cErr.Error()
+			results = append(results, row)
+			continue
+		}
+		if err = purgeCommentTx(ctx, tx, actor, c); err != nil {
 			return nil, err
 		}
 		row.OK = true

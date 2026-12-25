@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -120,18 +121,32 @@ func TestCommentWithdrawalAuthorization(t *testing.T) {
 		t.Fatal("refused withdrawals changed the comment")
 	}
 	w := site.call("DELETE", "/api/v1/comments/"+mine.ID, withdraw(mine), true)
-	if w.Code != 200 || strings.Contains(w.Body.String(), "author-owned-comment") || strings.Contains(w.Body.String(), site.members["author"]) {
-		t.Fatal("author could not withdraw, or the response kept the body or member ID", w.Code, w.Body.String())
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"deleted":true`) || strings.Contains(w.Body.String(), "author-owned-comment") || strings.Contains(w.Body.String(), site.members["author"]) {
+		t.Fatal("author could not permanently withdraw, or response leaked body/member", w.Code, w.Body.String())
+	}
+	if _, err := site.db.Comment(t.Context(), mine.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("withdrawn comment still exists in DB", err)
 	}
 	if public := site.publicComments(); strings.Contains(public, "author-owned-comment") || !strings.Contains(public, "bystander-owned-comment") {
 		t.Fatal("withdrawn comment still public, or the wrong comment withdrawn")
 	}
 	site.as("moderator")
-	if w := site.call("DELETE", "/api/v1/comments/"+theirs.ID, withdraw(theirs), true); w.Code != 200 {
-		t.Fatal("moderator could not remove a comment", w.Code, w.Body.String())
+	if w := site.call("DELETE", "/api/v1/comments/"+theirs.ID, withdraw(theirs), true); w.Code != 200 || !strings.Contains(w.Body.String(), `"deleted":true`) {
+		t.Fatal("moderator could not permanently remove a comment", w.Code, w.Body.String())
+	}
+	if _, err := site.db.Comment(t.Context(), theirs.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("moderator-deleted comment still exists in DB", err)
 	}
 	if strings.Contains(site.publicComments(), "bystander-owned-comment") {
 		t.Fatal("removed comment still public")
+	}
+	// Bulk moderation with state="deleted" permanently purges rows too.
+	extra := site.comment("author", "bulk-purge-target")
+	if w := site.call("POST", "/api/v1/admin/comments", `{"ids":["`+extra.ID+`"],"state":"deleted"}`, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatal("bulk purge failed", w.Code, w.Body.String())
+	}
+	if _, err := site.db.Comment(t.Context(), extra.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("bulk-purged comment still exists in DB", err)
 	}
 }
 

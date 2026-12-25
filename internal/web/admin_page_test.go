@@ -332,6 +332,7 @@ func TestBackendPermissionDecisions(t *testing.T) {
 		"/api/v1/admin/members/x/restriction":   store.PermissionMembersRestrict,
 		"/api/v1/admin/comments":                store.PermissionCommentsModerate,
 		"/api/v1/admin/media":                   store.PermissionMediaManage,
+		"/api/v1/admin/media/abc":               store.PermissionMediaManage,
 		"/api/v1/admin/export":                  store.PermissionDataExport,
 		"/api/v1/admin/site-layout":             store.PermissionSettingsManage,
 		"/api/v1/admin/page-options":            store.PermissionSettingsManage,

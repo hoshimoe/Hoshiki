@@ -496,7 +496,7 @@ const readingLabels = {
     newest: tr("settings_ord_newest", "最新在前"),
   },
   links_sort: {
-    order: tr("friends_sort_order", "排序權重"),
+    order: tr("friends_sort_order", "預設順序"),
     name: tr("friends_sort_name", "名稱"),
     created: tr("friends_sort_created", "加入時間"),
     category: tr("friends_sort_cat", "分類"),
@@ -594,7 +594,7 @@ function initializeConsentUI() {
       third_party_avatars: form.elements.namedItem("third_party_avatars")
         .checked,
     });
-    text(formStatus, "Cookie 選擇已更新。");
+    text(formStatus, tr("settings_cookie_saved", "Cookie 選擇已更新。"));
   });
   window.addEventListener("hoshiki:consent", (event) => {
     const allowed = event.detail.preferences;
@@ -607,8 +607,8 @@ function initializeConsentUI() {
       text(
         readingStatus,
         allowed
-          ? "閱讀偏好會自動保存。"
-          : "偏好目前只套用此頁，不會記住到下次造訪。",
+          ? tr("settings_saved_auto_full", "閱讀偏好會自動保存。")
+          : tr("settings_page_only_next", "偏好目前只套用此頁，不會記住到下次造訪。"),
       );
   });
 }
@@ -777,7 +777,7 @@ function initializeSettingsDialog() {
       await loadIdentity();
       await visitorAccountSettings();
     })().catch(() => {
-      text($("#visitor-account-status"), "設定暫時無法完整載入，閱讀偏好仍可使用。");
+      text($("#visitor-account-status"), tr("settings_acct_partial_err", "設定暫時無法完整載入，閱讀偏好仍可使用。"));
     });
     return initialization;
   }
@@ -1107,28 +1107,34 @@ async function init() {
 
 function accountCommentMessage() {
   if (identity?.global_comments_enabled === false)
-    return "網站目前未開放留言。";
-  if (identity?.comments_paused) return "網站目前暫停新增留言。";
+    return tr("comment_msg_closed", "網站目前未開放留言。");
+  if (identity?.comments_paused) return tr("comment_msg_paused", "網站目前暫停新增留言。");
   if (identity?.session_expired)
-    return "登入狀態已過期，文字與回覆對象已保留，重新登入後即可送出。";
+    return tr("comment_msg_expired", "登入狀態已過期，文字與回覆對象已保留，重新登入後即可送出。");
   if (!identity?.authenticated)
     return identity?.login_available
-      ? "登入後即可送出公開留言；未登入時仍可先填寫文字或選擇回覆對象。"
-      : "目前尚未開放留言登入。";
+      ? tr("comment_msg_signin_to_post", "登入後即可送出留言；未登入時仍可先填寫文字或選擇回覆對象。")
+      : tr("comment_msg_login_closed", "目前尚未開放留言登入。");
   if (identity.can_comment === false) {
     if (identity.restriction?.active) {
-      let message = "這個帳號目前暫停留言";
       const until = new Date(identity.restriction.until);
-      if (Number.isFinite(until.getTime()) && until.getUTCFullYear() > 1970)
-        message += "，至 " + until.toLocaleString("zh-Hant");
-      message += "。";
+      let message =
+        Number.isFinite(until.getTime()) && until.getUTCFullYear() > 1970
+          ? trf(
+              "comment_msg_restricted_until",
+              "這個帳號目前暫停留言，至 %s。",
+              until.toLocaleString(_siteI18n._lang === "zh" ? "zh-Hans" : (_siteI18n._lang || "zh-Hant")),
+            )
+          : tr("comment_msg_restricted", "這個帳號目前暫停留言。");
       if (identity.restriction.reason)
         message += " " + identity.restriction.reason;
       return message;
     }
-    return identity.can_reply ? "此帳號可以回覆現有留言。" : "這個帳號目前無法新增留言。";
+    return identity.can_reply
+      ? tr("comment_msg_reply_only", "此帳號可以回覆現有留言。")
+      : tr("comment_msg_cannot_post", "這個帳號目前無法新增留言。");
   }
-  return "已登入，可送出公開留言。";
+  return tr("comment_msg_can_post", "已登入，可送出留言。");
 }
 
 function commentSubmissionBlocked() {
@@ -1521,7 +1527,7 @@ async function comments() {
             if (
               !(await HoshikiUI.confirm({
                 title: "撤回留言",
-                message: "確定撤回這則留言？",
+                message: "確定撤回這則留言？撤回後會永久刪除。",
                 confirmLabel: "確定撤回",
                 tone: "danger",
               }))
@@ -2127,6 +2133,14 @@ async function visitorReadingSettings() {
     const policy = readingPolicy;
     const saved = permittedPreferences(policy, savedReadingPreferences());
     const control = (name) => form.elements.namedItem(name);
+    const canExternal = policy.allow_external_target_override === true;
+    const canCommentOrder =
+      new Set([policy.comment_order, ...(policy.allowed_comment_orders || [])].filter(Boolean)).size >= 2;
+    const canLinksSort =
+      new Set([policy.links_sort, ...(policy.allowed_links_sorts || [])].filter(Boolean)).size >= 2;
+    const canLinksDirection = policy.allow_links_direction_override === true;
+    const canLinksCategory = policy.allow_links_category_filter === true;
+
     const externalTarget = control("open_external_new_tab");
     if (externalTarget) {
       const curTabLabel = tr("settings_cur_tab", "目前分頁");
@@ -2138,7 +2152,7 @@ async function visitorReadingSettings() {
             "",
             trf("settings_default_fmt", "網站預設（%s）", policy.open_external_new_tab ? newTabLabel : curTabLabel),
           ],
-          ...(policy.allow_external_target_override
+          ...(canExternal
             ? [
                 ["false", curTabLabel],
                 ["true", newTabLabel],
@@ -2149,7 +2163,7 @@ async function visitorReadingSettings() {
           ? String(saved.open_external_new_tab)
           : "",
       );
-      externalTarget.disabled = !policy.allow_external_target_override;
+      externalTarget.disabled = !canExternal;
     }
     for (const name of ["comment_order", "links_sort", "links_direction"]) {
       const field = control(name);
@@ -2159,7 +2173,7 @@ async function visitorReadingSettings() {
           ? policy.allowed_comment_orders
           : name === "links_sort"
             ? policy.allowed_links_sorts
-            : policy.allow_links_direction_override
+            : canLinksDirection
               ? ["asc", "desc"]
               : [];
       settingOptions(
@@ -2170,18 +2184,12 @@ async function visitorReadingSettings() {
         ],
         saved[name] || "",
       );
-      field.disabled = values.length === 0;
-    }
-    for (const fieldName of [
-      "open_external_new_tab",
-      "comment_order",
-      "links_sort",
-      "links_direction",
-    ]) {
-      const field = control(fieldName);
-      if (!field) continue;
-      const note = form.querySelector('[data-setting-note="' + fieldName + '"]');
-      text(note, field.disabled ? "這項目前使用網站設定。" : "");
+      field.disabled =
+        name === "comment_order"
+          ? !canCommentOrder
+          : name === "links_sort"
+            ? !canLinksSort
+            : !canLinksDirection;
     }
     const category = control("links_category");
     if (category) {
@@ -2190,17 +2198,38 @@ async function visitorReadingSettings() {
         [["", tr("friends_all_cats", "所有分類")], ...(categories || []).map((name) => [name, name])],
         saved.links_category || "",
       );
-      category.disabled =
-        !policy.allow_links_category_filter || categories === null;
-      text(
-        form.querySelector('[data-setting-note="links_category"]'),
-        !policy.allow_links_category_filter
-          ? "分類篩選目前未開放。"
-          : categories === null
-            ? "分類暫時無法載入。"
-            : "",
-      );
+      category.disabled = !canLinksCategory || categories === null;
     }
+    const allowedByField = {
+      open_external_new_tab: canExternal,
+      comment_order: canCommentOrder,
+      links_sort: canLinksSort,
+      links_direction: canLinksDirection,
+      links_category: canLinksCategory,
+    };
+    for (const [fieldName, allowed] of Object.entries(allowedByField)) {
+      const field = control(fieldName);
+      if (!field) continue;
+      const label = field.closest("label");
+      if (label) label.hidden = !allowed;
+      const note = form.querySelector('[data-setting-note="' + fieldName + '"]');
+      if (note) {
+        if (fieldName === "links_category") {
+          const msg = allowed && categories === null ? tr("settings_cat_load_err", "分類暫時無法載入。") : "";
+          text(note, msg);
+          note.hidden = !msg;
+        } else {
+          text(note, "");
+          note.hidden = true;
+        }
+      }
+    }
+    for (const group of form.querySelectorAll("fieldset")) {
+      const hasVisibleField = [...group.querySelectorAll("label")].some((label) => !label.hidden);
+      group.hidden = !hasVisibleField;
+    }
+    const hasVisibleGroup = [...form.querySelectorAll("fieldset")].some((group) => !group.hidden);
+    form.hidden = !hasVisibleGroup;
   }
   try {
     await loadReadingPolicy();
@@ -2229,10 +2258,10 @@ async function visitorReadingSettings() {
       status,
       preferenceStorageAllowed()
         ? tr("settings_saved_auto", "偏好會自動保存。")
-        : "偏好目前只套用此頁。你可在 Cookie 設定中允許記住偏好。",
+        : tr("settings_page_only_hint", "偏好目前只套用此頁。你可在 Cookie 設定中允許記住偏好。"),
     );
   } catch (error) {
-    text(status, "閱讀設定暫時無法載入。" + error.message);
+    text(status, tr("settings_load_err", "閱讀設定暫時無法載入。") + error.message);
     reset.disabled = true;
     return;
   }
@@ -2247,10 +2276,10 @@ async function visitorReadingSettings() {
       text(
         status,
         stored
-          ? "閱讀偏好已保存。"
+          ? tr("settings_saved_now", "閱讀偏好已保存。")
           : preferenceStorageAllowed()
-            ? "已套用於此頁，瀏覽器未允許保存偏好。"
-            : "已套用於此頁。允許記住偏好後，可在下次使用。",
+            ? tr("settings_applied_no_storage", "已套用於此頁，瀏覽器未允許保存偏好。")
+            : tr("settings_applied_allow_cookie", "已套用於此頁。允許記住偏好後，可在下次使用。"),
       );
     } catch (error) {
       text(status, error.message);
@@ -2267,7 +2296,9 @@ async function visitorReadingSettings() {
       announceReadingPreferences();
       text(
         status,
-        stored ? "已恢復網站預設。" : "此頁已恢復網站預設，瀏覽器未允許保存。",
+        stored
+          ? tr("settings_reset_done", "已恢復網站預設。")
+          : tr("settings_reset_page_only", "此頁已恢復網站預設，瀏覽器未允許保存。"),
       );
     } catch (error) {
       text(status, error.message);
@@ -2288,10 +2319,10 @@ async function visitorAccountSettings() {
     text(
       status,
       identity.unavailable
-        ? "目前無法確認登入狀態，閱讀偏好仍可使用。"
+        ? tr("settings_acct_unavail", "目前無法確認登入狀態，閱讀偏好仍可使用。")
         : identity.login_available
-          ? "登入後可在帳號頁查看角色、留言權限、頭像與回覆通知信箱。"
-          : "目前尚未開放帳號登入，閱讀偏好仍可使用。",
+          ? tr("settings_acct_signin_desc", "登入後可在帳號頁查看角色、留言權限、頭像與回覆通知信箱。")
+          : tr("settings_acct_closed", "目前尚未開放帳號登入，閱讀偏好仍可使用。"),
     );
     if (identity.login_available) {
       const login = document.createElement("a");
@@ -2301,12 +2332,12 @@ async function visitorAccountSettings() {
         new URLSearchParams({
           return: location.pathname + location.search + location.hash,
         });
-      login.textContent = "登入";
+      login.textContent = tr("settings_acct_login", "登入");
       actions.append(login);
       const accountLink = document.createElement("a");
       accountLink.className = "button secondary";
       accountLink.href = "/account";
-      accountLink.textContent = "前往帳號頁";
+      accountLink.textContent = tr("settings_acct_goto", "前往帳號頁");
       actions.append(accountLink);
     }
     return;
@@ -2319,30 +2350,28 @@ async function visitorAccountSettings() {
   const info = document.createElement("div");
   info.className = "visitor-account-info";
   const name = document.createElement("strong");
-  name.textContent = identity.display_name || "已登入帳號";
+  name.textContent = identity.display_name || tr("settings_acct_default_name", "已登入帳號");
   const roles = document.createElement("span");
   roles.className = "muted";
   roles.textContent = Array.isArray(identity.role_names) && identity.role_names.length
     ? identity.role_names.join(" · ")
-    : "一般成員";
+    : tr("settings_acct_member_role", "一般成員");
   info.append(name, roles);
   summary.append(info);
   preferences.append(summary);
   text(
     status,
-    "已登入 " +
-      (identity.display_name || "此帳號") +
-      "。" +
+    trf("settings_acct_signed_in_as", "已登入 %s。", identity.display_name || tr("settings_acct_this_acct", "此帳號")) +
       accountCommentMessage(),
   );
   const manage = document.createElement("a");
   manage.href = "/account";
   manage.className = "button";
-  manage.textContent = "管理帳號與通知";
+  manage.textContent = tr("settings_acct_manage", "管理帳號與通知");
   actions.append(manage);
   for (const [permission, href, label] of [
-    ["admin.access", "/admin", "進入後臺"],
-    ["entries.create", hasPermission("admin.access") ? "/admin#/entries/new/post" : "/write", "發表文章"],
+    ["admin.access", "/admin", tr("settings_acct_admin", "進入後臺")],
+    ["entries.create", hasPermission("admin.access") ? "/admin#/entries/new/post" : "/write", tr("settings_acct_write", "發表文章")],
   ]) {
     if (hasPermission(permission)) {
       const link = document.createElement("a");
@@ -2354,7 +2383,7 @@ async function visitorAccountSettings() {
   }
   actions.append(
     button(
-      "登出",
+      tr("settings_acct_logout", "登出"),
       async () => {
         try {
           await signOut(location.pathname + location.search + location.hash);

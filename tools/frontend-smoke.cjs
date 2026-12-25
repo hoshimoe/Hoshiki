@@ -842,13 +842,32 @@ async function testVisitorReadingPolicy() {
   );
   assert.deepEqual(saved, {});
   assert.equal(control("open_external_new_tab").disabled, true);
+  assert.equal(control("open_external_new_tab").closest("label").hidden, true);
+  assert.equal(control("links_sort").closest("label").hidden, true);
   assert.equal(control("links_category").disabled, true);
+  assert.equal(control("links_category").closest("label").hidden, true);
+  assert.equal(control("comment_order").closest("label").hidden, false);
+  assert.equal(control("links_direction").closest("label").hidden, false);
+  assert.equal(form.hidden, false);
   assert.equal(
     [...control("links_sort").options].some(
       (entry) => entry.value === "random",
     ),
     false,
   );
+  policy = fixtureReadingPolicy({
+    allow_external_target_override: false,
+    allowed_comment_orders: ["oldest"],
+    allowed_links_sorts: ["name"],
+    allow_links_direction_override: false,
+    allow_links_category_filter: false,
+  });
+  w.document.querySelector("#visitor-settings-reset").click();
+  await settle();
+  for (const group of form.querySelectorAll("fieldset")) {
+    assert.equal(group.hidden, true);
+  }
+  assert.equal(form.hidden, true);
   assert.equal(avatarRequests, 0);
   assert.ok(
     w.document.querySelector('#visitor-account-actions a[href^="/login"]'),

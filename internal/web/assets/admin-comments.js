@@ -564,9 +564,11 @@
       if (
         (state === "deleted" || ids.length > 1) &&
         !(await Admin.confirm({
-          title: state === "deleted" ? "刪除留言" : "批次更新留言",
-          message: "確定將 " + ids.length + " 則留言設為" + WORDS[state] + "？",
-          confirmLabel: state === "deleted" ? "確定刪除" : "確定套用",
+          title: state === "deleted" ? "永久刪除留言" : "批次更新留言",
+          message: state === "deleted"
+            ? "確定永久刪除 " + ids.length + " 則留言？刪除後無法復原，回覆會改掛到上一層。"
+            : "確定將 " + ids.length + " 則留言設為" + WORDS[state] + "？",
+          confirmLabel: state === "deleted" ? "永久刪除" : "確定套用",
           tone: state === "deleted" ? "danger" : "warning",
         }))
       ) return;
@@ -581,7 +583,10 @@
         await load(currentPage, { quiet: true });
         mutating = false;
         syncControls();
-        report(failed ? failed + " 則留言處理失敗，請重新核對。" : "留言已更新。", failed ? "error" : "success");
+        const doneMessage = state === "deleted"
+          ? "已永久刪除 " + (ids.length - failed) + " 則留言。"
+          : "留言已更新。";
+        report(failed ? failed + " 則留言處理失敗，請重新核對。" : doneMessage, failed ? "error" : "success");
         focusAround(index);
       } catch (error) {
         report(errorText(error), "error");

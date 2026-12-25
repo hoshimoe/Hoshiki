@@ -2,16 +2,20 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -426,6 +430,71 @@ func (s *Server) assignMediaGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request) {
+	i := s.identity(w, r, true, true)
+	if i == nil {
+		return
+	}
+	if !permitted(i, "media.manage") {
+		s.fail(w, r, 403, "forbidden")
+		return
+	}
+	repo, ok := s.db.(store.MediaDeletionRepository)
+	if !ok {
+		s.fail(w, r, 503, "storage_unavailable")
+		return
+	}
+	id := r.PathValue("id")
+	m, err := repo.DeleteMedia(r.Context(), i.MemberID, id, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		var inUse *store.MediaInUseError
+		if errors.As(err, &inUse) {
+			parts := []string{}
+			u := inUse.Usage
+			if u.Entries > 0 {
+				parts = append(parts, fmt.Sprintf("%d 篇文章／頁面", u.Entries))
+			}
+			if u.Emotes > 0 {
+				parts = append(parts, fmt.Sprintf("%d 個貼圖（請在貼圖管理刪除）", u.Emotes))
+			}
+			if u.DefaultCover {
+				parts = append(parts, "預設封面")
+			}
+			if u.Settings > 0 {
+				parts = append(parts, fmt.Sprintf("%d 處網站設定", u.Settings))
+			}
+			if u.Modules > 0 {
+				parts = append(parts, fmt.Sprintf("%d 筆模組資料", u.Modules))
+			}
+			reqID := make([]byte, 8)
+			_, _ = rand.Read(reqID)
+			jsonResponse(w, http.StatusConflict, map[string]any{
+				"error": map[string]any{
+					"code":       "hoshiki.media_in_use",
+					"message":    "這個檔案仍在使用中，無法刪除：" + strings.Join(parts, "、"),
+					"usage":      u,
+					"request_id": hex.EncodeToString(reqID),
+					"retryable":  false,
+				},
+			})
+			return
+		}
+		s.failure(w, r, err)
+		return
+	}
+	if err = s.blobs.Delete(r.Context(), m.StorageKey); err != nil {
+		slog.Error("media blob delete failed", "id", m.ID, "error", err)
+	}
+	thumbDir := filepath.Join(s.cfg.MediaDir, ".thumbnails")
+	for _, width := range thumbnailWidths {
+		target := filepath.Join(thumbDir, thumbnailKey(m, width)+".image")
+		if rmErr := os.Remove(target); rmErr != nil && !os.IsNotExist(rmErr) {
+			slog.Error("media thumbnail delete failed", "id", m.ID, "width", width, "error", rmErr)
+		}
+	}
+	jsonResponse(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
 
 func (s *Server) saveUploadedMedia(ctx context.Context, actor string, m store.Media, key string) (store.Media, error) {

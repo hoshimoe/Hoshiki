@@ -76,7 +76,10 @@
     <button type="button" role="menuitemradio" data-color-option="dark" aria-checked="false" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg><span>夜間</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
     <button type="button" role="menuitemradio" data-color-option="auto" aria-checked="true" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="glyph-fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg><span>跟隨系統</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
     <div class="appearance-blooms" data-appearance-blooms>
-      <span class="appearance-blooms-title">主題花色</span>
+      <div class="appearance-blooms-head">
+        <span class="appearance-blooms-title">主題花色</span>
+        <button type="button" class="bloom-random-switch" role="switch" data-bloom-random aria-checked="false" aria-label="每次造訪隨機花色" title="每次造訪隨機花色"><span class="bloom-random-label">隨機</span><span class="bloom-random-track" aria-hidden="true"><span class="bloom-random-thumb"></span></span></button>
+      </div>
       <div class="bloom-swatches" role="radiogroup" aria-label="主題花色">
         <button type="button" class="bloom-swatch" role="radio" data-bloom-option="astral" data-bloom-label="星穹" aria-label="星穹花色" aria-checked="false" title="星穹"></button>
         <button type="button" class="bloom-swatch" role="radio" data-bloom-option="lilac" data-bloom-label="暮紫" aria-label="暮紫花色" aria-checked="false" title="暮紫"></button>
@@ -434,7 +437,6 @@
       <button type="button" class="hk-tab" data-status="published" aria-pressed="false">公開</button>
       <button type="button" class="hk-tab" data-status="hidden" aria-pressed="false">隱藏</button>
       <button type="button" class="hk-tab" data-status="spam" aria-pressed="false">垃圾留言</button>
-      <button type="button" class="hk-tab" data-status="deleted" aria-pressed="false">已刪除</button>
     </div>
   </div>
   <form id="admin-comment-filters" class="hk-filters" role="search" aria-label="搜尋留言" data-collapsed="true">
@@ -679,7 +681,7 @@
           <label class="hk-field"><span class="hk-field__label">名稱</span><input class="hk-input" name="name" required maxlength="400" autocomplete="off"></label>
           <label class="hk-field"><span class="hk-field__label">網站網址</span><input class="hk-input" name="url" type="url" required maxlength="4096" placeholder="https://example.com"></label>
           <label class="hk-field"><span class="hk-field__label">分類</span><input class="hk-input" name="category" maxlength="400" list="admin-link-categories" autocomplete="off"></label>
-          <label class="hk-field"><span class="hk-field__label">排序權重（數值越小越靠前）</span><input class="hk-input" name="sort_order" type="number" step="1" value="0"></label>
+          <label class="hk-field"><span class="hk-field__label">排列順序（數值越小越靠前）</span><input class="hk-input" name="sort_order" type="number" step="1" value="0"></label>
         </div>
         <datalist id="admin-link-categories"></datalist>
         <label class="hk-field"><span class="hk-field__label">介紹</span><textarea class="hk-textarea" name="description" rows="3" maxlength="16000"></textarea></label>
@@ -725,11 +727,11 @@
     <div class="hk-card__body hk-stack">
       <div class="hk-form-grid">
         <label class="hk-field"><span class="hk-field__label">每頁數量</span><input class="hk-input" name="links_page_size" type="number" min="1" max="100" step="1" value="24"></label>
-        <label class="hk-field"><span class="hk-field__label">預設排序</span><select class="hk-select" name="links_sort"><option value="order">排序權重</option><option value="name">名稱</option><option value="created">加入時間</option><option value="category">分類</option><option value="random">隨機</option></select></label>
-        <label class="hk-field"><span class="hk-field__label">預設順序</span><select class="hk-select" name="links_direction"><option value="asc">升序</option><option value="desc">降序</option></select></label>
+        <label class="hk-field"><span class="hk-field__label">預設排序</span><select class="hk-select" name="links_sort"><option value="order">預設順序</option><option value="name">名稱</option><option value="created">加入時間</option><option value="category">分類</option><option value="random">隨機</option></select></label>
+        <label class="hk-field"><span class="hk-field__label">預設方向</span><select class="hk-select" name="links_direction"><option value="asc">升序</option><option value="desc">降序</option></select></label>
       </div>
       <fieldset class="hk-fieldset"><legend class="hk-legend">訪客可選排序</legend>
-        <div class="hk-checks"><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="order"><span>排序權重</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="name"><span>名稱</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="created"><span>加入時間</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="category"><span>分類</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="random"><span>隨機</span></label></div>
+        <div class="hk-checks"><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="order"><span>預設順序</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="name"><span>名稱</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="created"><span>加入時間</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="category"><span>分類</span></label><label class="hk-check"><input type="checkbox" name="allowed_links_sorts" value="random"><span>隨機</span></label></div>
       </fieldset>
       <label class="hk-check"><input type="checkbox" name="allow_links_direction_override"><span>允許訪客選擇升序或降序</span></label>
       <label class="hk-check"><input type="checkbox" name="allow_links_category_filter"><span>允許依分類篩選</span></label>
@@ -912,7 +914,7 @@
             <input class="hk-input" name="default_category" maxlength="120" placeholder="friend">
           </label>
           <label class="hk-field">
-            <span class="hk-field__label">預設排序權重</span>
+            <span class="hk-field__label">預設排列順序</span>
             <input class="hk-input" name="default_sort_order" type="number" step="1" min="-100000" max="100000" value="100">
           </label>
           <label class="hk-field">
@@ -1332,7 +1334,7 @@
             </select>
           </label>
           <label class="hk-field">
-            <span class="hk-field__label">排序權重</span>
+            <span class="hk-field__label">排列順序</span>
             <input class="hk-input" name="sort_order" type="number" step="1" value="0">
           </label>
         </div>

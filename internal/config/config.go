@@ -27,7 +27,8 @@ type OIDC struct {
 	ClientID string   `yaml:"client_id"`
 	Scopes   []string `yaml:"scopes"`
 	// DisplayName names the identity provider on the sign-in page, for example
-	// "Hoshi ID". Without it the page uses generic sign-in wording.
+	// "Hoshi ID". Without it the page falls back to the issuer hostname, or
+	// generic wording when no issuer is configured.
 	DisplayName string `yaml:"display_name"`
 }
 

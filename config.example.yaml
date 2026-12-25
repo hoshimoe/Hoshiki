@@ -39,8 +39,8 @@ oidc:
   issuer: ""
   client_id: ""
   scopes: [openid, profile, email, offline_access]
-  # Provider name shown on the sign-in page, e.g. "Example ID". Leave empty for
-  # generic wording.
+  # Provider name shown on the sign-in page, e.g. "Example ID". Leave empty to
+  # fall back to the issuer hostname (or generic wording if issuer is empty).
   display_name: ""
 # Sign-in lifetime: ends after this long without activity (max 43200 = 30 days)
 # or at the absolute limit (max 2160 hours = 90 days), whichever comes first.

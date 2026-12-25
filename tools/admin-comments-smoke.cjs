@@ -111,11 +111,14 @@ function install(api, world) {
   api.on("POST", "/api/v1/admin/comments", (request) => {
     world.moderated.push(request.body);
     const results = request.body.ids.map((id) => {
-      const row = world.comments.find((candidate) => candidate.id === id);
-      if (!row) return { id, ok: false, error: "not found" };
-      row.status = request.body.state;
-      row.revision++;
-      if (row.status === "deleted") row.body = "";
+      const idx = world.comments.findIndex((candidate) => candidate.id === id);
+      if (idx < 0) return { id, ok: false, error: "not found" };
+      if (request.body.state === "deleted") {
+        world.comments.splice(idx, 1);
+      } else {
+        world.comments[idx].status = request.body.state;
+        world.comments[idx].revision++;
+      }
       return { id, ok: true };
     });
     return { results };
@@ -750,14 +753,14 @@ async function testConfirmationOnlyForDeletionAndBulkChanges() {
   h.dialogs.answers.push(false);
   h.click(action(rowOf(h, "c1"), "deleted"));
   await h.settle();
-  assert.deepEqual(h.dialogs.confirms, ["確定將 1 則留言設為刪除？"]);
+  assert.deepEqual(h.dialogs.confirms, ["確定永久刪除 1 則留言？刪除後無法復原，回覆會改掛到上一層。"]);
   assert.equal(world.moderated.length, 3);
   assert.equal(rowOf(h, "c1").dataset.status, "spam");
   h.click(action(rowOf(h, "c1"), "deleted"));
   await h.settle();
   assert.equal(confirms(), 2);
   assert.deepEqual(world.moderated.at(-1), { ids: ["c1"], state: "deleted" });
-  assert.equal(rowOf(h, "c1").dataset.status, "deleted");
+  assert.equal(rowOf(h, "c1"), null, "deleted comment row is removed");
 
   // A bulk change asks even for a reversible state ...
   h.click(rowOf(h, "c2").querySelector(".hk-comment__select"));
@@ -780,7 +783,7 @@ async function testConfirmationOnlyForDeletionAndBulkChanges() {
   h.dialogs.answers.push(false);
   h.click('[data-bulk-state="deleted"]');
   await h.settle();
-  assert.equal(h.dialogs.confirms.at(-1), "確定將 1 則留言設為刪除？");
+  assert.equal(h.dialogs.confirms.at(-1), "確定永久刪除 1 則留言？刪除後無法復原，回覆會改掛到上一層。");
   assert.equal(world.moderated.at(-1).state, "hidden", "declined: nothing was sent");
   h.close();
 }
@@ -1559,7 +1562,7 @@ async function testPolicyStripSeparatorsAreDecorative() {
 async function testPressedChipIsRevealedInAScrollingRow() {
   const h = await openList(makeWorld());
   const group = h.$("[data-comment-status-tabs]");
-  const [all, pending, , , , deleted] = [...group.querySelectorAll(".hk-tab")];
+  const [all, pending, , , lastChip] = [...group.querySelectorAll(".hk-tab")];
   const place = (node, left, right) => { node.getBoundingClientRect = () => ({ left, right, top: 0, bottom: 36, width: right - left, height: 36 }); };
   Object.defineProperty(group, "scrollWidth", { configurable: true, value: 420 });
   Object.defineProperty(group, "clientWidth", { configurable: true, value: 390 });
@@ -1567,7 +1570,7 @@ async function testPressedChipIsRevealedInAScrollingRow() {
   group.scrollLeft = 0;
   const press = (chip) => { for (const node of group.querySelectorAll(".hk-tab")) node.setAttribute("aria-pressed", String(node === chip)); };
 
-  press(deleted); place(deleted, 340, 407);
+  press(lastChip); place(lastChip, 340, 407);
   h.w.HoshikiAdmin.revealPressed(group);
   assert.equal(group.scrollLeft, 33, "the last chip is brought fully in, with a margin");
   press(pending); place(pending, 71, 138);
@@ -1578,8 +1581,8 @@ async function testPressedChipIsRevealedInAScrollingRow() {
   assert.equal(group.scrollLeft, 74, "a chip cut off at the start scrolls back, with a margin");
   // The keyboard reaching a chip the browser left half hidden scrolls it fully in;
   // a visible chip, or focus outside any chip row, leaves the row alone.
-  place(deleted, 340, 407); group.scrollLeft = 0;
-  deleted.dispatchEvent(new h.w.FocusEvent("focusin", { bubbles: true }));
+  place(lastChip, 340, 407); group.scrollLeft = 0;
+  lastChip.dispatchEvent(new h.w.FocusEvent("focusin", { bubbles: true }));
   assert.equal(group.scrollLeft, 33);
   place(pending, 71, 138); group.scrollLeft = 5;
   pending.dispatchEvent(new h.w.FocusEvent("focusin", { bubbles: true }));
@@ -1587,7 +1590,7 @@ async function testPressedChipIsRevealedInAScrollingRow() {
   h.$("#load-moderation").dispatchEvent(new h.w.FocusEvent("focusin", { bubbles: true }));
   // A row that does not overflow, or without a pressed chip, is never touched.
   Object.defineProperty(group, "scrollWidth", { configurable: true, value: 390 });
-  group.scrollLeft = 7; press(deleted); h.w.HoshikiAdmin.revealPressed(group);
+  group.scrollLeft = 7; press(lastChip); h.w.HoshikiAdmin.revealPressed(group);
   assert.equal(group.scrollLeft, 7);
   h.w.HoshikiAdmin.revealPressed(null);
   h.assertNoErrors();

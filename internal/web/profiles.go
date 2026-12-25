@@ -342,8 +342,9 @@ func (s *Server) memberProfile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		view.PostsPage = postPage
+		desiredLang, _ := preferredLanguage(r)
 		for _, entry := range entries {
-			ev := s.entryView(entry)
+			ev := s.entryViewForLang(entry, desiredLang)
 			if !ev.ExplicitCover && reading.DefaultCoverMediaID != "" {
 				ev.CoverURL = "/media/" + reading.DefaultCoverMediaID + "/cover"
 			}

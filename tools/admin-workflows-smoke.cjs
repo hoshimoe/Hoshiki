@@ -593,4 +593,29 @@ async function themeFailureAndDefaultCoverSelection() {
   } finally { h.close(); }
 }
 
-run({ mediaPagingFiltersUploadAndSafeLinks, severalFilesUploadOneByOneWithProgressAndOneSummary, oversizeFilesAreSkippedAndServerErrorsDoNotStopTheBatch, droppedFilesUploadAtOnceAndOtherDragsAreLeftAlone, anEndedSessionStopsTheBatchAndSaysSo, friendsCRUDConflictsAndUnknownOutcomeRetry, friendExpiredSessionOffersAnAccessibleReturn, settingsCardsRetryKeepScopesAndDirtyInput, layoutValidationOrderingConflictAndPageReferences, roleValidationCASAndConflictPreservesDraft, permissionsAreRowsInCategoriesAndRolesAreColumns, aNewRoleIsEditableAndTheMatrixFollowsIt, unknownPermissionsAndArbitraryRoleIDsRoundTrip, removingRoleColumnsAndSavingAnEmptyPolicy, matrixGuardsDefaultsAndSavingState, modulePermissionsAndDormantGrantsInTheMatrix, themeFailureAndDefaultCoverSelection });
+async function mediaDeleteRemovesTileAndReportsInUse() {
+  let rows = [media(1), media(2)];
+  const h = await boot({ classic: true, hash: "#/media/library", routes(api) {
+    api.on("GET", "/api/v1/admin/media", () => ({ items: rows, total: rows.length, page: 1, limit: 24 }));
+    api.on("DELETE", "/api/v1/admin/media/:id", (_r, p) => {
+      if (p.id === "m1") return failure(409, "這個檔案仍在使用中，無法刪除：1 篇文章／頁面", "media_in_use");
+      rows = rows.filter(item => item.id !== p.id);
+      return { deleted: true, id: p.id };
+    });
+  } });
+  try {
+    assert.equal(h.$$("#admin-media-items [data-media-id]").length, 2);
+    const tile1 = h.$('#admin-media-items [data-media-id="m1"]');
+    h.click(button(tile1, "刪除")); await settle();
+    assert.equal(h.toasts().some(t => t.includes("仍在使用中")), true, "409 in-use message shown");
+    assert.equal(h.$$("#admin-media-items [data-media-id]").length, 2, "in-use tile remains");
+    const tile2 = h.$('#admin-media-items [data-media-id="m2"]');
+    h.click(button(tile2, "刪除")); await settle();
+    assert.deepEqual(h.$$("#admin-media-items [data-media-id]").map(n => n.dataset.mediaId), ["m1"]);
+    assert.equal(h.toasts().some(t => t.includes("已刪除「Media 2」")), true);
+    h.assertNoErrors();
+    h.api.assertNoUnexpected();
+  } finally { h.close(); }
+}
+
+run({ mediaPagingFiltersUploadAndSafeLinks, mediaDeleteRemovesTileAndReportsInUse, severalFilesUploadOneByOneWithProgressAndOneSummary, oversizeFilesAreSkippedAndServerErrorsDoNotStopTheBatch, droppedFilesUploadAtOnceAndOtherDragsAreLeftAlone, anEndedSessionStopsTheBatchAndSaysSo, friendsCRUDConflictsAndUnknownOutcomeRetry, friendExpiredSessionOffersAnAccessibleReturn, settingsCardsRetryKeepScopesAndDirtyInput, layoutValidationOrderingConflictAndPageReferences, roleValidationCASAndConflictPreservesDraft, permissionsAreRowsInCategoriesAndRolesAreColumns, aNewRoleIsEditableAndTheMatrixFollowsIt, unknownPermissionsAndArbitraryRoleIDsRoundTrip, removingRoleColumnsAndSavingAnEmptyPolicy, matrixGuardsDefaultsAndSavingState, modulePermissionsAndDormantGrantsInTheMatrix, themeFailureAndDefaultCoverSelection });

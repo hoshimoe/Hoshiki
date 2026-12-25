@@ -97,6 +97,14 @@
   text-decoration-color: currentColor;
 }
 
+.admin-signin-note {
+  margin: 1rem 0 0;
+  color: var(--ink-3);
+  font-size: 0.85rem;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
 .admin-signin-home {
   display: inline-flex;
   align-items: center;

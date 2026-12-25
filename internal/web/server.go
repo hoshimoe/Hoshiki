@@ -358,6 +358,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("PUT /api/v1/admin/comment-policy", s.commentPolicy)
 	s.mux.HandleFunc("POST /api/v1/admin/media", s.upload)
 	s.mux.HandleFunc("GET /api/v1/admin/media", s.mediaList)
+	s.mux.HandleFunc("DELETE /api/v1/admin/media/{id}", s.deleteMedia)
 	s.mux.HandleFunc("PUT /api/v1/admin/media/group", s.assignMediaGroup)
 	s.mux.HandleFunc("GET /api/v1/admin/media-groups", s.mediaGroups)
 	s.mux.HandleFunc("POST /api/v1/admin/media-groups", s.mediaGroups)

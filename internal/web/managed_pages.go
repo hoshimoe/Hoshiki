@@ -274,11 +274,13 @@ func (s *Server) populatePageCollections(r *http.Request, p *page) error {
 			return err
 		}
 		zone, _ := time.LoadLocation(s.cfg.Timezone)
+		desiredLang, _ := preferredLanguage(r)
 		for _, entry := range entries {
 			if p.PageKind == "archive" {
-				p.Entries = append(p.Entries, entryView{Entry: entry, URL: entryURL(entry), Date: entry.PublishedAt.In(zone).Format("2006.01.02")})
+				localized, _, _, _ := localizeEntry(entry, entryURL(entry), desiredLang)
+				p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURL(localized), Date: localized.PublishedAt.In(zone).Format("2006.01.02")})
 			} else {
-				p.Entries = append(p.Entries, s.entryView(entry))
+				p.Entries = append(p.Entries, s.entryViewForLang(entry, desiredLang))
 			}
 		}
 	}

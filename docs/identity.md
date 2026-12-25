@@ -18,7 +18,7 @@ HTTP 與內容模組依賴公開的 `github.com/hoshimoe/hoshiki/identity.Servic
 
 平台由設定中的 provider namespace／subject 綁定判斷管理員權限。替代 adapter 回傳的角色旗標無法自行授予管理權限。識別與權限分開，顯示名稱和 Email 不作身分主鍵。
 
-登入頁位於 `/login`，以原生導覽連結進入既有 OIDC 流程，不需要 JavaScript。設定 `oidc.display_name`（例如 `Hoshi ID`）時連結顯示「使用 Hoshi ID 登入」，未設定時使用通用文案「前往登入」。一般登入預設完成後前往 `/settings`；`/login?return=...` 可帶回站內原頁與段落。外部網址、協定相對網址及無效路徑不會成為登入目的地，登入頁與驗證端點也不會成為循環返回目標。Hoshiki 不收取或保存登入密碼。
+登入頁位於 `/login`，以原生導覽連結進入既有 OIDC 流程，不需要 JavaScript。設定 `oidc.display_name`（例如 `Hoshi ID`）時按鈕顯示「前往 Hoshi ID 登入」，並於按鈕下方說明「本站使用 Hoshi ID 提供身分認證服務，您即將前往 Hoshi ID 登入與註冊。」；未設定時改用 `oidc.issuer` 主機名稱，若皆未設定則使用通用文案「前往登入」。一般登入預設完成後前往 `/settings`；`/login?return=...` 可帶回站內原頁與段落。外部網址、協定相對網址及無效路徑不會成為登入目的地，登入頁與驗證端點也不會成為循環返回目標。Hoshiki 不收取或保存登入密碼。
 
 
 取消或未完成 OIDC 驗證時返回 `/login`，只保留安全的站內目的地與通用重試訊息，不呈現供應者的錯誤描述或帳號細節。登入頁使用 `noindex`、`private, no-store` 和 `no-referrer`，不載入第三方統計。未設定 OIDC 時登入頁顯示暫未開放，仍不揭露管理入口。

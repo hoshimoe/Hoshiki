@@ -406,6 +406,38 @@ async function revokedCookieBlocksReadingWritesBeforeStorageDelivery() {
   } finally { browser.closeAll(); }
 }
 
+async function randomBloomCookiePersistsAcrossVisitsAndClearsOnChoiceOrRevoke() {
+  const blooms = ["astral", "lilac", "rose", "sky", "peach", "mint"];
+  const browser = new Browser({ preferences: true, mode: "light" });
+  try {
+    const front = browser.open("/");
+    const toggle = front.document.querySelector("[data-bloom-random]");
+    assert.ok(toggle, "random bloom switch must exist");
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-checked"), "true");
+    assert.ok(front.document.cookie.includes("hoshiki.bloom_random=1"), "cookie must be written when enabled");
+    assert.ok(blooms.includes(front.document.documentElement.dataset.bloom), "random bloom must pick a valid palette");
+    assert.equal(browser.values.has(bloomKey), false, "random mode must not overwrite fixed bloom in localStorage");
+
+    const next = browser.open("/");
+    assert.equal(next.document.querySelector("[data-bloom-random]").getAttribute("aria-checked"), "true");
+    assert.ok(blooms.includes(next.document.documentElement.dataset.bloom));
+    assert.equal(browser.values.has(bloomKey), false);
+
+    next.document.querySelector('[data-bloom-option="sky"]').click();
+    assert.equal(next.document.querySelector("[data-bloom-random]").getAttribute("aria-checked"), "false");
+    assert.equal(next.document.cookie.includes("hoshiki.bloom_random=1"), false, "manual swatch must clear random cookie");
+    assert.equal(browser.values.get(bloomKey), "sky");
+
+    next.document.querySelector("[data-bloom-random]").click();
+    assert.ok(next.document.cookie.includes("hoshiki.bloom_random=1"));
+    next.HoshikiConsent.update({ preferences: false });
+    assert.equal(next.document.cookie.includes("hoshiki.bloom_random=1"), false, "revoking consent must clear random cookie");
+    await settle();
+  } finally { browser.closeAll(); }
+}
+
 (async () => {
   console.log("Appearance sources: " + (baseline ? `git:${baselineRevision}` : "working tree"));
   const tests = [
@@ -420,6 +452,7 @@ async function revokedCookieBlocksReadingWritesBeforeStorageDelivery() {
     remoteConsentGrantDoesNotOverwriteReadingPreferences,
     revokedCookieBlocksAppearanceWritesBeforeStorageDelivery,
     revokedCookieBlocksReadingWritesBeforeStorageDelivery,
+    randomBloomCookiePersistsAcrossVisitsAndClearsOnChoiceOrRevoke,
   ];
   let failures = 0;
   for (const test of tests) {

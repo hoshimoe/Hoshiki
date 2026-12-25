@@ -44,7 +44,7 @@ func TestAdminSignInNavigationAndCallbackRetry(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatal("configured OIDC entry unavailable", pathname, w.Code)
 		}
-		for _, marker := range []string{`id="hoshi-id-login"`, `href="/auth/login?return=%2Fsettings"`, `class="button admin-signin-button"`, `id="hoshi-id-login-button"`, `前往登入`, `使用身分提供者的帳號繼續。`} {
+		for _, marker := range []string{`id="hoshi-id-login"`, `href="/auth/login?return=%2Fsettings"`, `class="button admin-signin-button"`, `id="hoshi-id-login-button"`, `id="admin-signin-note"`, `前往登入`, `使用外部帳號繼續。`} {
 			if !strings.Contains(w.Body.String(), marker) {
 				t.Fatal("native sign-in control missing", marker)
 			}
@@ -67,10 +67,16 @@ func TestAdminSignInNavigationAndCallbackRetry(t *testing.T) {
 	}
 	s.cfg.OIDC.DisplayName = "Example <ID>"
 	body := request(s, "GET", "/login", "").Body.String()
-	if !strings.Contains(body, "使用 Example &lt;ID&gt; 登入") || !strings.Contains(body, "使用 Example &lt;ID&gt; 帳號繼續。") || strings.Contains(body, "Example <ID>") {
+	if !strings.Contains(body, "前往 Example &lt;ID&gt; 登入") || !strings.Contains(body, "使用 Example &lt;ID&gt; 帳號繼續。") || !strings.Contains(body, "本站使用 Example &lt;ID&gt; 提供身分認證服務，您即將前往 Example &lt;ID&gt; 登入與註冊。") || strings.Contains(body, "Example <ID>") {
 		t.Fatal("configured provider name missing or unescaped on the sign-in page")
 	}
 	s.cfg.OIDC.DisplayName = ""
+	origIssuer := s.cfg.OIDC.Issuer
+	s.cfg.OIDC.Issuer = "https://id.example.invalid/realms/x"
+	if hostBody := request(s, "GET", "/login", "").Body.String(); !strings.Contains(hostBody, "前往 id.example.invalid 登入") {
+		t.Fatal("issuer hostname fallback missing on the sign-in page")
+	}
+	s.cfg.OIDC.Issuer = origIssuer
 	if w := request(s, "GET", "/login?login=cancelled", ""); !strings.Contains(w.Body.String(), "已取消登入") {
 		t.Fatal("cancelled callback lacks retry guidance")
 	}
@@ -128,13 +134,13 @@ func TestLoginPageHasOnePrimaryAction(t *testing.T) {
 	target := url.QueryEscape("/archives/post/")
 
 	body := request(s, "GET", "/login?return="+target, "").Body.String()
-	if strings.Count(body, primary) != 1 || !strings.Contains(body, `<a class="button admin-signin-button" id="hoshi-id-login-button" href="/auth/login?return=%2Farchives%2Fpost%2F">前往登入</a>`) || !strings.Contains(body, `<a class="admin-signin-home" href="/archives/post/">返回原本頁面</a>`) || strings.Contains(body, "admin-signin-secondary") || strings.Contains(body, "你已登入") {
-		t.Fatal("signed out: exactly one primary action, the sign-in link, and return link expected")
+	if strings.Count(body, primary) != 1 || !strings.Contains(body, `<a class="button admin-signin-button" id="hoshi-id-login-button" href="/auth/login?return=%2Farchives%2Fpost%2F" aria-describedby="admin-signin-note">前往登入</a>`) || !strings.Contains(body, `<a class="admin-signin-home" href="/archives/post/">返回原本頁面</a>`) || strings.Contains(body, "回到網站") || strings.Contains(body, "admin-signin-secondary") || strings.Contains(body, "你已登入") {
+		t.Fatal("signed out: exactly one primary action, the sign-in link, and return link without redundant home link expected")
 	}
 
 	defaultBody := request(s, "GET", "/login", "").Body.String()
-	if strings.Contains(defaultBody, "返回原本頁面") {
-		t.Fatal("default /login should not render redundant return-to-page link")
+	if strings.Contains(defaultBody, "返回原本頁面") || !strings.Contains(defaultBody, "回到網站") {
+		t.Fatal("default /login should show 回到網站 without 返回原本頁面")
 	}
 
 	service.Identity = &auth.Identity{MemberID: "reader", Issuer: "https://identity.example.invalid", Subject: "subject"}
@@ -144,15 +150,15 @@ func TestLoginPageHasOnePrimaryAction(t *testing.T) {
 	if strings.Count(body, primary) != 1 || !strings.Contains(body, continueLink) || !strings.Contains(body, secondary) || strings.Contains(body, "返回原本頁面") || strings.Index(body, continueLink) > strings.Index(body, secondary) {
 		t.Fatal("signed in: continuing is the one primary action and signing in again a quiet link after it")
 	}
-	if strings.Count(body, `id="hoshi-id-login-button"`) != 1 || strings.Contains(body, "前往登入") {
-		t.Fatal("signed in: the sign-in link must not be offered twice")
+	if strings.Count(body, `id="hoshi-id-login-button"`) != 1 || strings.Contains(body, "前往登入") || strings.Contains(body, "admin-signin-note") {
+		t.Fatal("signed in: the sign-in link must not be offered twice and note must be hidden")
 	}
 
 	service.Identity = nil
 	service.enabled = false
 	w := request(s, "GET", "/login", "")
 	body = w.Body.String()
-	if w.Code != 503 || !strings.Contains(body, "登入暫時未開放") || strings.Contains(body, `class="button`) || strings.Contains(body, "admin-signin-secondary") || strings.Contains(body, `id="hoshi-id-login-button"`) {
+	if w.Code != 503 || !strings.Contains(body, "登入暫時未開放") || strings.Contains(body, `class="button`) || strings.Contains(body, "admin-signin-secondary") || strings.Contains(body, `id="hoshi-id-login-button"`) || strings.Contains(body, "admin-signin-note") {
 		t.Fatal("closed sign-in must explain itself without offering an action", w.Code)
 	}
 }

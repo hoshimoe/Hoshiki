@@ -172,7 +172,7 @@ func (s *Server) backendPermission(path string) string {
 		return store.PermissionRolesManage
 	case p == "comments":
 		return store.PermissionCommentsModerate
-	case p == "media" || p == "media/group" || p == "media-groups" || strings.HasPrefix(p, "media-groups/"):
+	case p == "media" || strings.HasPrefix(p, "media/") || p == "media-groups" || strings.HasPrefix(p, "media-groups/"):
 		return store.PermissionMediaManage
 	case p == "export":
 		return store.PermissionDataExport

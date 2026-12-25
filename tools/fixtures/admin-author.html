@@ -52,7 +52,10 @@
     <button type="button" role="menuitemradio" data-color-option="dark" aria-checked="false" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg><span>夜間</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
     <button type="button" role="menuitemradio" data-color-option="auto" aria-checked="true" tabindex="-1"><svg class="appearance-option-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="glyph-fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg><span>跟隨系統</span><svg class="appearance-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17 19 7.5"/></svg></button>
     <div class="appearance-blooms" data-appearance-blooms>
-      <span class="appearance-blooms-title">主題花色</span>
+      <div class="appearance-blooms-head">
+        <span class="appearance-blooms-title">主題花色</span>
+        <button type="button" class="bloom-random-switch" role="switch" data-bloom-random aria-checked="false" aria-label="每次造訪隨機花色" title="每次造訪隨機花色"><span class="bloom-random-label">隨機</span><span class="bloom-random-track" aria-hidden="true"><span class="bloom-random-thumb"></span></span></button>
+      </div>
       <div class="bloom-swatches" role="radiogroup" aria-label="主題花色">
         <button type="button" class="bloom-swatch" role="radio" data-bloom-option="astral" data-bloom-label="星穹" aria-label="星穹花色" aria-checked="false" title="星穹"></button>
         <button type="button" class="bloom-swatch" role="radio" data-bloom-option="lilac" data-bloom-label="暮紫" aria-label="暮紫花色" aria-checked="false" title="暮紫"></button>

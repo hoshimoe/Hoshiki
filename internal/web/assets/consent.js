@@ -30,6 +30,22 @@
     return { preferences: true, third_party_avatars: true, decided: false };
   }
 
+  function sharedCookieDomain() {
+    const host = location.hostname || "";
+    if (host === "hoshiki.moe" || host.endsWith(".hoshiki.moe")) return ".hoshiki.moe";
+    if (host === "hoshivel.com" || host.endsWith(".hoshivel.com")) return ".hoshivel.com";
+    return "";
+  }
+
+  function clearRandomBloomCookie() {
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = "hoshiki.bloom_random=; Path=/; SameSite=Lax; Max-Age=0" + secure;
+    const domain = sharedCookieDomain();
+    if (domain) {
+      document.cookie = "hoshiki.bloom_random=; Path=/; SameSite=Lax; Max-Age=0; Domain=" + domain + secure;
+    }
+  }
+
   function clearPreferences() {
     for (const key of preferenceKeys) {
       try {
@@ -42,6 +58,7 @@
     document.cookie =
       "hoshiki.translation=; Path=/; SameSite=Lax; Max-Age=0" +
       (location.protocol === "https:" ? "; Secure" : "");
+    clearRandomBloomCookie();
   }
 
   function persist() {
@@ -123,6 +140,9 @@
         .map((value) => value.trim())
         .find((value) => value.startsWith("hoshiki.translation="));
       if (savedTranslation && savedTranslation.slice("hoshiki.translation=".length)) {
+        existingChoice = true;
+      }
+      if (document.cookie.split(";").some((entry) => entry.trim() === "hoshiki.bloom_random=1")) {
         existingChoice = true;
       }
     } catch {}

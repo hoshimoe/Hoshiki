@@ -376,7 +376,7 @@
       payload.sort_order = Number(field("sort_order").value);
       payload.visible = field("visible").checked;
       if (!Number.isSafeInteger(payload.sort_order)) {
-        setStatus(status, "排序權重請填入整數。", "error");
+        setStatus(status, "排列順序請填入整數。", "error");
         field("sort_order").focus();
         return;
       }

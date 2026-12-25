@@ -235,6 +235,30 @@
         });
         actions.append(select);
       }
+      if (!Admin.can || Admin.can("media.manage")) {
+        const remove = button("刪除", async () => {
+          const ok = await Admin.confirm({
+            title: "永久刪除檔案",
+            message: `確定永久刪除「${media.name}」？刪除後無法復原；若仍被文章、貼圖、預設封面或模組使用，系統會拒絕刪除。`,
+            confirmLabel: "永久刪除",
+            tone: "danger",
+          });
+          if (!ok) return;
+          remove.disabled = true;
+          try {
+            await mutate("/api/v1/admin/media/" + encodeURIComponent(media.id), {
+              method: "DELETE",
+              key: crypto.randomUUID(),
+            });
+            toast(`已刪除「${media.name}」。`, "success");
+            await applyFilters(true);
+          } catch (error) {
+            toast(errorText(error), "error");
+            remove.disabled = false;
+          }
+        }, { variant: "danger", size: "sm", ariaLabel: `刪除檔案「${media.name}」` });
+        actions.append(remove);
+      }
       return el("article", { class: "hk-media-tile", dataset: { mediaId: media.id } },
         el("div", { class: "hk-media-tile__thumb" }, mediaThumb(media)),
         el("p", { class: "hk-media-tile__name", title: media.name }, media.name),
