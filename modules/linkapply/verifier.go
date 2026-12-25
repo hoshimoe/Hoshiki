@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -23,21 +24,31 @@ var (
 	errBlockedTarget       = errors.New("target address is blocked by SSRF policy")
 	errTooManyHops         = errors.New("too many redirects")
 	errCrossDomainRedirect = errors.New("redirect left applicant domain")
-	cgnatNet               = mustCIDR("100.64.0.0/10")
-	benchmarkNet           = mustCIDR("198.18.0.0/15")
-	docNet1                = mustCIDR("192.0.2.0/24")
-	docNet2                = mustCIDR("198.51.100.0/24")
-	docNet3                = mustCIDR("203.0.113.0/24")
-	docNet6                = mustCIDR("2001:db8::/32")
-)
-
-func mustCIDR(raw string) *net.IPNet {
-	_, n, err := net.ParseCIDR(raw)
-	if err != nil {
-		panic(err)
+	ipv6GlobalUnicast      = netip.MustParsePrefix("2000::/3")
+	blockedIPv4Prefixes    = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("169.254.0.0/16"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.0.0.0/24"),
+		netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("192.88.99.0/24"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("203.0.113.0/24"),
+		netip.MustParsePrefix("224.0.0.0/4"),
+		netip.MustParsePrefix("240.0.0.0/4"),
 	}
-	return n
-}
+	blockedIPv6Prefixes = []netip.Prefix{
+		netip.MustParsePrefix("2001::/23"),
+		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("2002::/16"),
+		netip.MustParsePrefix("3fff::/20"),
+	}
+)
 
 // VerifyOptions controls runtime context around backlink verification.
 // AllowLoopback is strictly for in-process Go tests and is never exposed to
@@ -79,6 +90,9 @@ func ValidatePublicURL(raw string, allowLoopback bool) (*url.URL, error) {
 		if isBlockedHost(host) {
 			return nil, errBlockedTarget
 		}
+		if addr, err := netip.ParseAddr(host); err == nil && isBlockedAddr(addr) {
+			return nil, errBlockedTarget
+		}
 		if ip := net.ParseIP(host); ip != nil && isBlockedIP(ip) {
 			return nil, errBlockedTarget
 		}
@@ -96,22 +110,70 @@ func isBlockedHost(host string) bool {
 	return false
 }
 
-func isBlockedIP(ip net.IP) bool {
-	if ip == nil {
+func isBlockedAddr(addr netip.Addr) bool {
+	if !addr.IsValid() {
 		return true
 	}
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
+	addr = addr.Unmap()
+	if addr.Is4() {
+		if !addr.IsGlobalUnicast() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+			return true
+		}
+		for _, blocked := range blockedIPv4Prefixes {
+			if blocked.Contains(addr) {
+				return true
+			}
+		}
+		return false
 	}
-	if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+	if !ipv6GlobalUnicast.Contains(addr) {
 		return true
 	}
-	for _, blocked := range []*net.IPNet{cgnatNet, benchmarkNet, docNet1, docNet2, docNet3, docNet6} {
-		if blocked.Contains(ip) {
+	for _, blocked := range blockedIPv6Prefixes {
+		if blocked.Contains(addr) {
 			return true
 		}
 	}
 	return false
+}
+
+func isBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	return isBlockedAddr(addr)
+}
+
+func resolvePublicAddrs(ctx context.Context, host string, allowLoopback bool) ([]netip.Addr, error) {
+	cleanHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if !allowLoopback && isBlockedHost(cleanHost) {
+		return nil, errBlockedTarget
+	}
+	if addr, err := netip.ParseAddr(cleanHost); err == nil {
+		if !allowLoopback && isBlockedAddr(addr) {
+			return nil, errBlockedTarget
+		}
+		return []netip.Addr{addr.Unmap()}, nil
+	}
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", cleanHost)
+	if err != nil {
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, errors.New("dns returned no addresses")
+	}
+	allowed := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		if !allowLoopback && isBlockedAddr(a) {
+			return nil, errBlockedTarget
+		}
+		allowed = append(allowed, a.Unmap())
+	}
+	return allowed, nil
 }
 
 // RegistrableDomain extracts the registrable domain (eTLD+1) for a URL host.
@@ -388,6 +450,15 @@ func doFetch(ctx context.Context, cfg Config, targetURL, proxyRaw string, redire
 	if maxRedirects < 0 {
 		maxRedirects = 5
 	}
+	if proxyRaw != "" && !allowLoopback {
+		parsed, pErr := url.Parse(targetURL)
+		if pErr != nil || parsed.Hostname() == "" {
+			return nil, "", 0, errBlockedTarget
+		}
+		if _, rErr := resolvePublicAddrs(ctx, parsed.Hostname(), false); rErr != nil {
+			return nil, "", 0, rErr
+		}
+	}
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -396,6 +467,11 @@ func doFetch(ctx context.Context, cfg Config, targetURL, proxyRaw string, redire
 			}
 			if _, vErr := ValidatePublicURL(req.URL.String(), allowLoopback); vErr != nil {
 				return errBlockedTarget
+			}
+			if proxyRaw != "" && !allowLoopback {
+				if _, rErr := resolvePublicAddrs(req.Context(), req.URL.Hostname(), false); rErr != nil {
+					return errBlockedTarget
+				}
 			}
 			if redirectOwner != nil {
 				if _, same := SameDomain(redirectOwner, req.URL, cfg.SameDomainMode); !same {
@@ -473,12 +549,35 @@ func buildTransport(proxyRaw string, allowLoopback bool) (*http.Transport, error
 		if err != nil {
 			return nil, err
 		}
+		var dialFn func(context.Context, string, string) (net.Conn, error)
 		if ctxDialer, ok := socksDialer.(proxy.ContextDialer); ok {
-			tr.DialContext = ctxDialer.DialContext
+			dialFn = ctxDialer.DialContext
 		} else {
-			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dialFn = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				return socksDialer.Dial(network, addr)
 			}
+		}
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if allowLoopback {
+				return dialFn(ctx, network, addr)
+			}
+			host, port, sErr := net.SplitHostPort(addr)
+			if sErr != nil {
+				return nil, sErr
+			}
+			addrs, rErr := resolvePublicAddrs(ctx, host, false)
+			if rErr != nil {
+				return nil, rErr
+			}
+			var lastErr error
+			for _, a := range addrs {
+				conn, dErr := dialFn(ctx, network, net.JoinHostPort(a.String(), port))
+				if dErr == nil {
+					return conn, nil
+				}
+				lastErr = dErr
+			}
+			return nil, lastErr
 		}
 	default:
 		return nil, errors.New("不支援的代理協定")
@@ -491,32 +590,13 @@ func safeDialContext(ctx context.Context, dialer *net.Dialer, network, addr stri
 	if err != nil {
 		return nil, err
 	}
-	if !allowLoopback && isBlockedHost(strings.ToLower(strings.TrimSuffix(host, "."))) {
-		return nil, errBlockedTarget
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if !allowLoopback && isBlockedIP(ip) {
-			return nil, errBlockedTarget
-		}
-		return dialer.DialContext(ctx, network, addr)
-	}
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	addrs, err := resolvePublicAddrs(ctx, host, allowLoopback)
 	if err != nil {
 		return nil, err
 	}
-	if len(addrs) == 0 {
-		return nil, errors.New("dns returned no addresses")
-	}
-	allowed := make([]net.IPAddr, 0, len(addrs))
-	for _, a := range addrs {
-		if !allowLoopback && isBlockedIP(a.IP) {
-			return nil, errBlockedTarget
-		}
-		allowed = append(allowed, a)
-	}
 	var lastErr error
-	for _, a := range allowed {
-		conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
+	for _, a := range addrs {
+		conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
 		if dErr == nil {
 			return conn, nil
 		}

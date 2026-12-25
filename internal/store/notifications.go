@@ -101,10 +101,9 @@ func (s *Store) NotificationPreferences(ctx context.Context, memberID string) (N
 	return p.NotificationPreferences, err
 }
 
-// SyncVerifiedEmail seeds a member's verified email from an identity provider
-// when the member does not yet have any notification_preferences row. Existing
-// rows (including an explicit email removal or custom notification address) are
-// preserved untouched.
+// SyncVerifiedEmail upserts a member's verified email from an identity provider.
+// The provider email stays authoritative for both notifications and Gravatar
+// while preserving the member's reply-notification toggle and unsubscribe token.
 func (s *Store) SyncVerifiedEmail(ctx context.Context, memberID, email string) error {
 	if memberID == "" {
 		return ErrForbidden
@@ -118,16 +117,31 @@ func (s *Store) SyncVerifiedEmail(ctx context.Context, memberID, email string) e
 		return err
 	}
 	defer tx.Rollback()
-	var existing string
-	err = tx.QueryRowContext(ctx, "SELECT email FROM notification_preferences WHERE member_id=?", memberID).Scan(&existing)
-	if err == nil {
+	var existingEmail string
+	var existingVerified bool
+	err = tx.QueryRowContext(ctx, "SELECT email,verified FROM notification_preferences WHERE member_id=?", memberID).Scan(&existingEmail, &existingVerified)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO notification_preferences VALUES(?,?,?,?,?,?,?,?)", memberID, normalized, 1, 0, "", 0, "", time.Now().Unix()); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if err != nil {
+		return err
+	}
+	if existingEmail == normalized && existingVerified {
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if _, err = tx.ExecContext(ctx, "UPDATE notification_preferences SET email=?,verified=1,verify_hash='',verify_expiry=0,updated_at=? WHERE member_id=?", normalized, time.Now().Unix(), memberID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO notification_preferences VALUES(?,?,?,?,?,?,?,?)", memberID, normalized, 1, 0, "", 0, "", time.Now().Unix()); err != nil {
-		return err
+	if existingEmail != normalized {
+		if _, err = tx.ExecContext(ctx, "UPDATE notification_outbox SET status='cancelled',token='',recipient='' WHERE member_id=? AND status IN ('pending','sending')", memberID); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE member_avatars SET email_hash=?,updated_at=? WHERE member_id=? AND enabled=1", gravatarHash(normalized), now(), memberID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/hoshimoe/hoshiki/internal/database"
 )
 
-const emotesSchema = `CREATE TABLE IF NOT EXISTS emotes(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,site_owned INTEGER NOT NULL,label TEXT NOT NULL,media_id TEXT NOT NULL REFERENCES media(id),status TEXT NOT NULL,created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS emotes_owner_time ON emotes(owner_id,created_at);`
+const emotesSchema = `CREATE TABLE IF NOT EXISTS emotes(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,site_owned INTEGER NOT NULL,label TEXT NOT NULL,media_id TEXT NOT NULL REFERENCES media(id),status TEXT NOT NULL,created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS emotes_owner_time ON emotes(owner_id,created_at); CREATE INDEX IF NOT EXISTS emotes_media_status ON emotes(media_id,status);`
 
 type Emote struct {
 	ID        string    `json:"id"`
@@ -101,27 +101,29 @@ func (s *Store) AddEmote(ctx context.Context, actor string, siteOwned bool, labe
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return result, err
 	}
-	var minute, day int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM emotes WHERE owner_id=? AND created_at>?", actor, stamp(time.Now().Add(-time.Minute))).Scan(&minute); err != nil {
-		return result, err
-	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM emotes WHERE owner_id=? AND created_at>?", actor, stamp(time.Now().Add(-24*time.Hour))).Scan(&day); err != nil {
-		return result, err
-	}
-	if minute >= 5 || day >= 20 {
-		return result, ErrRateLimited
+	if !siteOwned {
+		var minute, day int
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM emotes WHERE owner_id=? AND created_at>?", actor, stamp(time.Now().Add(-time.Minute))).Scan(&minute); err != nil {
+			return result, err
+		}
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM emotes WHERE owner_id=? AND created_at>?", actor, stamp(time.Now().Add(-24*time.Hour))).Scan(&day); err != nil {
+			return result, err
+		}
+		if minute >= 5 || day >= 20 {
+			return result, ErrRateLimited
+		}
 	}
 	if media.ID == "" || media.StorageKey == "" || media.Checksum == "" {
 		return result, ErrInvalid
 	}
 	media.CreatedBy = actor
 	if media.CreatedAt.IsZero() {
-		media.CreatedAt = time.Now().UTC()
+		media.CreatedAt = nowTime()
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)", media.ID, media.StorageKey, media.Name, media.MIME, media.Size, media.Checksum, stamp(media.CreatedAt), actor, media.LegacyPath, media.LegacyID); err != nil {
 		return result, constraint(err)
 	}
-	result = Emote{ID: ID(), OwnerID: actor, SiteOwned: siteOwned, Label: label, MediaID: media.ID, Status: "active", CreatedAt: time.Now().UTC()}
+	result = Emote{ID: ID(), OwnerID: actor, SiteOwned: siteOwned, Label: label, MediaID: media.ID, Status: "active", CreatedAt: nowTime()}
 	result.URL = "/emotes/" + result.ID
 	if _, err = tx.ExecContext(ctx, "INSERT INTO emotes VALUES(?,?,?,?,?,?,?)", result.ID, result.OwnerID, result.SiteOwned, result.Label, result.MediaID, result.Status, stamp(result.CreatedAt)); err != nil {
 		return result, constraint(err)

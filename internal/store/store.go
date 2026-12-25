@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -75,7 +77,24 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	return &Store{db: database.Wrap(db, "sqlite"), owned: true}, nil
+	wrapped := database.Wrap(db, "sqlite")
+	if path != ":memory:" && !strings.Contains(path, "mode=memory") {
+		if rConn, rErr := sqlite.NewConnector(path); rErr == nil {
+			reader := sql.OpenDB(readOnlyConnector{rConn})
+			maxReaders := runtime.NumCPU()
+			if maxReaders < 4 {
+				maxReaders = 4
+			}
+			reader.SetMaxOpenConns(maxReaders)
+			reader.SetMaxIdleConns(maxReaders)
+			if reader.Ping() == nil {
+				wrapped.SetReader(reader)
+			} else {
+				_ = reader.Close()
+			}
+		}
+	}
+	return &Store{db: wrapped, owned: true}, nil
 }
 func (s *Store) DB() *sql.DB { return s.db.Raw() }
 func (s *Store) Close() error {
@@ -231,9 +250,25 @@ func LegacyID(source, kind, old string) string {
 	sum := sha256.Sum256([]byte(source + "\x00" + kind + "\x00" + old))
 	return hex.EncodeToString(sum[:16])
 }
-func stamp(t time.Time) string         { return t.UTC().Format(time.RFC3339Nano) }
+var lastNowNano atomic.Int64
+
+func nowTime() time.Time {
+	current := time.Now().UTC().UnixNano()
+	for {
+		prev := lastNowNano.Load()
+		next := current
+		if next <= prev {
+			next = prev + 1
+		}
+		if lastNowNano.CompareAndSwap(prev, next) {
+			return time.Unix(0, next).UTC()
+		}
+	}
+}
+
+func stamp(t time.Time) string         { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
 func parseTime(value string) time.Time { t, _ := time.Parse(time.RFC3339Nano, value); return t }
-func now() string                      { return stamp(time.Now()) }
+func now() string                      { return stamp(nowTime()) }
 func notFound(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -261,6 +296,13 @@ CREATE INDEX IF NOT EXISTS comments_member_time ON comments(member_id,created_at
 CREATE TABLE IF NOT EXISTS restrictions(member_id TEXT PRIMARY KEY,reason TEXT NOT NULL,until_time TEXT NOT NULL,actor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY,storage_key TEXT NOT NULL UNIQUE,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL,checksum TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL,legacy_path TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS media_refs(revision_id TEXT NOT NULL REFERENCES entry_revisions(id) ON DELETE CASCADE,media_id TEXT NOT NULL REFERENCES media(id),PRIMARY KEY(revision_id,media_id));
+CREATE INDEX IF NOT EXISTS media_refs_media ON media_refs(media_id,revision_id);
+CREATE INDEX IF NOT EXISTS entries_published_rev ON entries(published_revision_id);
+CREATE INDEX IF NOT EXISTS entries_working_rev ON entries(working_revision_id);
+CREATE INDEX IF NOT EXISTS entries_status_kind ON entries(status,kind,updated_at);
+CREATE INDEX IF NOT EXISTS entries_author ON entries(author_id,kind,status);
+CREATE INDEX IF NOT EXISTS media_created ON media(created_at,id);
+CREATE INDEX IF NOT EXISTS entry_revisions_history ON entry_revisions(entry_id,created_at,id);
 CREATE TABLE IF NOT EXISTS taxonomies(id TEXT PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,slug TEXT NOT NULL,parent_id TEXT NOT NULL DEFAULT '',UNIQUE(kind,slug));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS idempotency(actor TEXT NOT NULL,operation TEXT NOT NULL,key TEXT NOT NULL,hash TEXT NOT NULL,result TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(actor,operation,key));

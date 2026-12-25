@@ -19,6 +19,9 @@ func headingLinks(source string) string {
 	claimed := map[string]bool{
 		"main": true, "journal": true, "friends": true, "comments": true,
 		"comment-list": true, "comment-form": true, "comment-body": true, "reply-status": true,
+		"editor": true, "revisions": true, "cover-preview": true, "media-library": true,
+		"admin-app": true, "admin-gate": true, "hk-main": true, "logout": true,
+		"save-status": true, "preview-content": true, "role-manager": true, "moderation": true,
 	}
 	used := make(map[string]bool, len(claimed))
 	for id := range claimed {
@@ -41,6 +44,20 @@ func headingLinks(source string) string {
 	codeBudget, codeBlocks := 128<<10, 0
 	var visit func(*html.Node)
 	visit = func(node *html.Node) {
+		if node.DataAtom == atom.Img {
+			src := ""
+			hasReferrer := false
+			for _, attribute := range node.Attr {
+				if attribute.Key == "src" {
+					src = strings.TrimSpace(strings.ToLower(attribute.Val))
+				} else if attribute.Key == "referrerpolicy" {
+					hasReferrer = true
+				}
+			}
+			if !hasReferrer && (strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://")) {
+				node.Attr = append(node.Attr, html.Attribute{Key: "referrerpolicy", Val: "no-referrer"})
+			}
+		}
 		if node.DataAtom == atom.Pre {
 			if codeBudget > 0 && codeBlocks < 32 {
 				codeBudget -= highlightCode(node, codeBudget)

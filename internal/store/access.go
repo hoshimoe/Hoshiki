@@ -2,13 +2,48 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/hoshimoe/hoshiki/permissions"
 )
+
+var (
+	ErrLastRoleManager = fmt.Errorf("last role manager cannot be removed: %w", ErrConflict)
+	ErrSelfDelete      = errors.New("cannot delete current signed-in member")
+	ErrOwnerProtected  = errors.New("deployment-bound site owner cannot be deleted")
+)
+
+type MemberAdminMeta struct {
+	Issuer        string    `json:"issuer,omitempty"`
+	Subject       string    `json:"subject,omitempty"`
+	Email         string    `json:"email,omitempty"`
+	EmailVerified bool      `json:"email_verified,omitempty"`
+	CreatedAt     time.Time `json:"created_at,omitempty"`
+	PostCount     int       `json:"post_count"`
+	CommentCount  int       `json:"comment_count"`
+	Restricted    bool      `json:"restricted,omitempty"`
+}
+
+type MemberDeleteResult struct {
+	ID              string `json:"id"`
+	TransferredTo   string `json:"transferred_to,omitempty"`
+	EntriesAffected int64  `json:"entries_affected"`
+	CommentsAffected int64 `json:"comments_affected"`
+	MediaAffected   int64  `json:"media_affected"`
+}
+
+// MemberManagementRepository is an optional extension supplying admin-only
+// member metadata and transactional member deletion.
+type MemberManagementRepository interface {
+	MemberMetadata(ctx context.Context, memberIDs []string) (map[string]MemberAdminMeta, error)
+	DeleteMember(ctx context.Context, actor, targetID, transferToID, key string, owner, targetIsOwner bool) (MemberDeleteResult, error)
+}
 
 const (
 	PermissionAdminAccess      = "admin.access"

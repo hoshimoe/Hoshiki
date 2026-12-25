@@ -286,7 +286,7 @@ func TestReenablingUnverifiedNotificationsQueuesFreshVerification(t *testing.T) 
 	}
 }
 
-func TestSyncVerifiedEmailSeedsOnceAndEnablesDefaultGravatar(t *testing.T) {
+func TestSyncVerifiedEmailUpsertsAndUpdatesAvatarHash(t *testing.T) {
 	s := testStore(t)
 	if err := s.SyncVerifiedEmail(testContext, "reader", "Reader@Example.TEST"); err != nil {
 		t.Fatal(err)
@@ -299,24 +299,21 @@ func TestSyncVerifiedEmailSeedsOnceAndEnablesDefaultGravatar(t *testing.T) {
 	if err != nil || !avatar.Available || !avatar.Enabled || !avatar.CanEnable || !avatar.Effective || avatar.AvatarURL == "" {
 		t.Fatalf("default gravatar after sync = %+v, err=%v", avatar, err)
 	}
-	// A subsequent login with a different email does not overwrite an existing row.
-	if err := s.SyncVerifiedEmail(testContext, "reader", "other@example.test"); err != nil {
+	// A subsequent login with an updated verified email keeps the store synchronized
+	// with the identity provider and updates the cached avatar email hash.
+	if _, err := s.SetAvatarPreferences(testContext, "reader", true, ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SyncVerifiedEmail(testContext, "reader", "updated@example.test"); err != nil {
 		t.Fatal(err)
 	}
 	prefs, err = s.NotificationPreferences(testContext, "reader")
-	if err != nil || prefs.Email != "Reader@example.test" {
-		t.Fatalf("sync overwrote existing email: %+v, err=%v", prefs, err)
+	if err != nil || prefs.Email != "updated@example.test" || !prefs.Verified {
+		t.Fatalf("sync did not update verified email: %+v, err=%v", prefs, err)
 	}
-	// Removing the email explicitly keeps a row so re-login does not resurrect it.
-	if _, err := s.SetNotificationPreferences(testContext, "reader", "", false, ID(), false); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SyncVerifiedEmail(testContext, "reader", "Reader@example.test"); err != nil {
-		t.Fatal(err)
-	}
-	prefs, err = s.NotificationPreferences(testContext, "reader")
-	if err != nil || prefs.Email != "" || prefs.Verified {
-		t.Fatalf("sync resurrected explicitly removed email: %+v, err=%v", prefs, err)
+	avatar, err = s.AvatarPreferences(testContext, "reader")
+	if err != nil || !avatar.Effective || avatar.AvatarURL != gravatarURL(gravatarHash("updated@example.test")) {
+		t.Fatalf("avatar hash did not follow synced email: %+v, err=%v", avatar, err)
 	}
 	if err := s.SyncVerifiedEmail(testContext, "reader", "not-an-email"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid email accepted: %v", err)

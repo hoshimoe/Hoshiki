@@ -101,6 +101,42 @@ func (s *Store) SetAvatarPreferences(ctx context.Context, memberID string, enabl
 	return result, tx.Commit()
 }
 
+// AvatarTokenRepository maps opaque public avatar tokens back to the underlying
+// Gravatar email hash on the server side so clients never receive SHA-256(email).
+type AvatarTokenRepository interface {
+	ResolveAvatarEmailHash(ctx context.Context, token string, match func(emailHash string) bool) (string, error)
+}
+
+var _ AvatarTokenRepository = (*Store)(nil)
+
+func (s *Store) ResolveAvatarEmailHash(ctx context.Context, token string, match func(emailHash string) bool) (string, error) {
+	if token == "" || match == nil {
+		return "", ErrNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT coalesce(a.email_hash,''),n.email FROM notification_preferences n LEFT JOIN member_avatars a ON n.member_id=a.member_id WHERE (a.member_id IS NULL OR a.enabled=1) AND n.verified=1 AND n.email<>''")
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var storedHash, email string
+		if err = rows.Scan(&storedHash, &email); err != nil {
+			return "", err
+		}
+		computed := gravatarHash(email)
+		if storedHash != "" && storedHash != computed {
+			continue
+		}
+		if match(computed) {
+			return computed, nil
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return "", err
+	}
+	return "", ErrNotFound
+}
+
 func (s *Store) avatarURLs(ctx context.Context, members []string) (map[string]string, error) {
 	result := map[string]string{}
 	if len(members) == 0 {

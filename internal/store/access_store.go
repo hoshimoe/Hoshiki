@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/hoshimoe/hoshiki/internal/database"
 )
@@ -150,8 +151,9 @@ func (s *Store) ListMembers(ctx context.Context, page, limit int, query, role st
 	from := accessMembersFrom + " WHERE 1=1"
 	args := []any{}
 	if query = strings.TrimSpace(query); query != "" {
-		from += " AND (m.id=? OR LOWER(m.display_name) LIKE LOWER(?) ESCAPE '!')"
-		args = append(args, query, containing(query))
+		like := containing(query)
+		from += " AND (m.id=? OR LOWER(m.display_name) LIKE LOWER(?) ESCAPE '!' OR LOWER(m.subject) LIKE LOWER(?) ESCAPE '!' OR EXISTS(SELECT 1 FROM notification_preferences np WHERE np.member_id=m.id AND LOWER(np.email) LIKE LOWER(?) ESCAPE '!'))"
+		args = append(args, query, like, like, like)
 	}
 	if role != "" {
 		if _, exists := policy.index()[role]; !exists {
@@ -398,7 +400,7 @@ func (s *Store) SetMemberRoles(ctx context.Context, actor, memberID string, expe
 			return MemberAccess{}, err
 		}
 		if !manager {
-			return MemberAccess{}, ErrConflict
+			return MemberAccess{}, ErrLastRoleManager
 		}
 	}
 	current.Revision++
@@ -410,4 +412,244 @@ func (s *Store) SetMemberRoles(ctx context.Context, actor, memberID string, expe
 		return MemberAccess{}, err
 	}
 	return current, tx.Commit()
+}
+
+var _ MemberManagementRepository = (*Store)(nil)
+
+func (s *Store) MemberMetadata(ctx context.Context, memberIDs []string) (map[string]MemberAdminMeta, error) {
+	result := make(map[string]MemberAdminMeta, len(memberIDs))
+	if len(memberIDs) == 0 {
+		return result, nil
+	}
+	args := make([]any, 0, len(memberIDs))
+	for _, id := range memberIDs {
+		if id != "" {
+			args = append(args, id)
+		}
+	}
+	if len(args) == 0 {
+		return result, nil
+	}
+	placeholders := strings.Repeat("?,", len(args)-1) + "?"
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.issuer,m.subject,m.created_at,coalesce(np.email,''),coalesce(np.verified,0),coalesce(r.until_time,'')
+FROM members m
+LEFT JOIN notification_preferences np ON np.member_id=m.id
+LEFT JOIN restrictions r ON r.member_id=m.id
+WHERE m.id IN (`+placeholders+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	currentTime := time.Now()
+	for rows.Next() {
+		var id, issuer, subject, created, email, until string
+		var verified bool
+		if err = rows.Scan(&id, &issuer, &subject, &created, &email, &verified, &until); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		meta := MemberAdminMeta{
+			Issuer:        issuer,
+			Subject:       subject,
+			Email:         email,
+			EmailVerified: verified,
+			CreatedAt:     parseTime(created),
+		}
+		if until != "" && parseTime(until).After(currentTime) {
+			meta.Restricted = true
+		}
+		result[id] = meta
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if entryRows, err := s.db.QueryContext(ctx, "SELECT author_id,count(*) FROM entries WHERE author_id IN ("+placeholders+") GROUP BY author_id", args...); err == nil {
+		for entryRows.Next() {
+			var id string
+			var count int
+			if entryRows.Scan(&id, &count) == nil {
+				meta := result[id]
+				meta.PostCount = count
+				result[id] = meta
+			}
+		}
+		_ = entryRows.Close()
+	}
+	if commentRows, err := s.db.QueryContext(ctx, "SELECT member_id,count(*) FROM comments WHERE member_id IN ("+placeholders+") GROUP BY member_id", args...); err == nil {
+		for commentRows.Next() {
+			var id string
+			var count int
+			if commentRows.Scan(&id, &count) == nil {
+				meta := result[id]
+				meta.CommentCount = count
+				result[id] = meta
+			}
+		}
+		_ = commentRows.Close()
+	}
+	return result, nil
+}
+
+func (s *Store) DeleteMember(ctx context.Context, actor, targetID, transferToID, key string, owner, targetIsOwner bool) (MemberDeleteResult, error) {
+	targetID = strings.TrimSpace(targetID)
+	transferToID = strings.TrimSpace(transferToID)
+	if targetID == "" {
+		return MemberDeleteResult{}, ErrInvalid
+	}
+	if targetID == actor {
+		return MemberDeleteResult{}, ErrSelfDelete
+	}
+	if targetIsOwner {
+		return MemberDeleteResult{}, ErrOwnerProtected
+	}
+	if transferToID == targetID {
+		return MemberDeleteResult{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return MemberDeleteResult{}, err
+	}
+	defer tx.Rollback()
+	policy, err := readAccessPolicy(ctx, tx)
+	if err != nil {
+		return MemberDeleteResult{}, err
+	}
+	catalog := s.activePermissionIDs()
+	actorPermissions, err := validateAccessActor(ctx, tx, policy, actor, owner, catalog)
+	if err != nil {
+		return MemberDeleteResult{}, err
+	}
+	input := struct {
+		TargetID     string
+		TransferToID string
+	}{targetID, transferToID}
+	var saved MemberDeleteResult
+	if found, err := replay(ctx, tx, actor, "access.member.delete", key, input, &saved); err != nil || found {
+		return saved, err
+	}
+	target, err := memberAccess(ctx, tx, policy, targetID, catalog)
+	if err != nil {
+		return MemberDeleteResult{}, err
+	}
+	roles := policy.index()
+	if !owner && !permissionSubset(roles.grants(target.RoleIDs), actorPermissions) {
+		return MemberDeleteResult{}, ErrForbidden
+	}
+	transferName := ""
+	if transferToID != "" {
+		err = tx.QueryRowContext(ctx, "SELECT display_name FROM members WHERE id=?", transferToID).Scan(&transferName)
+		if err != nil {
+			return MemberDeleteResult{}, notFound(err)
+		}
+	}
+	res := MemberDeleteResult{ID: targetID, TransferredTo: transferToID}
+	// Clean up member-scoped sessions, preferences, restrictions and notifications.
+	for _, stmt := range []struct {
+		query string
+		arg   string
+	}{
+		{"DELETE FROM auth_sessions WHERE member_id=?", targetID},
+		{"DELETE FROM restrictions WHERE member_id=?", targetID},
+		{"DELETE FROM notification_requests WHERE member_id=?", targetID},
+		{"UPDATE notification_outbox SET status='cancelled',token='',recipient='' WHERE member_id=? AND status IN ('pending','sending')", targetID},
+		{"DELETE FROM notification_preferences WHERE member_id=?", targetID},
+		{"DELETE FROM member_avatars WHERE member_id=?", targetID},
+		{"DELETE FROM member_profile_preferences WHERE member_id=?", targetID},
+		{"DELETE FROM emote_pack_names WHERE scope=?", "member:" + targetID},
+	} {
+		if _, err = tx.ExecContext(ctx, stmt.query, stmt.arg); err != nil {
+			return MemberDeleteResult{}, err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE emotes SET status='deleted',owner_id='' WHERE owner_id=? AND site_owned=0", targetID); err != nil {
+		return MemberDeleteResult{}, err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE emotes SET owner_id='' WHERE owner_id=? AND site_owned=1", targetID); err != nil {
+		return MemberDeleteResult{}, err
+	}
+	if transferToID != "" {
+		if r, err := tx.ExecContext(ctx, "UPDATE entries SET author_id=?,author_name=? WHERE author_id=?", transferToID, transferName, targetID); err != nil {
+			return MemberDeleteResult{}, err
+		} else {
+			res.EntriesAffected, _ = r.RowsAffected()
+		}
+		// Update author_name inside entry_revisions JSON belonging to entries transferred to transferToID.
+		if revRows, err := tx.QueryContext(ctx, "SELECT id,input FROM entry_revisions WHERE author_id=?", targetID); err == nil {
+			type revPatch struct {
+				id, raw string
+			}
+			var patches []revPatch
+			for revRows.Next() {
+				var p revPatch
+				if revRows.Scan(&p.id, &p.raw) == nil {
+					patches = append(patches, p)
+				}
+			}
+			_ = revRows.Close()
+			for _, p := range patches {
+				var doc map[string]any
+				if json.Unmarshal([]byte(p.raw), &doc) == nil {
+					doc["author_name"] = transferName
+					if updated, err := json.Marshal(doc); err == nil {
+						if _, err = tx.ExecContext(ctx, "UPDATE entry_revisions SET author_id=?,input=? WHERE id=?", transferToID, string(updated), p.id); err != nil {
+							return MemberDeleteResult{}, err
+						}
+						continue
+					}
+				}
+				if _, err = tx.ExecContext(ctx, "UPDATE entry_revisions SET author_id=? WHERE id=?", transferToID, p.id); err != nil {
+					return MemberDeleteResult{}, err
+				}
+			}
+		} else {
+			return MemberDeleteResult{}, err
+		}
+		if r, err := tx.ExecContext(ctx, "UPDATE comments SET member_id=? WHERE member_id=?", transferToID, targetID); err != nil {
+			return MemberDeleteResult{}, err
+		} else {
+			res.CommentsAffected, _ = r.RowsAffected()
+		}
+		if r, err := tx.ExecContext(ctx, "UPDATE media SET created_by=? WHERE created_by=?", transferToID, targetID); err != nil {
+			return MemberDeleteResult{}, err
+		} else {
+			res.MediaAffected, _ = r.RowsAffected()
+		}
+	} else {
+		if r, err := tx.ExecContext(ctx, "UPDATE entries SET author_id='' WHERE author_id=?", targetID); err != nil {
+			return MemberDeleteResult{}, err
+		} else {
+			res.EntriesAffected, _ = r.RowsAffected()
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE entry_revisions SET author_id='' WHERE author_id=?", targetID); err != nil {
+			return MemberDeleteResult{}, err
+		}
+		if r, err := tx.ExecContext(ctx, "UPDATE comments SET member_id='' WHERE member_id=?", targetID); err != nil {
+			return MemberDeleteResult{}, err
+		} else {
+			res.CommentsAffected, _ = r.RowsAffected()
+		}
+		if r, err := tx.ExecContext(ctx, "UPDATE media SET created_by='' WHERE created_by=?", targetID); err != nil {
+			return MemberDeleteResult{}, err
+		} else {
+			res.MediaAffected, _ = r.RowsAffected()
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM members WHERE id=?", targetID); err != nil {
+		return MemberDeleteResult{}, err
+	}
+	if roleManager(target.Permissions) {
+		manager, err := hasAccessManager(ctx, tx, policy)
+		if err != nil {
+			return MemberDeleteResult{}, err
+		}
+		if !manager {
+			return MemberDeleteResult{}, ErrLastRoleManager
+		}
+	}
+	if err = audit(ctx, tx, actor, "access.member.delete", targetID, transferToID); err != nil {
+		return MemberDeleteResult{}, err
+	}
+	if err = remember(ctx, tx, actor, "access.member.delete", key, input, res); err != nil {
+		return MemberDeleteResult{}, err
+	}
+	return res, tx.Commit()
 }

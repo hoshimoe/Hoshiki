@@ -18,6 +18,41 @@ type AuthorEntryRepository interface {
 	ListEntriesByAuthor(context.Context, ListOptions, string) ([]Entry, int, error)
 }
 
+// AdminEntryCounts holds per-status entry totals for admin list tabs.
+type AdminEntryCounts struct {
+	Active    int
+	Published int
+	Draft     int
+	Trash     int
+}
+
+// AdminEntryTallyRepository is an optional fast path combining status counts
+// into one conditional aggregate query.
+type AdminEntryTallyRepository interface {
+	AdminEntryTally(ctx context.Context, kind, authorID string) (AdminEntryCounts, error)
+}
+
+func (s *Store) AdminEntryTally(ctx context.Context, kind, authorID string) (AdminEntryCounts, error) {
+	where, args := "1=1", []any{}
+	if kind != "" {
+		where += " AND kind=?"
+		args = append(args, kind)
+	}
+	if authorID != "" {
+		where += " AND author_id=?"
+		args = append(args, authorID)
+	}
+	var counts AdminEntryCounts
+	query := `SELECT
+		COALESCE(SUM(CASE WHEN status <> 'trash' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'trash' THEN 1 ELSE 0 END), 0)
+		FROM entries WHERE ` + where
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(&counts.Active, &counts.Published, &counts.Draft, &counts.Trash)
+	return counts, err
+}
+
 type AdminCommentOptions struct {
 	Page, Limit            int
 	Status, EntryID, Query string
@@ -25,6 +60,7 @@ type AdminCommentOptions struct {
 type AdminMediaOptions struct {
 	Page, Limit          int
 	Kind, Query, GroupID string
+	ExcludeEmotes        bool
 }
 
 func (s *Store) AdminComments(ctx context.Context, o AdminCommentOptions) ([]Comment, int, error) {
@@ -112,35 +148,30 @@ func (s *Store) AdminMedia(ctx context.Context, o AdminMediaOptions) ([]Media, i
 		where += " AND EXISTS(SELECT 1 FROM media_group_items mg WHERE mg.media_id=media.id AND mg.group_id=?)"
 		args = append(args, groupFilter)
 	}
+	if o.ExcludeEmotes {
+		where += " AND NOT EXISTS(SELECT 1 FROM emotes e WHERE e.media_id=media.id)"
+	}
 	var total int
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM media WHERE "+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM media WHERE "+where+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, o.Limit, (o.Page-1)*o.Limit)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,storage_key,name,mime,size,checksum,created_at,created_by,legacy_path,legacy_id FROM media WHERE "+where+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, o.Limit, (o.Page-1)*o.Limit)...)
 	if err != nil {
 		return nil, 0, err
 	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, 0, err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, 0, err
-	}
+	defer rows.Close()
 	result := []Media{}
-	for _, id := range ids {
-		m, err := s.Media(ctx, id)
-		if err != nil {
+	for rows.Next() {
+		var m Media
+		var t string
+		if err := rows.Scan(&m.ID, &m.StorageKey, &m.Name, &m.MIME, &m.Size, &m.Checksum, &t, &m.CreatedBy, &m.LegacyPath, &m.LegacyID); err != nil {
 			return nil, 0, err
 		}
+		m.CreatedAt = parseTime(t)
 		result = append(result, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
 	}
 	if err := s.hydrateMediaGroups(ctx, result); err != nil {
 		return nil, 0, err

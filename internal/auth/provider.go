@@ -18,10 +18,12 @@ import (
 )
 
 func (m *Manager) requestJSON(ctx context.Context, method, address string, form url.Values, bearer string, out any) error {
+	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	select {
 	case m.semaphore <- struct{}{}:
 		defer func() { <-m.semaphore }()
-	default:
+	case <-waitCtx.Done():
 		return ErrUnavailable
 	}
 	var body io.Reader
@@ -61,11 +63,14 @@ func (m *Manager) requestJSON(ctx context.Context, method, address string, form 
 func (m *Manager) provider(ctx context.Context) (*discovery, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.discovery != nil {
+	if m.discovery != nil && time.Now().Before(m.discoveryExpires) {
 		return m.discovery, nil
 	}
 	var d discovery
 	if err := m.requestJSON(ctx, http.MethodGet, m.cfg.OIDC.Issuer+"/.well-known/openid-configuration", nil, "", &d); err != nil {
+		if m.discovery != nil {
+			return m.discovery, nil
+		}
 		return nil, err
 	}
 	if d.Issuer != m.cfg.OIDC.Issuer {
@@ -93,6 +98,7 @@ func (m *Manager) provider(ctx context.Context) (*discovery, error) {
 		d.EndSessionEndpoint = ""
 	}
 	m.discovery = &d
+	m.discoveryExpires = time.Now().Add(time.Hour)
 	return m.discovery, nil
 }
 
@@ -106,10 +112,12 @@ func issuerEndpoint(issuer *url.URL, raw string) bool {
 // answers 200 whether or not it knew the token, so any other status is a
 // failure to revoke, not an answer about the token.
 func (m *Manager) revoke(ctx context.Context, address, token, hint string) error {
+	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	select {
 	case m.semaphore <- struct{}{}:
 		defer func() { <-m.semaphore }()
-	default:
+	case <-waitCtx.Done():
 		return ErrUnavailable
 	}
 	form := url.Values{"token": {token}, "token_type_hint": {hint}}
@@ -152,6 +160,8 @@ type claims struct {
 	Issued          int64           `json:"iat"`
 	NotBefore       int64           `json:"nbf"`
 	Nonce           string          `json:"nonce"`
+	Email           string          `json:"email"`
+	EmailVerified   bool            `json:"email_verified"`
 }
 type jwk struct {
 	Kty string `json:"kty"`
@@ -205,6 +215,48 @@ func keyFromJWK(k jwk) (*rsa.PublicKey, error) {
 	return &rsa.PublicKey{N: modulus, E: exponent}, nil
 }
 
+func (m *Manager) loadJWKS(ctx context.Context, d *discovery, force bool) ([]jwk, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	if !force && len(m.jwksKeys) > 0 && now.Before(m.jwksExpires) {
+		return m.jwksKeys, nil
+	}
+	if force && len(m.jwksKeys) > 0 && now.Before(m.jwksRefreshAt) {
+		return m.jwksKeys, nil
+	}
+	var set struct {
+		Keys []jwk `json:"keys"`
+	}
+	if err := m.requestJSON(ctx, http.MethodGet, d.JWKSURI, nil, "", &set); err != nil {
+		return nil, err
+	}
+	if len(set.Keys) == 0 || len(set.Keys) > 64 {
+		return nil, ErrUnauthenticated
+	}
+	m.jwksKeys = set.Keys
+	m.jwksExpires = now.Add(15 * time.Minute)
+	m.jwksRefreshAt = now.Add(30 * time.Second)
+	return m.jwksKeys, nil
+}
+
+func selectJWK(keys []jwk, kid string) *rsa.PublicKey {
+	var key *rsa.PublicKey
+	for _, k := range keys {
+		if k.Kid == kid && (k.Kid != "" || len(keys) == 1) {
+			candidate, e := keyFromJWK(k)
+			if e != nil {
+				continue
+			}
+			if key != nil {
+				return nil
+			}
+			key = candidate
+		}
+	}
+	return key
+}
+
 func (m *Manager) verifyID(ctx context.Context, d *discovery, token, nonce string) (claims, error) {
 	var c claims
 	if len(token) > 32768 {
@@ -241,27 +293,17 @@ func (m *Manager) verifyID(ctx context.Context, d *discovery, token, nonce strin
 	if nonce != "" && c.Nonce != nonce {
 		return c, ErrUnauthenticated
 	}
-	var set struct {
-		Keys []jwk `json:"keys"`
-	}
-	if err = m.requestJSON(ctx, http.MethodGet, d.JWKSURI, nil, "", &set); err != nil {
+	keys, err := m.loadJWKS(ctx, d, false)
+	if err != nil {
 		return c, err
 	}
-	if len(set.Keys) == 0 || len(set.Keys) > 64 {
-		return c, ErrUnauthenticated
-	}
-	var key *rsa.PublicKey
-	for _, k := range set.Keys {
-		if k.Kid == header.Kid && (k.Kid != "" || len(set.Keys) == 1) {
-			candidate, e := keyFromJWK(k)
-			if e != nil {
-				continue
-			}
-			if key != nil {
-				return c, ErrUnauthenticated
-			}
-			key = candidate
+	key := selectJWK(keys, header.Kid)
+	if key == nil {
+		refreshed, err := m.loadJWKS(ctx, d, true)
+		if err != nil {
+			return c, err
 		}
+		key = selectJWK(refreshed, header.Kid)
 	}
 	if key == nil {
 		return c, ErrUnauthenticated

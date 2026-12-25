@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/hoshimoe/hoshiki/internal/database"
 )
@@ -147,11 +148,16 @@ func validateInput(in *EntryInput) error {
 		if t.Kind != "tag" && t.Kind != "category" {
 			return ErrInvalid
 		}
-		if t.Name == "" || len(t.Name) > 200 {
+		t.Name = strings.TrimSpace(t.Name)
+		if t.Name == "" || utf8.RuneCountInString(t.Name) > 80 || strings.ContainsFunc(t.Name, unicode.IsControl) {
 			return ErrInvalid
 		}
+		t.Slug = strings.TrimSpace(t.Slug)
 		if t.Slug == "" {
 			t.Slug = t.Name
+		}
+		if strings.ContainsFunc(t.Slug, unicode.IsControl) || utf8.RuneCountInString(t.Slug) > 120 {
+			return ErrInvalid
 		}
 		if t.ID == "" {
 			t.ID = LegacyID("taxonomy", t.Kind, t.Slug)
@@ -345,7 +351,7 @@ func revisionInsert(ctx context.Context, tx *database.Tx, id, entryID, actor str
 		}
 	}
 	for _, taxonomy := range in.Taxonomies {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO taxonomies VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,parent_id=excluded.parent_id`, taxonomy.ID, taxonomy.Kind, taxonomy.Name, taxonomy.Slug, taxonomy.ParentID); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO taxonomies VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, taxonomy.ID, taxonomy.Kind, taxonomy.Name, taxonomy.Slug, taxonomy.ParentID); err != nil {
 			return constraint(err)
 		}
 	}
@@ -353,7 +359,9 @@ func revisionInsert(ctx context.Context, tx *database.Tx, id, entryID, actor str
 }
 
 func (s *Store) AllTaxonomies(ctx context.Context) ([]Taxonomy, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,kind,name,slug,parent_id FROM taxonomies ORDER BY kind,name")
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.kind,t.name,t.slug,t.parent_id,
+		(SELECT COUNT(DISTINCT e.id) FROM entries e JOIN revision_taxonomies rt ON (rt.revision_id=e.working_revision_id OR rt.revision_id=e.published_revision_id) WHERE rt.id=t.id AND e.status<>'trash')
+		FROM taxonomies t ORDER BY t.kind,t.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +369,7 @@ func (s *Store) AllTaxonomies(ctx context.Context) ([]Taxonomy, error) {
 	out := []Taxonomy{}
 	for rows.Next() {
 		var t Taxonomy
-		if err = rows.Scan(&t.ID, &t.Kind, &t.Name, &t.Slug, &t.ParentID); err != nil {
+		if err = rows.Scan(&t.ID, &t.Kind, &t.Name, &t.Slug, &t.ParentID, &t.Count); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -474,7 +482,73 @@ func (s *Store) CreateEntry(ctx context.Context, actor string, in EntryInput, ke
 	}
 	return result, tx.Commit()
 }
+// EntryDeletionRepository optionally supports permanently deleting entries
+// that are already in the trash.
+type EntryDeletionRepository interface {
+	DeleteTrashedEntry(ctx context.Context, actor, id, key string) error
+}
+
+// AutosaveEntryRepository optionally coalesces rapid automatic saves into the
+// current unpublished working revision without spamming revision history.
+type AutosaveEntryRepository interface {
+	AutosaveEntry(ctx context.Context, actor, id string, expected int64, in EntryInput, key string) (Entry, error)
+}
+
+var _ EntryDeletionRepository = (*Store)(nil)
+var _ AutosaveEntryRepository = (*Store)(nil)
+
+func (s *Store) DeleteTrashedEntry(ctx context.Context, actor, id, key string) error {
+	if actor == "" {
+		return ErrForbidden
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ErrInvalid
+	}
+	payload := struct{ ID string }{id}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var done bool
+	if ok, err := replay(ctx, tx, actor, "entry.delete", key, payload, &done); err != nil || ok {
+		return err
+	}
+	current, err := entryQuery(ctx, tx, id, false)
+	if err != nil {
+		return err
+	}
+	if current.Status != "trash" {
+		return ErrConflict
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM comments WHERE entry_id=?", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM aliases WHERE entry_id=?", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM entries WHERE id=?", id); err != nil {
+		return err
+	}
+	if err = remember(ctx, tx, actor, "entry.delete", key, payload, true); err != nil {
+		return err
+	}
+	if err = audit(ctx, tx, actor, "entry.delete", id, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) SaveEntry(ctx context.Context, actor, id string, expected int64, in EntryInput, key string) (Entry, error) {
+	return s.saveEntryInternal(ctx, actor, id, expected, in, key, false)
+}
+
+func (s *Store) AutosaveEntry(ctx context.Context, actor, id string, expected int64, in EntryInput, key string) (Entry, error) {
+	return s.saveEntryInternal(ctx, actor, id, expected, in, key, true)
+}
+
+func (s *Store) saveEntryInternal(ctx context.Context, actor, id string, expected int64, in EntryInput, key string, coalesce bool) (Entry, error) {
 	if actor == "" {
 		return Entry{}, ErrForbidden
 	}
@@ -488,7 +562,11 @@ func (s *Store) SaveEntry(ctx context.Context, actor, id string, expected int64,
 			return Entry{}, err
 		}
 	}
-	return s.changeEntry(ctx, actor, id, expected, "save", key, replayInput, func(tx *database.Tx, current Entry) error {
+	action := "save"
+	if coalesce {
+		action = "autosave"
+	}
+	return s.changeEntry(ctx, actor, id, expected, action, key, replayInput, func(tx *database.Tx, current Entry) error {
 		effective := in
 		if autoSlug {
 			if current.Slug != "" {
@@ -511,8 +589,74 @@ func (s *Store) SaveEntry(ctx context.Context, actor, id string, expected int64,
 			effective.PublishedAt = current.PublishedAt
 		}
 		rid := ID()
-		if err := revisionInsert(ctx, tx, rid, id, actor, effective); err != nil {
-			return err
+		reused := false
+		if coalesce && current.WorkingRevisionID != "" && current.WorkingRevisionID != current.PublishedRevisionID {
+			var revAuthor, revCreated string
+			if qErr := tx.QueryRowContext(ctx, "SELECT author_id,created_at FROM entry_revisions WHERE id=? AND entry_id=?", current.WorkingRevisionID, id).Scan(&revAuthor, &revCreated); qErr == nil {
+				if revAuthor == actor && time.Since(parseTime(revCreated)) < 5*time.Minute {
+					if err := includeCoverReference(&effective); err != nil {
+						return err
+					}
+					if effective.CoverMediaID != "" {
+						var contentType string
+						if err := tx.QueryRowContext(ctx, "SELECT mime FROM media WHERE id=?", effective.CoverMediaID).Scan(&contentType); err != nil {
+							if errors.Is(err, sql.ErrNoRows) {
+								return ErrInvalid
+							}
+							return err
+						}
+						if !contains([]string{"image/jpeg", "image/png", "image/gif", "image/webp"}, contentType) {
+							return ErrInvalid
+						}
+					}
+					effective.Taxonomies = append([]Taxonomy(nil), effective.Taxonomies...)
+					for index, taxonomy := range effective.Taxonomies {
+						if taxonomy.ID != LegacyID("taxonomy", taxonomy.Kind, taxonomy.Slug) {
+							continue
+						}
+						var existingID string
+						err := tx.QueryRowContext(ctx, "SELECT id FROM taxonomies WHERE kind=? AND slug=?", taxonomy.Kind, taxonomy.Slug).Scan(&existingID)
+						if err == nil {
+							effective.Taxonomies[index].ID = existingID
+						} else if !errors.Is(err, sql.ErrNoRows) {
+							return err
+						}
+					}
+					b, mErr := json.Marshal(effective)
+					if mErr != nil {
+						return mErr
+					}
+					if _, uErr := tx.ExecContext(ctx, "UPDATE entry_revisions SET input=? WHERE id=? AND entry_id=?", string(b), current.WorkingRevisionID, id); uErr != nil {
+						return uErr
+					}
+					if _, err := tx.ExecContext(ctx, "DELETE FROM revision_taxonomies WHERE revision_id=?", current.WorkingRevisionID); err != nil {
+						return err
+					}
+					if err := writeRevisionQuery(ctx, tx, current.WorkingRevisionID, effective); err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(ctx, "DELETE FROM media_refs WHERE revision_id=?", current.WorkingRevisionID); err != nil {
+						return err
+					}
+					for _, media := range effective.MediaIDs {
+						if _, err := tx.ExecContext(ctx, "INSERT INTO media_refs VALUES(?,?) ON CONFLICT(revision_id,media_id) DO NOTHING", current.WorkingRevisionID, media); err != nil {
+							return constraint(err)
+						}
+					}
+					for _, taxonomy := range effective.Taxonomies {
+						if _, err := tx.ExecContext(ctx, `INSERT INTO taxonomies VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, taxonomy.ID, taxonomy.Kind, taxonomy.Name, taxonomy.Slug, taxonomy.ParentID); err != nil {
+							return constraint(err)
+						}
+					}
+					rid = current.WorkingRevisionID
+					reused = true
+				}
+			}
+		}
+		if !reused {
+			if err := revisionInsert(ctx, tx, rid, id, actor, effective); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, "UPDATE entries SET kind=?,slug=?,author_name=?,working_revision_id=?,revision=revision+1,updated_at=? WHERE id=?", effective.Kind, effective.Slug, effective.AuthorName, rid, now(), id)
 		return constraint(err)

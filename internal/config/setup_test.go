@@ -46,8 +46,8 @@ func TestSetupOwnerRequiresOIDCAndEmailScope(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatal("generic OIDC without a setup owner must remain compatible", err)
 	}
-	if slices.Contains(Defaults().OIDC.Scopes, "email") {
-		t.Fatal("owner email scope must not change the generic defaults")
+	if !slices.Contains(Defaults().OIDC.Scopes, "email") {
+		t.Fatal("defaults must request the email scope for OIDC email sync")
 	}
 }
 

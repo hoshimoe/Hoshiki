@@ -180,7 +180,8 @@ func (s *Store) AddComment(ctx context.Context, actor string, in CommentInput, k
 	if strings.TrimSpace(in.AuthorName) == "" {
 		in.AuthorName = "讀者"
 	}
-	result = Comment{ID: ID(), EntryID: in.EntryID, ParentID: in.ParentID, MemberID: actor, AuthorName: in.AuthorName, Body: in.Body, Status: status, Revision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	ts := nowTime()
+	result = Comment{ID: ID(), EntryID: in.EntryID, ParentID: in.ParentID, MemberID: actor, AuthorName: in.AuthorName, Body: in.Body, Status: status, Revision: 1, CreatedAt: ts, UpdatedAt: ts}
 	_, err = tx.ExecContext(ctx, "INSERT INTO comments VALUES(?,?,?,?,?,?,?,?,?,?,?)", result.ID, result.EntryID, nullString(result.ParentID), actor, result.AuthorName, result.Body, status, 1, stamp(result.CreatedAt), stamp(result.UpdatedAt), "")
 	if err != nil {
 		return result, err
@@ -418,21 +419,46 @@ func (s *Store) ModerateComments(ctx context.Context, actor string, ids []string
 	if len(ids) == 0 || len(ids) > 100 {
 		return nil, ErrInvalid
 	}
-	results := []ActionResult{}
+	if !contains([]string{"pending", "published", "hidden", "spam", "deleted"}, status) {
+		results := make([]ActionResult, 0, len(ids))
+		for _, id := range ids {
+			results = append(results, ActionResult{ID: id, OK: false, Error: ErrInvalid.Error()})
+		}
+		return results, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	results := make([]ActionResult, 0, len(ids))
 	for _, id := range ids {
 		row := ActionResult{ID: id}
-		c, err := s.Comment(ctx, id)
-		if err == nil {
-			_, err = s.ChangeComment(ctx, actor, id, c.Revision, status, ID(), true)
-		}
-		row.OK = err == nil
-		if err != nil {
-			if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrRateLimited) {
-				return nil, err
+		c, cErr := scanComment(tx.QueryRowContext(ctx, commentSelect+" WHERE id=?", id))
+		if cErr != nil {
+			if !errors.Is(cErr, ErrNotFound) && !errors.Is(cErr, ErrInvalid) {
+				return nil, cErr
 			}
-			row.Error = err.Error()
+			row.Error = cErr.Error()
+			results = append(results, row)
+			continue
 		}
+		if _, err = tx.ExecContext(ctx, "UPDATE comments SET status=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?", status, now(), id, c.Revision); err != nil {
+			return nil, err
+		}
+		if err = audit(ctx, tx, actor, "comment.state", id, status); err != nil {
+			return nil, err
+		}
+		c.Status = status
+		c.Revision++
+		if err = enqueueCommentNotifications(ctx, tx, c); err != nil {
+			return nil, err
+		}
+		row.OK = true
 		results = append(results, row)
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
 	}
 	return results, nil
 }
@@ -497,7 +523,7 @@ func (s *Store) AddMedia(ctx context.Context, actor string, m Media) error {
 		return ErrInvalid
 	}
 	if m.CreatedAt.IsZero() {
-		m.CreatedAt = time.Now().UTC()
+		m.CreatedAt = nowTime()
 	}
 	_, err := s.db.ExecContext(ctx, "INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)", m.ID, m.StorageKey, m.Name, m.MIME, m.Size, m.Checksum, stamp(m.CreatedAt), actor, m.LegacyPath, m.LegacyID)
 	return constraint(err)
@@ -523,7 +549,7 @@ func (s *Store) SaveMedia(ctx context.Context, actor string, m Media, key string
 		return result, err
 	}
 	if m.CreatedAt.IsZero() {
-		m.CreatedAt = time.Now().UTC()
+		m.CreatedAt = nowTime()
 	}
 	m.CreatedBy = actor
 	if _, err = tx.ExecContext(ctx, "INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)", m.ID, m.StorageKey, m.Name, m.MIME, m.Size, m.Checksum, stamp(m.CreatedAt), actor, m.LegacyPath, m.LegacyID); err != nil {
@@ -578,33 +604,22 @@ func (s *Store) ListMedia(ctx context.Context, page, limit int) ([]Media, int, e
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM media").Scan(&count); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM media ORDER BY created_at DESC LIMIT ? OFFSET ?", limit, (page-1)*limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,storage_key,name,mime,size,checksum,created_at,created_by,legacy_path,legacy_id FROM media ORDER BY created_at DESC LIMIT ? OFFSET ?", limit, (page-1)*limit)
 	if err != nil {
 		return nil, 0, err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, 0, err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, 0, err
-	}
+	defer rows.Close()
 	out := []Media{}
-	for _, id := range ids {
-		m, err := s.Media(ctx, id)
-		if err != nil {
+	for rows.Next() {
+		var m Media
+		var t string
+		if err = rows.Scan(&m.ID, &m.StorageKey, &m.Name, &m.MIME, &m.Size, &m.Checksum, &t, &m.CreatedBy, &m.LegacyPath, &m.LegacyID); err != nil {
 			return nil, 0, err
 		}
+		m.CreatedAt = parseTime(t)
 		out = append(out, m)
 	}
-	return out, count, nil
+	return out, count, rows.Err()
 }
 
 // ContentFingerprint is used by the import planner without exposing source data.

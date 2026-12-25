@@ -18,6 +18,7 @@ import (
 
 type DB struct {
 	raw     *sql.DB
+	reader  *sql.DB
 	dialect string
 	bound   *Tx
 }
@@ -78,10 +79,16 @@ func Bind(raw *sql.Tx, dialect string) *DB {
 	return db
 }
 func (d *DB) Raw() *sql.DB                                { return d.raw }
+func (d *DB) SetReader(reader *sql.DB)                    { d.reader = reader }
 func (d *DB) Dialect() string                             { return d.dialect }
-func (d *DB) Close() error                                { return d.raw.Close() }
+func (d *DB) Close() error {
+	if d.reader != nil {
+		return errors.Join(d.reader.Close(), d.raw.Close())
+	}
+	return d.raw.Close()
+}
 func (d *DB) Conn(ctx context.Context) (*sql.Conn, error) { return d.raw.Conn(ctx) }
-func (d *DB) Within(tx *Tx) *DB                           { return &DB{raw: d.raw, dialect: d.dialect, bound: tx} }
+func (d *DB) Within(tx *Tx) *DB                           { return &DB{raw: d.raw, reader: d.reader, dialect: d.dialect, bound: tx} }
 
 // Scope adapts repository operations to this transaction without transferring
 // commit ownership. Nested writes use savepoints on the same connection.
@@ -177,7 +184,11 @@ func (d *DB) BeginTx(ctx context.Context, options *sql.TxOptions) (*Tx, error) {
 			return nil, err
 		}
 	} else {
-		raw, err = d.raw.BeginTx(ctx, &opts)
+		target := d.raw
+		if opts.ReadOnly && d.reader != nil && d.dialect != "sqlite" {
+			target = d.reader
+		}
+		raw, err = target.BeginTx(ctx, &opts)
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +407,11 @@ func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.
 	if err != nil {
 		return nil, err
 	}
-	return d.raw.QueryContext(ctx, compiled, normalizeArgs(args)...)
+	target := d.raw
+	if d.reader != nil {
+		target = d.reader
+	}
+	return target.QueryContext(ctx, compiled, normalizeArgs(args)...)
 }
 func (t *Tx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if t.done.Load() {
@@ -416,7 +431,11 @@ func (d *DB) QueryRowContext(ctx context.Context, query string, args ...any) *Ro
 	if err != nil {
 		return &Row{err: err}
 	}
-	return &Row{row: d.raw.QueryRowContext(ctx, compiled, normalizeArgs(args)...)}
+	target := d.raw
+	if d.reader != nil {
+		target = d.reader
+	}
+	return &Row{row: target.QueryRowContext(ctx, compiled, normalizeArgs(args)...)}
 }
 func (t *Tx) QueryRowContext(ctx context.Context, query string, args ...any) *Row {
 	if t.done.Load() {

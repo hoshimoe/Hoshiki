@@ -37,6 +37,21 @@ func (s *Store) NotificationsReady(ctx context.Context) error {
 }
 
 func (s *Store) ClaimNotification(ctx context.Context, ratePerMinute, maxAttempts int) (*NotificationJob, error) {
+	// Lock-free probe first so empty queues never acquire SQLite's write lock every tick.
+	var probeEnabled bool
+	if err := s.db.QueryRowContext(ctx, "SELECT enabled FROM notification_runtime WHERE id=1").Scan(&probeEnabled); err != nil {
+		return nil, err
+	}
+	if !probeEnabled {
+		return nil, nil
+	}
+	probeNow := time.Now().Unix()
+	var hasDue int
+	if err := s.db.QueryRowContext(ctx, "SELECT 1 FROM notification_outbox WHERE (status='pending' AND due_at<=?) OR (status='sending' AND lease_until<=?) LIMIT 1", probeNow, probeNow).Scan(&hasDue); errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

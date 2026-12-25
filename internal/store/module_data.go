@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS module_indexes (
 namespace_id VARCHAR(64) NOT NULL,collection_name VARCHAR(48) NOT NULL,record_id VARCHAR(160) NOT NULL,
 index_name VARCHAR(48) NOT NULL,index_value ` + indexType + ` NOT NULL,
 PRIMARY KEY(namespace_id,collection_name,record_id,index_name),
-FOREIGN KEY(namespace_id,collection_name,record_id) REFERENCES module_records(namespace_id,collection_name,record_id));
+FOREIGN KEY(namespace_id,collection_name,record_id) REFERENCES module_records(namespace_id,collection_name,record_id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS module_indexes_lookup ON module_indexes(namespace_id,collection_name,index_name,index_value,record_id);
 CREATE TABLE IF NOT EXISTS module_mutations (
 namespace_id VARCHAR(64) NOT NULL,actor VARCHAR(160) NOT NULL,operation VARCHAR(96) NOT NULL,mutation_key VARCHAR(160) NOT NULL,
@@ -124,6 +124,23 @@ FOREIGN KEY(namespace_id) REFERENCES module_namespaces(namespace_id));`
 	_, err := s.db.ExecContext(ctx, schema)
 	if err != nil {
 		return err
+	}
+	if s.Driver() == "sqlite" {
+		// Self-heal any orphaned index rows from external deletions and enforce
+		// cleanup via triggers even on existing tables lacking ON DELETE CASCADE.
+		if _, err = s.db.ExecContext(ctx, `DELETE FROM module_indexes WHERE NOT EXISTS (SELECT 1 FROM module_records r WHERE r.namespace_id=module_indexes.namespace_id AND r.collection_name=module_indexes.collection_name AND r.record_id=module_indexes.record_id AND r.deleted=0)`); err != nil {
+			return err
+		}
+		if raw := s.db.Raw(); raw != nil {
+			for _, stmt := range []string{
+				`CREATE TRIGGER IF NOT EXISTS module_records_after_delete AFTER DELETE ON module_records BEGIN DELETE FROM module_indexes WHERE namespace_id=OLD.namespace_id AND collection_name=OLD.collection_name AND record_id=OLD.record_id; END`,
+				`CREATE TRIGGER IF NOT EXISTS module_records_after_soft_delete AFTER UPDATE OF deleted ON module_records WHEN NEW.deleted<>0 BEGIN DELETE FROM module_indexes WHERE namespace_id=NEW.namespace_id AND collection_name=NEW.collection_name AND record_id=NEW.record_id; END`,
+			} {
+				if _, err = raw.ExecContext(ctx, stmt); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return s.ensureModuleEvents(ctx)
 }

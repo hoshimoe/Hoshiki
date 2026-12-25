@@ -47,7 +47,12 @@ func (s *Store) CreateAuthFlow(ctx context.Context, flow authstate.Flow, now int
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(CASE WHEN binding_hash=? THEN 1 ELSE 0 END),0) FROM auth_flows", flow.BindingHash).Scan(&total, &bound); err != nil {
 		return err
 	}
-	if total >= 2000 || bound >= 8 {
+	if total >= 2000 {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM auth_flows WHERE state_hash IN (SELECT state_hash FROM auth_flows ORDER BY expires ASC LIMIT ?)`, total-1999); err != nil {
+			return err
+		}
+	}
+	if bound >= 8 {
 		return authstate.ErrRateLimited
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO auth_flows VALUES(?,?,?,?)", flow.StateHash, flow.BindingHash, flow.Ciphertext, flow.Expires); err != nil {
@@ -152,7 +157,7 @@ func (s *Store) TouchAuthSession(ctx context.Context, hash string, now, idle int
 	} else if err != nil {
 		return false, err
 	}
-	if lastSeen < now {
+	if now-lastSeen >= 60 {
 		if _, err = tx.ExecContext(ctx, "UPDATE auth_sessions SET last_seen=? WHERE session_hash=?", now, hash); err != nil {
 			return false, err
 		}

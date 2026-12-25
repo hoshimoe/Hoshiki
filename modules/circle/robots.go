@@ -400,7 +400,7 @@ func InspectHTML(raw []byte, baseURL *url.URL, botName string) HTMLDiscovery {
 					hasAttr = more
 				}
 				if hasRelWord(rel, "alternate") && isFeedMIMEType(typ) {
-					if resolved := resolveDirectiveURL(href, baseURL); resolved != "" && !seenFeeds[resolved] {
+					if resolved := resolveDirectiveURL(href, baseURL); resolved != "" && !seenFeeds[resolved] && len(out.AlternateFeeds) < 5 {
 						seenFeeds[resolved] = true
 						out.AlternateFeeds = append(out.AlternateFeeds, resolved)
 					}

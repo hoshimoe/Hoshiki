@@ -4,8 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode"
 )
+
+var compiledSQLCache sync.Map
+
+type compiledSQLKey struct {
+	dialect string
+	query   string
+}
 
 type token struct {
 	text string
@@ -140,6 +148,10 @@ func splitSQL(query string) ([]string, error) {
 	return result, nil
 }
 func compileSQL(query, dialect string) (string, error) {
+	key := compiledSQLKey{dialect: dialect, query: query}
+	if cached, ok := compiledSQLCache.Load(key); ok {
+		return cached.(string), nil
+	}
 	tokens, err := lexSQL(query)
 	if err != nil {
 		return "", err
@@ -158,7 +170,11 @@ func compileSQL(query, dialect string) (string, error) {
 			}
 		}
 	}
-	return joinTokens(tokens), nil
+	out := joinTokens(tokens)
+	if len(query) <= 4096 {
+		compiledSQLCache.Store(key, out)
+	}
+	return out, nil
 }
 
 func identifier(value string) bool {

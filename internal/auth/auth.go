@@ -37,16 +37,27 @@ type Identity = identity.Identity
 
 type MemberResolver func(context.Context, string, string, string) (string, error)
 type Manager struct {
-	db        *sql.DB
-	state     authstate.Store
-	cfg       config.Config
-	client    *http.Client
-	keys      map[string]cipher.AEAD
-	resolver  MemberResolver
-	mu        sync.Mutex
-	discovery *discovery
-	semaphore chan struct{}
-	locks     [64]sync.Mutex
+	db               *sql.DB
+	state            authstate.Store
+	cfg              config.Config
+	client           *http.Client
+	keys             map[string]cipher.AEAD
+	resolver         MemberResolver
+	mu               sync.Mutex
+	discovery        *discovery
+	discoveryExpires time.Time
+	jwksKeys         []jwk
+	jwksExpires      time.Time
+	jwksRefreshAt    time.Time
+	semaphore         chan struct{}
+	locks             [64]sync.Mutex
+	introspectFlights sync.Mutex
+	inFlight          map[string]*introspectFlight
+}
+
+type introspectFlight struct {
+	done chan struct{}
+	err  error
 }
 
 type discovery struct {
@@ -92,7 +103,7 @@ func NewWithStore(state authstate.Store, cfg config.Config) (*Manager, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	m := &Manager{state: state, cfg: cfg, keys: map[string]cipher.AEAD{}, semaphore: make(chan struct{}, 8), client: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+	m := &Manager{state: state, cfg: cfg, keys: map[string]cipher.AEAD{}, semaphore: make(chan struct{}, 32), client: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
 	if cfg.AuthEnabled() {
 		all := map[string]string{cfg.Secrets.TokenKeyVersion: cfg.Secrets.TokenKey}
 		for k, v := range cfg.Secrets.PreviousTokenKeys {
@@ -214,8 +225,8 @@ func (m *Manager) Login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "登入暫時無法使用。", 503)
 			return
 		}
-		m.cookie(w, "flow", binding, 600)
 	}
+	m.cookie(w, "flow", binding, 600)
 	state, err := randomToken()
 	if err != nil {
 		http.Error(w, "登入暫時無法使用。", 503)
@@ -319,6 +330,10 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, addLoginResult(f.Return, "failed"), 303)
 		return
 	}
+	if strings.TrimSpace(user.Email) == "" && strings.TrimSpace(claims.Email) != "" {
+		user.Email = claims.Email
+		user.EmailVerified = claims.EmailVerified
+	}
 	if err = m.bindSetupAdministrator(r.Context(), user); err != nil {
 		http.Error(w, "登入暫時無法使用。", http.StatusServiceUnavailable)
 		return
@@ -333,6 +348,7 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "登入暫時無法使用。", 503)
 		return
 	}
+	m.cookie(w, "flow", "", -1)
 	http.Redirect(w, r, f.Return, 303)
 }
 func addLoginResult(path, value string) string {
@@ -349,7 +365,13 @@ func (m *Manager) Current(r *http.Request, requireFresh bool) (*Identity, error)
 		return nil, ErrUnauthenticated
 	}
 	hash := digest(cookie.Value)
-	lock := &m.locks[int(hash[0])%len(m.locks)]
+	lockIdx := int(hash[0]) % len(m.locks)
+	if len(hash) >= 2 {
+		if b, err := hex.DecodeString(hash[:2]); err == nil && len(b) == 1 {
+			lockIdx = int(b[0]) % len(m.locks)
+		}
+	}
+	lock := &m.locks[lockIdx]
 	lock.Lock()
 	defer lock.Unlock()
 	record, err := m.state.AuthSession(r.Context(), hash)
@@ -407,13 +429,19 @@ func (m *Manager) Current(r *http.Request, requireFresh bool) (*Identity, error)
 					m.invalidate(r.Context(), hash)
 					return nil, ErrUnauthenticated
 				}
+				if strings.TrimSpace(claims.Email) != "" && claims.EmailVerified {
+					updated.Email = strings.TrimSpace(claims.Email)
+					updated.EmailVerified = true
+				}
 			} else {
 				// A refresh may omit the ID token. Keep the sign-in one: logout hands
 				// it to the provider as the hint that lets the browser come back here.
 				updated.IDToken = t.IDToken
 			}
-			updated.Email = t.Email
-			updated.EmailVerified = t.EmailVerified
+			if updated.Email == "" {
+				updated.Email = t.Email
+				updated.EmailVerified = t.EmailVerified
+			}
 			t = updated
 			sealed, e := m.seal(t)
 			if e != nil {
@@ -422,8 +450,13 @@ func (m *Manager) Current(r *http.Request, requireFresh bool) (*Identity, error)
 			if swapped, e := m.state.SwapAuthCiphertext(r.Context(), hash, consumed, sealed); e != nil || !swapped {
 				return nil, ErrUnavailable
 			}
+			if t.EmailVerified && strings.TrimSpace(t.Email) != "" {
+				if syncer, ok := m.state.(store.VerifiedEmailRepository); ok {
+					_ = syncer.SyncVerifiedEmail(r.Context(), who.MemberID, t.Email)
+				}
+			}
 		}
-		if err = m.introspect(r.Context(), d, t.Access, who.Subject); err != nil {
+		if err = m.introspectCoalesced(r.Context(), hash, d, t.Access, who.Subject); err != nil {
 			if errors.Is(err, ErrUnauthenticated) {
 				m.invalidate(r.Context(), hash)
 			}
@@ -446,6 +479,32 @@ func (m *Manager) Current(r *http.Request, requireFresh bool) (*Identity, error)
 	}
 	return &who, nil
 }
+func (m *Manager) introspectCoalesced(ctx context.Context, hash string, d *discovery, access, subject string) error {
+	m.introspectFlights.Lock()
+	if m.inFlight == nil {
+		m.inFlight = map[string]*introspectFlight{}
+	}
+	if flight, ok := m.inFlight[hash]; ok {
+		m.introspectFlights.Unlock()
+		select {
+		case <-flight.done:
+			return flight.err
+		case <-ctx.Done():
+			return ErrUnavailable
+		}
+	}
+	flight := &introspectFlight{done: make(chan struct{})}
+	m.inFlight[hash] = flight
+	m.introspectFlights.Unlock()
+	err := m.introspect(ctx, d, access, subject)
+	flight.err = err
+	close(flight.done)
+	m.introspectFlights.Lock()
+	delete(m.inFlight, hash)
+	m.introspectFlights.Unlock()
+	return err
+}
+
 func (m *Manager) invalidate(ctx context.Context, hash string) {
 	_ = m.state.DeleteAuthSession(ctx, hash)
 }
@@ -457,7 +516,7 @@ func (m *Manager) CheckCSRF(r *http.Request, who *Identity) error {
 		return ErrCSRF
 	}
 	value := r.Header.Get("X-CSRF-Token")
-	if value == "" {
+	if value == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/x-www-form-urlencoded") {
 		value = r.FormValue("csrf_token")
 	}
 	if subtle.ConstantTimeCompare([]byte(value), []byte(who.CSRFToken)) != 1 {
