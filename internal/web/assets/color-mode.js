@@ -55,27 +55,28 @@
   }
 
   function readRandomBloomCookie() {
-    return document.cookie
-      .split(";")
-      .some((entry) => entry.trim() === bloomRandomCookie + "=1");
+    for (const part of document.cookie.split(";")) {
+      const trimmed = part.trim();
+      if (trimmed === bloomRandomCookie + "=1") return "1";
+      if (trimmed === bloomRandomCookie + "=0") return "0";
+    }
+    return "";
   }
 
   function writeRandomBloomCookie(enabled) {
     const domain = sharedCookieDomain();
     const secure = location.protocol === "https:" ? "; Secure" : "";
-    if (enabled) {
-      document.cookie =
-        bloomRandomCookie +
-        "=1; Path=/; SameSite=Lax; Max-Age=31536000" +
-        (domain ? "; Domain=" + domain : "") +
-        secure;
-    } else {
+    const val = enabled ? "1" : "0";
+    if (domain) {
       document.cookie = bloomRandomCookie + "=; Path=/; SameSite=Lax; Max-Age=0" + secure;
-      if (domain) {
-        document.cookie =
-          bloomRandomCookie + "=; Path=/; SameSite=Lax; Max-Age=0; Domain=" + domain + secure;
-      }
     }
+    document.cookie =
+      bloomRandomCookie +
+      "=" +
+      val +
+      "; Path=/; SameSite=Lax; Max-Age=31536000" +
+      (domain ? "; Domain=" + domain : "") +
+      secure;
   }
 
   function pickRandomBloom(exclude) {
@@ -87,12 +88,17 @@
   try {
     const saved = localStorage.getItem(storageKey);
     if (rememberAllowed && modes.includes(saved)) mode = saved;
-    if (rememberAllowed && readRandomBloomCookie()) {
+    const savedBloom = localStorage.getItem(bloomStorageKey);
+    const randomState = rememberAllowed ? readRandomBloomCookie() : "";
+    if (
+      rememberAllowed &&
+      (randomState === "1" || (randomState === "" && !blooms.includes(savedBloom)))
+    ) {
       bloomRandom = true;
       bloom = pickRandomBloom("");
-    } else {
-      const savedBloom = localStorage.getItem(bloomStorageKey);
-      if (rememberAllowed && blooms.includes(savedBloom)) bloom = savedBloom;
+      if (randomState === "") writeRandomBloomCookie(true);
+    } else if (rememberAllowed && blooms.includes(savedBloom)) {
+      bloom = savedBloom;
     }
   } catch {}
 
@@ -232,8 +238,8 @@
     mode = nextMode;
     if (modeChanged || root.dataset.colorScheme !== resolvedMode()) apply(true);
 
-    const nextRandom = readRandomBloomCookie();
-    if (nextRandom) {
+    const nextRandomState = readRandomBloomCookie();
+    if (nextRandomState === "1") {
       if (!bloomRandom) {
         bloomRandom = true;
         if (!bloom) bloom = pickRandomBloom("");
@@ -415,8 +421,12 @@
     if (allowed && !wasAllowed && event.detail.source !== "refresh") {
       try {
         localStorage.setItem(storageKey, mode);
-        if (bloomRandom) writeRandomBloomCookie(true);
-        else if (bloom) localStorage.setItem(bloomStorageKey, bloom);
+        if (bloomRandom) {
+          writeRandomBloomCookie(true);
+        } else if (bloom) {
+          writeRandomBloomCookie(false);
+          localStorage.setItem(bloomStorageKey, bloom);
+        }
       } catch {}
     }
     if (allowed && event.detail.source === "refresh") readSharedAppearance();

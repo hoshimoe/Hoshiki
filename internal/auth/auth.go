@@ -37,18 +37,18 @@ type Identity = identity.Identity
 
 type MemberResolver func(context.Context, string, string, string) (string, error)
 type Manager struct {
-	db               *sql.DB
-	state            authstate.Store
-	cfg              config.Config
-	client           *http.Client
-	keys             map[string]cipher.AEAD
-	resolver         MemberResolver
-	mu               sync.Mutex
-	discovery        *discovery
-	discoveryExpires time.Time
-	jwksKeys         []jwk
-	jwksExpires      time.Time
-	jwksRefreshAt    time.Time
+	db                *sql.DB
+	state             authstate.Store
+	cfg               config.Config
+	client            *http.Client
+	keys              map[string]cipher.AEAD
+	resolver          MemberResolver
+	mu                sync.Mutex
+	discovery         *discovery
+	discoveryExpires  time.Time
+	jwksKeys          []jwk
+	jwksExpires       time.Time
+	jwksRefreshAt     time.Time
 	semaphore         chan struct{}
 	locks             [64]sync.Mutex
 	introspectFlights sync.Mutex

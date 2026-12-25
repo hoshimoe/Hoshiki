@@ -31,11 +31,11 @@ type MemberAdminMeta struct {
 }
 
 type MemberDeleteResult struct {
-	ID              string `json:"id"`
-	TransferredTo   string `json:"transferred_to,omitempty"`
-	EntriesAffected int64  `json:"entries_affected"`
-	CommentsAffected int64 `json:"comments_affected"`
-	MediaAffected   int64  `json:"media_affected"`
+	ID               string `json:"id"`
+	TransferredTo    string `json:"transferred_to,omitempty"`
+	EntriesAffected  int64  `json:"entries_affected"`
+	CommentsAffected int64  `json:"comments_affected"`
+	MediaAffected    int64  `json:"media_affected"`
 }
 
 // MemberManagementRepository is an optional extension supplying admin-only

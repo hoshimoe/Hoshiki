@@ -142,9 +142,6 @@
       if (savedTranslation && savedTranslation.slice("hoshiki.translation=".length)) {
         existingChoice = true;
       }
-      if (document.cookie.split(";").some((entry) => entry.trim() === "hoshiki.bloom_random=1")) {
-        existingChoice = true;
-      }
     } catch {}
     if (existingChoice) {
       current = {

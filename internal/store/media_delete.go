@@ -66,11 +66,11 @@ func (s *Store) DeleteMedia(ctx context.Context, actor, id, key string) (Media, 
 		return Media{}, err
 	}
 	var defaultCoverHits int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM settings WHERE "key"='reading_policy' AND value LIKE ? ESCAPE '!'`, pattern).Scan(&defaultCoverHits); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM settings WHERE key='reading_policy' AND value LIKE ? ESCAPE '!'`, pattern).Scan(&defaultCoverHits); err != nil {
 		return Media{}, err
 	}
 	usage.DefaultCover = defaultCoverHits > 0
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM settings WHERE "key"<>'reading_policy' AND value LIKE ? ESCAPE '!'`, pattern).Scan(&usage.Settings); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM settings WHERE key<>'reading_policy' AND value LIKE ? ESCAPE '!'`, pattern).Scan(&usage.Settings); err != nil {
 		return Media{}, err
 	}
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM module_records WHERE deleted=0 AND data LIKE ? ESCAPE '!'`, pattern).Scan(&usage.Modules); err != nil {

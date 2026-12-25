@@ -78,9 +78,9 @@ func Bind(raw *sql.Tx, dialect string) *DB {
 	db.bound = &Tx{raw: raw, db: db, ctx: context.Background(), external: true}
 	return db
 }
-func (d *DB) Raw() *sql.DB                                { return d.raw }
-func (d *DB) SetReader(reader *sql.DB)                    { d.reader = reader }
-func (d *DB) Dialect() string                             { return d.dialect }
+func (d *DB) Raw() *sql.DB             { return d.raw }
+func (d *DB) SetReader(reader *sql.DB) { d.reader = reader }
+func (d *DB) Dialect() string          { return d.dialect }
 func (d *DB) Close() error {
 	if d.reader != nil {
 		return errors.Join(d.reader.Close(), d.raw.Close())
@@ -88,7 +88,9 @@ func (d *DB) Close() error {
 	return d.raw.Close()
 }
 func (d *DB) Conn(ctx context.Context) (*sql.Conn, error) { return d.raw.Conn(ctx) }
-func (d *DB) Within(tx *Tx) *DB                           { return &DB{raw: d.raw, reader: d.reader, dialect: d.dialect, bound: tx} }
+func (d *DB) Within(tx *Tx) *DB {
+	return &DB{raw: d.raw, reader: d.reader, dialect: d.dialect, bound: tx}
+}
 
 // Scope adapts repository operations to this transaction without transferring
 // commit ownership. Nested writes use savepoints on the same connection.

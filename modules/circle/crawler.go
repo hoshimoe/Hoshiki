@@ -23,9 +23,9 @@ const (
 )
 
 var (
-	errBlockedTarget  = errors.New("target address is blocked by SSRF policy")
-	errTooManyHops    = errors.New("too many redirects")
-	ipv6GlobalUnicast = netip.MustParsePrefix("2000::/3")
+	errBlockedTarget    = errors.New("target address is blocked by SSRF policy")
+	errTooManyHops      = errors.New("too many redirects")
+	ipv6GlobalUnicast   = netip.MustParsePrefix("2000::/3")
 	blockedIPv4Prefixes = []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("10.0.0.0/8"),

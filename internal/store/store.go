@@ -250,6 +250,7 @@ func LegacyID(source, kind, old string) string {
 	sum := sha256.Sum256([]byte(source + "\x00" + kind + "\x00" + old))
 	return hex.EncodeToString(sum[:16])
 }
+
 var lastNowNano atomic.Int64
 
 func nowTime() time.Time {

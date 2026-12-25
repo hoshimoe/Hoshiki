@@ -410,13 +410,12 @@ async function randomBloomCookiePersistsAcrossVisitsAndClearsOnChoiceOrRevoke() 
   const blooms = ["astral", "lilac", "rose", "sky", "peach", "mint"];
   const browser = new Browser({ preferences: true, mode: "light" });
   try {
+    // Fresh visit with no fixed bloom defaults random ON and writes =1 cookie.
     const front = browser.open("/");
     const toggle = front.document.querySelector("[data-bloom-random]");
     assert.ok(toggle, "random bloom switch must exist");
-    assert.equal(toggle.getAttribute("aria-checked"), "false");
-    toggle.click();
-    assert.equal(toggle.getAttribute("aria-checked"), "true");
-    assert.ok(front.document.cookie.includes("hoshiki.bloom_random=1"), "cookie must be written when enabled");
+    assert.equal(toggle.getAttribute("aria-checked"), "true", "fresh visit must default random ON");
+    assert.ok(front.document.cookie.includes("hoshiki.bloom_random=1"), "default-ON cookie must be written");
     assert.ok(blooms.includes(front.document.documentElement.dataset.bloom), "random bloom must pick a valid palette");
     assert.equal(browser.values.has(bloomKey), false, "random mode must not overwrite fixed bloom in localStorage");
 
@@ -425,15 +424,30 @@ async function randomBloomCookiePersistsAcrossVisitsAndClearsOnChoiceOrRevoke() 
     assert.ok(blooms.includes(next.document.documentElement.dataset.bloom));
     assert.equal(browser.values.has(bloomKey), false);
 
-    next.document.querySelector('[data-bloom-option="sky"]').click();
+    // Toggling OFF writes =0 and persists the active bloom across visits.
+    next.document.querySelector("[data-bloom-random]").click();
     assert.equal(next.document.querySelector("[data-bloom-random]").getAttribute("aria-checked"), "false");
-    assert.equal(next.document.cookie.includes("hoshiki.bloom_random=1"), false, "manual swatch must clear random cookie");
+    assert.ok(next.document.cookie.includes("hoshiki.bloom_random=0"), "turning OFF must write =0 cookie");
+    const fixedAfterOff = next.document.documentElement.dataset.bloom;
+    assert.equal(browser.values.get(bloomKey), fixedAfterOff);
+    const stayedOff = browser.open("/");
+    assert.equal(stayedOff.document.querySelector("[data-bloom-random]").getAttribute("aria-checked"), "false");
+    assert.equal(stayedOff.document.documentElement.dataset.bloom, fixedAfterOff);
+
+    // Turning back ON then picking a swatch writes =0 and saves the chosen swatch.
+    stayedOff.document.querySelector("[data-bloom-random]").click();
+    assert.equal(stayedOff.document.querySelector("[data-bloom-random]").getAttribute("aria-checked"), "true");
+    assert.ok(stayedOff.document.cookie.includes("hoshiki.bloom_random=1"));
+    stayedOff.document.querySelector('[data-bloom-option="sky"]').click();
+    assert.equal(stayedOff.document.querySelector("[data-bloom-random]").getAttribute("aria-checked"), "false");
+    assert.ok(stayedOff.document.cookie.includes("hoshiki.bloom_random=0"), "manual swatch must write =0 cookie");
     assert.equal(browser.values.get(bloomKey), "sky");
 
-    next.document.querySelector("[data-bloom-random]").click();
-    assert.ok(next.document.cookie.includes("hoshiki.bloom_random=1"));
-    next.HoshikiConsent.update({ preferences: false });
-    assert.equal(next.document.cookie.includes("hoshiki.bloom_random=1"), false, "revoking consent must clear random cookie");
+    // Revoking preferences consent removes the cookie entirely.
+    stayedOff.document.querySelector("[data-bloom-random]").click();
+    assert.ok(stayedOff.document.cookie.includes("hoshiki.bloom_random=1"));
+    stayedOff.HoshikiConsent.update({ preferences: false });
+    assert.equal(stayedOff.document.cookie.includes("hoshiki.bloom_random="), false, "revoking consent must remove random cookie");
     await settle();
   } finally { browser.closeAll(); }
 }

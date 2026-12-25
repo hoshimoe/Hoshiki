@@ -482,6 +482,7 @@ func (s *Store) CreateEntry(ctx context.Context, actor string, in EntryInput, ke
 	}
 	return result, tx.Commit()
 }
+
 // EntryDeletionRepository optionally supports permanently deleting entries
 // that are already in the trash.
 type EntryDeletionRepository interface {
