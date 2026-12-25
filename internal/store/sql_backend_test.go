@@ -418,7 +418,7 @@ func TestMySQLExternalPoolWithoutFoundRows(t *testing.T) {
 			if err := repository.RotateAuthSession(t.Context(), "", session, now, 3600); err != nil {
 				t.Fatal(err)
 			}
-			for _, seen := range []int64{now, now - 1, now + 1, now} {
+			for _, seen := range []int64{now, now - 1, now + 60, now + 60, now} {
 				if live, err := repository.TouchAuthSession(t.Context(), session.Hash, seen, 3600); err != nil || !live {
 					t.Errorf("touch at %d: live=%v err=%v", seen-now, live, err)
 				}
@@ -431,7 +431,7 @@ func TestMySQLExternalPoolWithoutFoundRows(t *testing.T) {
 					t.Errorf("CAS %q -> %q: matched=%v want=%v err=%v", change.previous, change.next, matched, change.match, err)
 				}
 			}
-			if current, err := repository.AuthSession(t.Context(), session.Hash); err != nil || current.LastSeen != now+1 || current.Ciphertext != "after" {
+			if current, err := repository.AuthSession(t.Context(), session.Hash); err != nil || current.LastSeen != now+60 || current.Ciphertext != "after" {
 				t.Fatalf("session state after unchanged operations: %#v %v", current, err)
 			}
 			if live, err := repository.TouchAuthSession(t.Context(), session.Hash, now+3600, 3600); err != nil || live {
