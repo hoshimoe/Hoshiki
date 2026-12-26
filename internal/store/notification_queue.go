@@ -47,7 +47,7 @@ func (s *Store) ClaimNotification(ctx context.Context, ratePerMinute, maxAttempt
 	}
 	probeNow := time.Now().Unix()
 	var hasDue int
-	if err := s.db.QueryRowContext(ctx, "SELECT 1 FROM notification_outbox WHERE (status='pending' AND due_at<=?) OR (status='sending' AND lease_until<=?) LIMIT 1", probeNow, probeNow).Scan(&hasDue); errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.QueryRowContext(ctx, "SELECT 1 FROM notification_outbox WHERE (attempts>=? AND status='pending') OR (status='pending' AND due_at<=?) OR (status='sending' AND lease_until<=?) LIMIT 1", maxAttempts, probeNow, probeNow).Scan(&hasDue); errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err

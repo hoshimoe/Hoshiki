@@ -319,3 +319,30 @@ func TestSyncVerifiedEmailUpsertsAndUpdatesAvatarHash(t *testing.T) {
 		t.Fatalf("invalid email accepted: %v", err)
 	}
 }
+
+func TestClaimNotificationFailsFuturePendingJobAtMaxAttempts(t *testing.T) {
+	s := testStore(t)
+	if err := s.ConfigureNotifications(testContext, true, "owner@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	nowUnix := time.Now().Unix()
+	if _, err := s.db.Exec(`INSERT INTO notification_outbox
+		(id, event_key, kind, comment_id, member_id, recipient, token, created_at, due_at, attempts, status, lease_until, claim, last_error)
+		VALUES ('future-job', 'ev-future', 'owner', '', '', 'owner@example.test', '', ?, ?, 0, 'pending', 0, '', '')`,
+		nowUnix, nowUnix+3600); err != nil {
+		t.Fatal(err)
+	}
+	if job, err := s.ClaimNotification(testContext, 60, 5); err != nil || job != nil {
+		t.Fatalf("future pending job should stay unclaimed: %#v %v", job, err)
+	}
+	var status string
+	if err := s.db.QueryRow(`SELECT status FROM notification_outbox WHERE id='future-job'`).Scan(&status); err != nil || status != "pending" {
+		t.Fatalf("expected pending before maxAttempts=0, got %q (%v)", status, err)
+	}
+	if job, err := s.ClaimNotification(testContext, 60, 0); err != nil || job != nil {
+		t.Fatalf("maxAttempts=0 claim should return nil: %#v %v", job, err)
+	}
+	if err := s.db.QueryRow(`SELECT status FROM notification_outbox WHERE id='future-job'`).Scan(&status); err != nil || status != "failed" {
+		t.Fatalf("expected failed after maxAttempts=0, got %q (%v)", status, err)
+	}
+}
