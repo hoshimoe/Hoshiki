@@ -838,7 +838,7 @@ async function revealTheCurrentLinkInAScrollingNavigation() {
 async function permissionsHideControls() {
   const expectations = {
     owner: { hidden: [], visible: ["[data-entry-new]", "[data-entry-scope]", "#publish", "#editor-new-category", "#media-library-open"] },
-    author: { hidden: ["[data-entry-scope]", "#publish", "#withdraw", "#restore", "#trash"], visible: ["[data-entry-new]", "#editor-new-category", "#media-library-open"] },
+    author: { hidden: ["[data-entry-scope]", "#publish", "#editor-delete-permanent", "#withdraw", "#restore", "#trash", "#delete-permanent"], visible: ["[data-entry-new]", "#editor-new-category", "#media-library-open"] },
     moderator: { hidden: [], visible: [] },
   };
   for (const [identity, expected] of Object.entries(expectations)) {

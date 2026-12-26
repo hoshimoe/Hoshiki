@@ -11,6 +11,7 @@ import (
 
 	"github.com/hoshimoe/hoshiki/adminui"
 	"github.com/hoshimoe/hoshiki/internal/auth"
+	"github.com/hoshimoe/hoshiki/internal/store"
 )
 
 //go:embed templates/admin.gohtml
@@ -115,9 +116,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
 	postPrefix, postSlugMode := "posts", "date_id"
 	if s.db != nil {
 		if policy, err := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize); err == nil {
-			if policy.PostURLPrefix != "" {
-				postPrefix = policy.PostURLPrefix
-			}
+			postPrefix = store.NormalizePostURLPrefix(policy.PostURLPrefix)
 			if policy.PostSlugMode != "" {
 				postSlugMode = policy.PostSlugMode
 			}

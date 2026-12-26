@@ -95,6 +95,7 @@ func (s *Server) rebuildPublicSearchLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	prefix := s.postURLPrefix(ctx)
 	location, _ := time.LoadLocation(s.cfg.Timezone)
 	items := make([]publicSearchItem, 0, len(entries))
 	itemsByID := make(map[string]publicSearchItem, len(entries))
@@ -102,7 +103,7 @@ func (s *Server) rebuildPublicSearchLocked(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		item, ok := s.buildPublicSearchItem(entry, location)
+		item, ok := s.buildPublicSearchItem(entry, location, prefix)
 		if !ok {
 			continue
 		}
@@ -112,7 +113,7 @@ func (s *Server) rebuildPublicSearchLocked(ctx context.Context) error {
 	return s.storePublicSearchItemsLocked(ctx, items, itemsByID)
 }
 
-func (s *Server) buildPublicSearchItem(entry store.PublicSearchEntry, location *time.Location) (publicSearchItem, bool) {
+func (s *Server) buildPublicSearchItem(entry store.PublicSearchEntry, location *time.Location, prefix string) (publicSearchItem, bool) {
 	kind := entry.Kind
 	if kind == "" {
 		kind = "post"
@@ -132,7 +133,7 @@ func (s *Server) buildPublicSearchItem(entry store.PublicSearchEntry, location *
 	}
 	return publicSearchItem{
 		ID: entry.ID, Kind: kind, Title: entry.Title,
-		URL:  entryURL(store.Entry{Kind: kind, Slug: entry.Slug, LegacyID: entry.LegacyID}),
+		URL:  entryURLWithPrefix(store.Entry{Kind: kind, Slug: entry.Slug, LegacyID: entry.LegacyID}, prefix),
 		Date: entry.PublishedAt.In(location).Format("2006-01-02"), Excerpt: excerpt,
 		Text: text, AuthorName: entry.AuthorName, AuthorKey: entry.AuthorKey,
 		Pinned: entry.Pinned, Priority: entry.Priority,
@@ -190,13 +191,14 @@ func (s *Server) patchPublicSearchEntryLocked(ctx context.Context, entry store.E
 				if pub.AuthorKey != "" {
 					authorName = pub.AuthorName
 				}
+				prefix := s.postURLPrefix(ctx)
 				if item, ok := s.buildPublicSearchItem(store.PublicSearchEntry{
 					ID: pub.ID, Kind: pub.Kind, Slug: pub.Slug, LegacyID: pub.LegacyID,
 					PageTemplate: pub.PageTemplate, Title: pub.Title, Body: pub.Body,
 					Format: pub.Format, Excerpt: pub.Excerpt, AuthorName: authorName,
 					AuthorKey: pub.AuthorKey, Pinned: pub.Pinned, Priority: pub.Priority,
 					PublishedAt: pub.PublishedAt, Taxonomies: pub.Taxonomies,
-				}, location); ok {
+				}, location, prefix); ok {
 					nextByID[item.ID] = item
 				} else {
 					delete(nextByID, entry.ID)

@@ -236,6 +236,7 @@ type adminCommentEntry struct {
 func (s *Server) adminCommentEntries(ctx context.Context, rows []store.Comment, viewerID string, canViewAll bool) (map[string]adminCommentEntry, error) {
 	entries := map[string]adminCommentEntry{}
 	checked := map[string]bool{}
+	prefix := s.postURLPrefix(ctx)
 	for _, row := range rows {
 		if checked[row.EntryID] {
 			continue
@@ -264,7 +265,7 @@ func (s *Server) adminCommentEntries(ctx context.Context, rows []store.Comment, 
 				}
 			}
 		}
-		entries[row.EntryID] = adminCommentEntry{Title: entry.Title, URL: entryURL(entry), Kind: entry.Kind}
+		entries[row.EntryID] = adminCommentEntry{Title: entry.Title, URL: entryURLWithPrefix(entry, prefix), Kind: entry.Kind}
 	}
 	return entries, nil
 }

@@ -270,8 +270,85 @@ async function siteLayoutTaglineHeroButtonsAndI18nOverrides() {
   }
 }
 
+async function trashListAndEditorPermanentDelete() {
+  const entries = [
+    { id: "e-trash-1", kind: "post", slug: "test-trash-1", title: "Trash One", body: "Body 1", status: "trash", visibility: "public", revision: 2, author_id: "owner", author_name: "Owner", updated_at: "2026-12-26T00:00:00Z" },
+    { id: "e-trash-2", kind: "post", slug: "test-trash-2", title: "Trash Two", body: "Body 2", status: "trash", visibility: "public", revision: 3, author_id: "owner", author_name: "Owner", updated_at: "2026-12-26T00:00:00Z" },
+  ];
+  const deleted = [];
+  const restored = [];
+  const h = await openAdmin({
+    hash: "#/entries/posts",
+    routes(api) {
+      api.on("GET", "/api/v1/admin/entries", (r) => {
+        const st = r.query.get("status") || "active";
+        const items = st === "trash" ? entries.filter((e) => e.status === "trash") : entries.filter((e) => e.status !== "trash");
+        return {
+          items,
+          total: items.length,
+          page: 1,
+          page_size: 20,
+          scope: "all",
+          can_view_all: true,
+          taxonomies: [],
+          counts: { active: entries.filter((e) => e.status !== "trash").length, published: 0, draft: 0, trash: entries.filter((e) => e.status === "trash").length },
+        };
+      });
+      api.on("GET", /^\/api\/v1\/admin\/entries\/[^/]+$/, (r) => {
+        const id = decodeURIComponent(r.path.split("/").pop());
+        const found = entries.find((e) => e.id === id);
+        return found ? { entry: found, revisions: [] } : { status: 404, body: { error: { code: "hoshiki.not_found" } } };
+      });
+      api.on("POST", /^\/api\/v1\/admin\/entries\/[^/]+\/restore$/, (r) => {
+        const id = decodeURIComponent(r.path.split("/")[5]);
+        const found = entries.find((e) => e.id === id);
+        if (found) { found.status = "draft"; found.revision++; restored.push(id); }
+        return found;
+      });
+      api.on("DELETE", /^\/api\/v1\/admin\/entries\/[^/]+$/, (r) => {
+        const id = decodeURIComponent(r.path.split("/").pop());
+        const idx = entries.findIndex((e) => e.id === id);
+        if (idx >= 0) entries.splice(idx, 1);
+        deleted.push(id);
+        return { deleted: true, id };
+      });
+    },
+  });
+  try {
+    h.click('[data-entry-status-tabs] [data-status="trash"]');
+    await settle();
+    const row1 = h.$('tr[data-entry-id="e-trash-1"]');
+    assert.ok(row1, "trash row should render");
+    const btnTexts = [...row1.querySelectorAll(".hk-row-actions button, .hk-row-actions a")].map((n) => n.textContent.trim());
+    assert.deepEqual(btnTexts, ["還原", "編輯", "永久刪除"]);
+
+    // Click Restore on row 1.
+    const restoreBtn = [...row1.querySelectorAll("button")].find((b) => b.textContent.trim() === "還原");
+    h.click(restoreBtn);
+    await settle();
+    assert.deepEqual(restored, ["e-trash-1"]);
+
+    // Open row 2 in editor and confirm both permanent delete buttons are visible.
+    h.click(h.$('tr[data-entry-id="e-trash-2"] .hk-cell-title'));
+    await settle();
+    assert.equal(h.$("#editor-delete-permanent").hidden, false, "bar permanent delete button should be visible for trashed entry");
+    assert.equal(h.$("#delete-permanent").hidden, false, "menu permanent delete button should be visible for trashed entry");
+
+    // Trigger permanent delete from editor bar and verify confirm dialog fired.
+    h.click("#editor-delete-permanent");
+    await settle();
+    assert.ok(h.dialogs.confirms.some((m) => m.includes("Trash Two") && m.includes("無法復原")), "confirm dialog should be recorded for permanent delete");
+    assert.deepEqual(deleted, ["e-trash-2"]);
+    h.assertNoErrors();
+    h.api.assertNoUnexpected();
+  } finally {
+    h.close();
+  }
+}
+
 run({
   editorPasteUploadsAtCursorAndMultilingualAutoSlug,
   mediaGroupsAndMultiPackStickersAndDisabledModules,
   siteLayoutTaglineHeroButtonsAndI18nOverrides,
+  trashListAndEditorPermanentDelete,
 });

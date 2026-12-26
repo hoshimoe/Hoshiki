@@ -1197,9 +1197,51 @@
 
   // ----- Reading ------------------------------------------------------------------
 
+  const RESERVED_POST_PREFIXES = new Set([
+    "admin", "api", "auth", "assets", "avatars", "comment-avatars", "emotes", "media", "themes",
+    "usr", "attachment", "search", "people", "category", "tag", "date", "feed", "sitemap.xml",
+    "robots.txt", "favicon.ico", "healthz", "readyz", "login", "account", "write", "settings",
+    "privacy", "notifications", "circle", "news", "links", "index.php",
+  ]);
+  const POST_PREFIX_SEGMENT = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+  function cleanPostPrefix(raw) {
+    const trimmed = String(raw ?? "").trim();
+    if (!trimmed) return { ok: true, value: "posts" };
+    if (trimmed.includes("//")) return { ok: false, error: "文章網址前綴不可包含連續斜線「//」。" };
+    const clean = trimmed.replace(/^\/+|\/+$/g, "").toLowerCase();
+    if (!clean || clean.length > 80) return { ok: false, error: "文章網址前綴長度需在 1 至 80 字元內。" };
+    const parts = clean.split("/");
+    if (parts.length > 3) return { ok: false, error: "文章網址前綴最多支援 3 層路徑（例如 blog/posts）。" };
+    for (const part of parts) {
+      if (!POST_PREFIX_SEGMENT.test(part)) {
+        return { ok: false, error: "文章網址前綴每段僅可使用小寫英數字、連字號（-）與底線（_），且需以英數字開頭。" };
+      }
+    }
+    if (RESERVED_POST_PREFIXES.has(parts[0])) {
+      return { ok: false, error: `前綴「/${parts[0]}/」為系統保留路徑，請改用其他名稱。` };
+    }
+    return { ok: true, value: clean };
+  }
+
   function readingController(root) {
     const form = root.querySelector("#admin-reading-policy");
     if (!form) return null;
+    const prefixInput = form.elements.namedItem("post_url_prefix");
+    const prefixHint = form.querySelector("[data-post-prefix-hint]");
+    function syncPrefixHint() {
+      if (!prefixHint || !prefixInput) return;
+      const checked = cleanPostPrefix(prefixInput.value);
+      if (!checked.ok) {
+        prefixHint.textContent = checked.error;
+        prefixHint.dataset.invalid = "true";
+      } else {
+        prefixHint.textContent = `公開文章網址範例：/${checked.value}/<slug>（既有 /posts/ 與 /archives/ 連結仍可存取）。`;
+        delete prefixHint.dataset.invalid;
+      }
+    }
+    prefixInput?.addEventListener("input", syncPrefixHint);
+    prefixInput?.addEventListener("change", syncPrefixHint);
     return admin.settingsForm(form, {
       fields: [
         { name: "open_external_new_tab", type: "bool" },
@@ -1207,10 +1249,21 @@
         { name: "gravatar_enabled", type: "bool" },
         { name: "archive_sort", type: "select" },
         { name: "archive_direction", type: "select" },
-        { name: "post_url_prefix", type: "select" },
+        { name: "post_url_prefix", type: "text" },
         { name: "post_slug_mode", type: "select" },
       ],
       source: readingPolicy,
+      validate(patch) {
+        const checked = cleanPostPrefix(patch.post_url_prefix);
+        if (!checked.ok) {
+          prefixInput?.focus();
+          return checked.error;
+        }
+        patch.post_url_prefix = checked.value;
+        return "";
+      },
+      onLoaded: syncPrefixHint,
+      onSync: syncPrefixHint,
       savedMessage: "閱讀選項已保存。新的頁面會使用這些設定。",
       dirtyBadge: root.querySelector("#reading-policy-dirty"),
     });

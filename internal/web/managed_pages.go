@@ -77,10 +77,18 @@ func (s *Server) publicEntry(r *http.Request) (store.Entry, error) {
 	if errors.Is(err, store.ErrNotFound) && r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
 		e, err = s.db.FindEntry(r.Context(), strings.TrimRight(r.URL.Path, "/"), true)
 	}
-	if errors.Is(err, store.ErrNotFound) && strings.HasPrefix(r.URL.Path, "/archives/") {
-		slug := strings.Trim(strings.TrimPrefix(r.URL.Path, "/archives/"), "/")
-		if slug != "" && !strings.Contains(slug, "/") {
-			e, err = s.db.FindEntry(r.Context(), "/posts/"+slug, true)
+	if errors.Is(err, store.ErrNotFound) {
+		trimmed := strings.Trim(r.URL.Path, "/")
+		prefix := s.postURLPrefix(r.Context())
+		if prefix != "posts" {
+			if slug, ok := strings.CutPrefix(trimmed, prefix+"/"); ok && slug != "" && !strings.Contains(slug, "/") {
+				e, err = s.db.FindEntry(r.Context(), "/posts/"+slug, true)
+			}
+		}
+		if errors.Is(err, store.ErrNotFound) && prefix != "archives" {
+			if slug, ok := strings.CutPrefix(trimmed, "archives/"); ok && slug != "" && !strings.Contains(slug, "/") {
+				e, err = s.db.FindEntry(r.Context(), "/posts/"+slug, true)
+			}
 		}
 	}
 	return e, err
@@ -277,8 +285,8 @@ func (s *Server) populatePageCollections(r *http.Request, p *page) error {
 		desiredLang, _ := preferredLanguage(r)
 		for _, entry := range entries {
 			if p.PageKind == "archive" {
-				localized, _, _, _ := localizeEntry(entry, entryURL(entry), desiredLang)
-				p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURL(localized), Date: localized.PublishedAt.In(zone).Format("2006.01.02")})
+				localized, _, _, _ := localizeEntry(entry, entryURLWithPrefix(entry, reading.PostURLPrefix), desiredLang)
+				p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURLWithPrefix(localized, reading.PostURLPrefix), Date: localized.PublishedAt.In(zone).Format("2006.01.02")})
 			} else {
 				p.Entries = append(p.Entries, s.entryViewForLang(entry, desiredLang))
 			}

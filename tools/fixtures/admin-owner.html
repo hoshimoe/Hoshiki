@@ -284,6 +284,7 @@
       </div>
       <button id="editor-save" type="submit" class="hk-btn hk-btn--sm">保存草稿</button>
       <button id="publish" type="button" class="hk-btn hk-btn--sm hk-btn--primary" data-requires="entries.publish">發佈文章</button>
+      <button id="editor-delete-permanent" type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-requires="entries.publish" hidden>永久刪除</button>
       <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__side-toggle" data-editor-side-toggle aria-pressed="true" aria-controls="editor-side-panel" title="顯示或隱藏右側文章設定">設定</button>
       <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__focus-toggle" data-editor-focus-toggle aria-pressed="false" title="切換專注寫作模式">專注</button>
       <details class="hk-more" data-editor-more>
@@ -295,6 +296,7 @@
           <button id="withdraw" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>撤下</button>
           <button id="restore" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>還原</button>
           <button id="trash" class="hk-menu__item hk-menu__item--danger" type="button" role="menuitem" data-requires="entries.publish" hidden>移至垃圾桶</button>
+          <button id="delete-permanent" class="hk-menu__item hk-menu__item--danger" type="button" role="menuitem" data-requires="entries.publish" hidden>永久刪除</button>
         </div>
       </details>
     </div>
@@ -1651,7 +1653,7 @@
       </fieldset>
       <fieldset class="hk-fieldset"><legend class="hk-legend">文章網址與 Slug 預設規則</legend>
         <div class="hk-form-grid">
-          <label class="hk-field"><span class="hk-field__label">文章網址前綴</span><select class="hk-select" name="post_url_prefix"><option value="posts">/posts/（預設）</option><option value="archives">/archives/</option></select><span class="hk-field__hint">決定文章的公開網址路徑前綴（既有連結仍可存取）。</span></label>
+          <label class="hk-field"><span class="hk-field__label">文章網址前綴</span><span class="hk-input-group"><span class="hk-input-group__prefix" aria-hidden="true">/</span><input class="hk-input hk-mono" type="text" name="post_url_prefix" list="post-url-prefix-presets" maxlength="80" placeholder="posts" autocomplete="off" spellcheck="false"><span class="hk-input-group__suffix" aria-hidden="true">/</span></span><datalist id="post-url-prefix-presets"><option value="posts">/posts/（預設）</option><option value="archives">/archives/</option><option value="articles">/articles/</option><option value="blog">/blog/</option><option value="notes">/notes/</option></datalist><span class="hk-field__hint" data-post-prefix-hint>支援自訂路徑前綴（如 posts、archives、blog 或 blog/posts），留空則使用預設 /posts/；既有連結仍可存取。</span></label>
           <label class="hk-field"><span class="hk-field__label">留空時自動產生 Slug</span><select class="hk-select" name="post_slug_mode"><option value="date_id">日期 + 短碼（如 20261206-a1b2c3）</option><option value="cid">自動編號 CID（如 1、2、3）</option><option value="short_id">隨機短碼（如 a1b2c3d4）</option><option value="date">發佈日期（如 2026-12-06）</option><option value="title">依標題產生（失敗時回退日期短碼）</option></select><span class="hk-field__hint">新增文章時不需手動填寫 slug，留空即依此規則產生唯一網址。</span></label>
         </div>
       </fieldset>

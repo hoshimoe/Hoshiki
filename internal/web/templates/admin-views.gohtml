@@ -80,6 +80,7 @@
       </div>
       <button id="editor-save" type="submit" class="hk-btn hk-btn--sm">保存草稿</button>
       <button id="publish" type="button" class="hk-btn hk-btn--sm hk-btn--primary" data-requires="entries.publish">發佈文章</button>
+      <button id="editor-delete-permanent" type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-requires="entries.publish" hidden>永久刪除</button>
       <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__side-toggle" data-editor-side-toggle aria-pressed="true" aria-controls="editor-side-panel" title="顯示或隱藏右側文章設定">設定</button>
       <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__focus-toggle" data-editor-focus-toggle aria-pressed="false" title="切換專注寫作模式">專注</button>
       <details class="hk-more" data-editor-more>
@@ -91,6 +92,7 @@
           <button id="withdraw" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>撤下</button>
           <button id="restore" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>還原</button>
           <button id="trash" class="hk-menu__item hk-menu__item--danger" type="button" role="menuitem" data-requires="entries.publish" hidden>移至垃圾桶</button>
+          <button id="delete-permanent" class="hk-menu__item hk-menu__item--danger" type="button" role="menuitem" data-requires="entries.publish" hidden>永久刪除</button>
         </div>
       </details>
     </div>

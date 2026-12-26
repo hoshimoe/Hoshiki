@@ -34,6 +34,9 @@ func (s *Server) readingSettings(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, r, err)
 			return
 		}
+		if input.PostURLPrefix != nil && s.clientSearch() {
+			_ = s.RebuildPublicSearch(r.Context())
+		}
 	}
 	policy, err := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize)
 	if err != nil {

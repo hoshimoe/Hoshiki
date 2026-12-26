@@ -1385,10 +1385,29 @@ html[data-color-scheme="dark"] .hk-btn--warning:active {
   font: 400 13.5px/1 var(--mono);
 }
 
+.hk-input-group__suffix {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 var(--hk-r-ctl) var(--hk-r-ctl) 0;
+  background: var(--code-bg);
+  color: var(--ink-3);
+  font: 400 13.5px/1 var(--mono);
+}
+
 .hk-input-group > .hk-input {
   flex: 1 1 auto;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
+}
+
+.hk-input-group > .hk-input:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 .hk-fieldset {

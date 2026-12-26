@@ -271,8 +271,14 @@ async function settingsCardsRetryKeepScopesAndDirtyInput() {
     assert.equal(field("gravatar_enabled").disabled, false);
     h.type(field("open_external_new_tab"), true); await h.go("settings/home"); await h.go("settings/reading");
     assert.equal(field("open_external_new_tab").checked, true, "visiting another settings card keeps edits");
+    h.type(field("post_url_prefix"), "admin"); send(h, form); await settle();
+    assert.match(h.text("#admin-reading-policy-status"), /保留路徑/);
+    assert.equal(h.api.calls("PUT", "/api/v1/admin/reading-settings").length, 0, "reserved prefix rejected client-side");
+    h.type(field("post_url_prefix"), "/Blog/Posts/");
     send(h, form); await settle();
     assert.deepEqual(Object.keys(h.api.last("PUT", "/api/v1/admin/reading-settings").body).sort(), ["allow_external_target_override", "archive_direction", "archive_sort", "gravatar_enabled", "open_external_new_tab", "post_slug_mode", "post_url_prefix"]);
+    assert.equal(reading.post_url_prefix, "blog/posts");
+    assert.equal(h.document.body.dataset.postUrlPrefix, "blog/posts");
     assert.equal(reading.home_page_size, 7); assert.equal(reading.comment_page_size, 20);
     await h.go("settings/home"); h.type("#home-page-size", "31"); h.click("#reading-settings-save"); await settle();
     assert.match(h.text("#reading-settings-status"), /1.*30/); assert.equal(reading.home_page_size, 7);

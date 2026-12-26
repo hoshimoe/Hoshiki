@@ -291,10 +291,7 @@ func EntryPathWithPrefix(e Entry, prefix string) string {
 	if e.LegacyID != "" {
 		return "/archives/" + e.LegacyID + "/"
 	}
-	if NormalizePostURLPrefix(prefix) == "archives" {
-		return "/archives/" + e.Slug
-	}
-	return "/posts/" + e.Slug
+	return "/" + NormalizePostURLPrefix(prefix) + "/" + e.Slug
 }
 
 func Path(e Entry) string {
@@ -522,6 +519,15 @@ func (s *Store) DeleteTrashedEntry(ctx context.Context, actor, id, key string) e
 	}
 	if current.Status != "trash" {
 		return ErrConflict
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM notification_outbox WHERE comment_id IN (SELECT id FROM comments WHERE entry_id=?)", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE comments SET parent_id=NULL WHERE entry_id=?", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM legacy_comment_avatars WHERE comment_id IN (SELECT id FROM comments WHERE entry_id=?)", id); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM comments WHERE entry_id=?", id); err != nil {
 		return err

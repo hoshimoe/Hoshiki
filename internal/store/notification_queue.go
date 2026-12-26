@@ -127,10 +127,11 @@ func (s *Store) ClaimNotification(ctx context.Context, ratePerMinute, maxAttempt
 				job.Body += part.Text
 			}
 		}
-		job.EntryPath = Path(entry)
-		if entry.Kind == "post" && entry.LegacyID != "" {
-			job.EntryPath = "/archives/" + entry.LegacyID + "/"
+		prefix := "posts"
+		if policy, policyErr := readingPolicy(ctx, tx, 7); policyErr == nil {
+			prefix = policy.PostURLPrefix
 		}
+		job.EntryPath = EntryPathWithPrefix(entry, prefix)
 		job.EntryPath += "#comment-" + comment.ID
 		switch job.Kind {
 		case "owner":

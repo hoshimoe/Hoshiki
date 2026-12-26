@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"regexp"
+	"strings"
 )
 
 type ReadingPolicy struct {
@@ -57,9 +59,58 @@ type ReadingPolicyPatch struct {
 	PostSlugMode                *string   `json:"post_slug_mode,omitempty"`
 }
 
+var postURLPrefixSegment = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
+
+func isReservedPostURLPrefix(firstSegment string) bool {
+	switch firstSegment {
+	case "admin", "api", "auth", "assets", "avatars", "comment-avatars", "emotes", "media", "themes",
+		"usr", "attachment", "search", "people", "category", "tag", "date", "feed", "sitemap.xml",
+		"robots.txt", "favicon.ico", "healthz", "readyz", "login", "account", "write", "settings",
+		"privacy", "notifications", "circle", "news", "links", "index.php":
+		return true
+	}
+	return false
+}
+
+// CleanPostURLPrefix validates and normalizes a custom post URL path prefix.
+// Empty input resets to the default "posts". Multi-segment prefixes up to 3
+// segments (e.g. "blog/posts") are accepted as long as the first segment does
+// not collide with reserved system or module routes.
+func CleanPostURLPrefix(v string) (string, bool) {
+	trimmed := strings.TrimSpace(v)
+	if trimmed == "" {
+		return "posts", true
+	}
+	if strings.Contains(trimmed, "//") {
+		return "", false
+	}
+	clean := strings.ToLower(strings.Trim(trimmed, "/"))
+	if clean == "" || len(clean) > 80 {
+		return "", false
+	}
+	parts := strings.Split(clean, "/")
+	if len(parts) < 1 || len(parts) > 3 {
+		return "", false
+	}
+	for _, part := range parts {
+		if !postURLPrefixSegment.MatchString(part) {
+			return "", false
+		}
+	}
+	if isReservedPostURLPrefix(parts[0]) {
+		return "", false
+	}
+	return clean, true
+}
+
+func ValidPostURLPrefix(v string) bool {
+	_, ok := CleanPostURLPrefix(v)
+	return ok
+}
+
 func NormalizePostURLPrefix(v string) string {
-	if v == "archives" {
-		return "archives"
+	if clean, ok := CleanPostURLPrefix(v); ok {
+		return clean
 	}
 	return "posts"
 }
@@ -104,7 +155,7 @@ func (p ReadingPolicy) Validate() error {
 	if !contains([]string{"date", "title"}, p.ArchiveSort) || !contains([]string{"asc", "desc"}, p.ArchiveDirection) || (p.DefaultCoverMediaID != "" && !mediaIDPattern.MatchString(p.DefaultCoverMediaID)) {
 		return ErrInvalid
 	}
-	if p.PostURLPrefix != "" && !contains([]string{"posts", "archives"}, p.PostURLPrefix) {
+	if p.PostURLPrefix != "" && !ValidPostURLPrefix(p.PostURLPrefix) {
 		return ErrInvalid
 	}
 	if p.PostSlugMode != "" && !contains([]string{"date_id", "cid", "short_id", "date", "title"}, p.PostSlugMode) {
@@ -172,6 +223,13 @@ func (s *Store) SetReadingPolicy(ctx context.Context, actor string, patch Readin
 	}
 	if json.Unmarshal(encoded, &result) != nil {
 		return result, ErrInvalid
+	}
+	if patch.PostURLPrefix != nil {
+		clean, ok := CleanPostURLPrefix(*patch.PostURLPrefix)
+		if !ok {
+			return result, ErrInvalid
+		}
+		result.PostURLPrefix = clean
 	}
 	if err = result.Validate(); err != nil {
 		return result, err

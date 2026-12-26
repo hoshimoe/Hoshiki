@@ -55,8 +55,12 @@
     if (!item) return "";
     if (item.kind === "page") return item.slug ? "/" + encodeURIComponent(item.slug) : "";
     if (item.legacy_id) return "/archives/" + encodeURIComponent(item.legacy_id) + "/";
-    const prefix = (document.body.dataset.postUrlPrefix || "posts").replace(/^\/+|\/+$/g, "") || "posts";
-    return item.slug ? "/" + encodeURIComponent(prefix) + "/" + encodeURIComponent(item.slug) : "";
+    const raw = String(A.readingPolicy?.current?.post_url_prefix || document.body.dataset.postUrlPrefix || "posts")
+      .trim()
+      .replace(/^\/+|\/+$/g, "")
+      .toLowerCase() || "posts";
+    const prefix = raw.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+    return item.slug ? "/" + prefix + "/" + encodeURIComponent(item.slug) : "";
   }
 
   function isPublicPublished(item) {
@@ -412,7 +416,61 @@
           sub.append(" ", el("span", { class: "hk-badge hk-badge--priority" }, "優先級 " + item.priority));
         }
         if (item.visibility === "private") sub.append(" ", el("span", { class: "hk-badge hk-badge--muted" }, "私人"));
-        const actions = el("div", { class: "hk-row-actions" }, el("a", { class: "hk-btn hk-btn--sm", href: editHref }, "編輯"));
+        const actions = el("div", { class: "hk-row-actions" });
+        if (status === "trash" && A.can("entries.publish")) {
+          actions.append(
+            A.button(
+              "還原",
+              async () => {
+                try {
+                  await mutate("/api/v1/admin/entries/" + encodeURIComponent(id) + "/restore", {
+                    method: "POST",
+                    body: { revision: item.revision },
+                    key: crypto.randomUUID(),
+                  });
+                  A.toast("已還原〈" + title + "〉。", "success");
+                  await invalidateLists({ counts: true });
+                } catch (error) {
+                  A.toast(errorText(error), "error");
+                }
+              },
+              { size: "sm" },
+            ),
+          );
+        }
+        actions.append(el("a", { class: "hk-btn hk-btn--sm", href: editHref }, "編輯"));
+        if (status === "trash" && A.can("entries.publish")) {
+          actions.append(
+            A.button(
+              "永久刪除",
+              async () => {
+                const confirmed = await A.confirm({
+                  title: "永久刪除" + word,
+                  message: "確定永久刪除〈" + title + "〉？刪除後無法復原，這篇" + word + "的修訂紀錄與所有留言將一併清除。",
+                  confirmLabel: "永久刪除",
+                  cancelLabel: "取消",
+                  tone: "danger",
+                });
+                if (!confirmed) return;
+                try {
+                  await mutate("/api/v1/admin/entries/" + encodeURIComponent(id), {
+                    method: "DELETE",
+                    key: crypto.randomUUID(),
+                  });
+                  try {
+                    localStorage.removeItem("hoshiki:admin:draft:" + memberID() + ":entry:" + id);
+                  } catch {}
+                  editorApi?.clearIfCurrent?.(id);
+                  A.toast("已永久刪除〈" + title + "〉。", "success");
+                  await invalidateLists({ counts: true });
+                } catch (error) {
+                  A.toast(errorText(error), "error");
+                }
+              },
+              { size: "sm", variant: "danger" },
+            ),
+          );
+        }
         if (isPublicPublished(item)) {
           actions.append(el("a", { class: "hk-btn hk-btn--sm hk-btn--ghost", href: publicURL(item), target: "_blank", rel: "noopener" }, "檢視"));
         }
@@ -1136,8 +1194,11 @@
     // ----- Header, buttons and card summaries -----
 
     function configuredPostPrefix() {
-      const prefix = A.readingPolicy?.current?.post_url_prefix || document.body?.dataset?.postUrlPrefix || "posts";
-      return prefix === "archives" ? "/archives/" : "/posts/";
+      const raw = String(A.readingPolicy?.current?.post_url_prefix || document.body?.dataset?.postUrlPrefix || "posts")
+        .trim()
+        .replace(/^\/+|\/+$/g, "")
+        .toLowerCase();
+      return "/" + (raw || "posts") + "/";
     }
 
     function configuredSlugModeLabel() {
@@ -1210,6 +1271,13 @@
       if (restoreButton) {
         restoreButton.hidden = !(canPublish && statusValue === "trash");
         restoreButton.disabled = !canPublish;
+      }
+      for (const selector of ["#editor-delete-permanent", "#delete-permanent"]) {
+        const deleteButton = one(selector, form);
+        if (deleteButton) {
+          deleteButton.hidden = !(canPublish && !!entry && statusValue === "trash");
+          deleteButton.disabled = !canPublish;
+        }
       }
       if (reload) reload.hidden = !entry;
       const viewPublic = one("#editor-view-public", form);
@@ -2509,8 +2577,77 @@
       if (dirty) save(true);
     });
 
+    async function permanentDelete() {
+      if (actionBusy || actionRequested) {
+        status("正在處理目前文章，請稍候。", "saving");
+        return;
+      }
+      if (saving) {
+        status("正在完成草稿保存…", "saving");
+        const ok = await saving;
+        if (!ok) return;
+      }
+      if (!entry || entry.status !== "trash") {
+        status("請先將內容移至垃圾桶，再執行永久刪除。", "error");
+        return;
+      }
+      const isPage = field("kind")?.value === "page";
+      const word = isPage ? "頁面" : "文章";
+      const title = entry.title || field("title")?.value.trim() || "未命名" + word;
+      if (
+        !(await A.confirm({
+          title: "永久刪除" + word,
+          message: "確定永久刪除〈" + title + "〉？刪除後無法復原，這篇" + word + "的修訂紀錄與所有留言將一併清除。",
+          confirmLabel: "永久刪除",
+          cancelLabel: "取消",
+          tone: "danger",
+        }))
+      ) {
+        return;
+      }
+      actionRequested = true;
+      syncEditorUI();
+      const targetID = entry.id;
+      const listKind = entry.kind || (isPage ? "page" : "post");
+      const draftStorageKey = draftKey();
+      try {
+        actionBusy = true;
+        form.inert = true;
+        form.setAttribute("aria-busy", "true");
+        status("正在永久刪除…", "saving");
+        await mutate("/api/v1/admin/entries/" + encodeURIComponent(targetID), {
+          method: "DELETE",
+          key: crypto.randomUUID(),
+        });
+        clearTimeout(timer);
+        clearTimeout(previewTimer);
+        removeDraft(draftStorageKey);
+        entry = null;
+        opened = false;
+        setDirtyFlag(false);
+        A.toast("已永久刪除〈" + title + "〉。", "success");
+        await invalidateLists({ counts: true });
+        A.navigate(listKind === "page" ? "entries/pages" : "entries/posts");
+      } catch (error) {
+        if (error.status === 403) {
+          status("你沒有執行這項操作的權限，工作稿已保留。", "error");
+        } else {
+          status(errorText(error), "error");
+        }
+      } finally {
+        actionBusy = false;
+        actionRequested = false;
+        form.inert = false;
+        form.removeAttribute("aria-busy");
+        syncEditorUI();
+        notifyEditorState();
+      }
+    }
+
     one("#publish", form)?.addEventListener("click", () => action("publish"));
     for (const name of ["withdraw", "trash", "restore"]) one("#" + name, form)?.addEventListener("click", () => action(name));
+    one("#editor-delete-permanent", form)?.addEventListener("click", permanentDelete);
+    one("#delete-permanent", form)?.addEventListener("click", permanentDelete);
     one("#export-draft", form)?.addEventListener("click", downloadDraft);
     reload?.addEventListener("click", async () => {
       if (!entry || saving || actionBusy) return;
@@ -2736,6 +2873,16 @@
       },
       active: () => opened,
       currentID: () => (opened ? entry?.id || "" : ""),
+      clearIfCurrent(id) {
+        if (!entry || entry.id !== id) return;
+        clearTimeout(timer);
+        clearTimeout(previewTimer);
+        entry = null;
+        opened = false;
+        setDirtyFlag(false);
+        syncEditorUI();
+        notifyEditorState();
+      },
       summary: () => {
         const title = field("title")?.value.trim() || "";
         return {

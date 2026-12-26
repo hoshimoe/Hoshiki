@@ -396,7 +396,7 @@ func (s *Server) memberProfile(w http.ResponseWriter, r *http.Request) {
 		ui := s.publicUIMessages(r)
 		now := time.Now().In(location)
 		for _, item := range comments {
-			targetURL := entryURL(store.Entry{Kind: item.EntryKind, Slug: item.EntrySlug, LegacyID: item.EntryLegacyID})
+			targetURL := entryURLWithPrefix(store.Entry{Kind: item.EntryKind, Slug: item.EntrySlug, LegacyID: item.EntryLegacyID}, reading.PostURLPrefix)
 			anchor := item.ID
 			if item.LegacyID != "" {
 				anchor = item.LegacyID

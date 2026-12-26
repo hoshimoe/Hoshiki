@@ -1326,8 +1326,8 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request, title string, f
 	location, _ := time.LoadLocation(s.cfg.Timezone)
 	desiredLang, _ := preferredLanguage(r)
 	for _, entry := range entries {
-		localized, _, _, _ := localizeEntry(entry, entryURL(entry), desiredLang)
-		p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURL(localized), Date: localized.PublishedAt.In(location).Format("2006.01.02")})
+		localized, _, _, _ := localizeEntry(entry, entryURLWithPrefix(entry, policy.PostURLPrefix), desiredLang)
+		p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURLWithPrefix(localized, policy.PostURLPrefix), Date: localized.PublishedAt.In(location).Format("2006.01.02")})
 	}
 	s.view(w, r, p, 200)
 }
@@ -1618,6 +1618,10 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request) {
 	i := s.entryIdentity(w, r, true)
 	if i == nil {
+		return
+	}
+	if !permitted(i, "entries.publish") {
+		s.fail(w, r, http.StatusForbidden, "forbidden")
 		return
 	}
 	delRepo, ok := s.db.(store.EntryDeletionRepository)

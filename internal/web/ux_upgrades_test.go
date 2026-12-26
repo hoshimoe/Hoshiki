@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hoshimoe/hoshiki/internal/auth"
+	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
 )
 
@@ -362,5 +364,225 @@ func TestBuiltInThemesHeroLinksRecoveryAndFullI18n(t *testing.T) {
 	hiddenHome := request(s, "GET", "/", "")
 	if strings.Contains(hiddenHome.Body.String(), `class="masthead-links"`) {
 		t.Fatal("hero links rendered even when hero_links_enabled=false")
+	}
+}
+
+func TestCustomPostURLPrefixValidationRoutingAndSurfaces(t *testing.T) {
+	s, db, _ := fixture(t)
+	s.auth = &testIdentityService{Identity: &auth.Identity{
+		MemberID:    "owner",
+		Issuer:      "test",
+		Subject:     "owner",
+		DisplayName: "Owner",
+		CanAdmin:    true,
+		IsAdmin:     true,
+		Permissions: store.PermissionCatalog(),
+	}}
+	s.cfg.Admins = []config.Admin{{Issuer: "test", Subject: "owner"}}
+	if _, err := db.DB().Exec("INSERT OR IGNORE INTO members VALUES('owner','test','owner','Owner','ownerpublickey',?)", "2026-12-06T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unit checks for CleanPostURLPrefix normalization and validation.
+	validCases := map[string]string{
+		"":            "posts",
+		"   ":         "posts",
+		"posts":       "posts",
+		"archives":    "archives",
+		"blog":        "blog",
+		"/Articles/":  "articles",
+		"blog/posts":  "blog/posts",
+		"a/b/c":       "a/b/c",
+		"/notes_2026": "notes_2026",
+	}
+	for raw, want := range validCases {
+		got, ok := store.CleanPostURLPrefix(raw)
+		if !ok || got != want {
+			t.Fatalf("CleanPostURLPrefix(%q) = (%q, %v), want (%q, true)", raw, got, ok, want)
+		}
+	}
+	for _, invalid := range []string{"admin", "admin/posts", "api", "people", "search", "circle", "links", "../x", "a//b", "a/b/c/d", "bad space", "-bad", "posts/!bad"} {
+		if got, ok := store.CleanPostURLPrefix(invalid); ok {
+			t.Fatalf("CleanPostURLPrefix(%q) unexpectedly accepted as %q", invalid, got)
+		}
+		req := httptest.NewRequest("PUT", s.cfg.PublicURL+"/api/v1/admin/reading-settings", strings.NewReader(`{"post_url_prefix":"`+invalid+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", store.ID())
+		req.Header.Set("X-CSRF-Token", "test-csrf")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("PUT reading-settings invalid prefix %q: status=%d body=%s", invalid, w.Code, w.Body.String())
+		}
+	}
+
+	// Create and publish a post.
+	e, err := db.CreateEntry(t.Context(), "owner", store.EntryInput{
+		Kind:          "post",
+		Slug:          "custom-prefix-post",
+		Title:         "Custom Prefix Post",
+		Body:          "Hello custom prefix world",
+		Visibility:    "public",
+		AllowComments: true,
+		AllowFeed:     true,
+	}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err = db.PublishEntry(t.Context(), "owner", e.ID, e.Revision, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Enable profile comments so /people/{key} renders the comment target URL.
+	putSetting := func(body string) {
+		t.Helper()
+		req := httptest.NewRequest("PUT", s.cfg.PublicURL+"/api/v1/admin/reading-settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", store.ID())
+		req.Header.Set("X-CSRF-Token", "test-csrf")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("PUT reading-settings %s: status=%d body=%s", body, w.Code, w.Body.String())
+		}
+	}
+	putSetting(`{"post_url_prefix":"/Blog/Posts/","show_profile_comments":true}`)
+	if _, err := db.SetProfilePreferences(t.Context(), "owner", store.ProfilePreferencesInput{ShowPosts: true, ShowComments: true}, store.ID()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := db.AddComment(t.Context(), "owner", store.CommentInput{EntryID: e.ID, Body: "Owner comment on custom prefix", AuthorName: "Owner"}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify routing under custom multi-segment prefix and fallback /posts/ & /archives/.
+	for _, p := range []string{"/blog/posts/custom-prefix-post", "/posts/custom-prefix-post", "/archives/custom-prefix-post"} {
+		w := request(s, "GET", p, "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Custom Prefix Post") {
+			t.Fatalf("GET %s failed: status=%d", p, w.Code)
+		}
+		if p == "/blog/posts/custom-prefix-post" && !strings.Contains(w.Body.String(), `href="`+s.cfg.PublicURL+`/blog/posts/custom-prefix-post"`) {
+			t.Fatalf("canonical URL missing custom prefix on %s", p)
+		}
+	}
+
+	// Archive, RSS, sitemap, search index, profile comments, and admin comments all emit /blog/posts/custom-prefix-post.
+	for path, want := range map[string]string{
+		"/archives/":             `href="/blog/posts/custom-prefix-post"`,
+		"/feed/":                 `<link>` + s.cfg.PublicURL + `/blog/posts/custom-prefix-post</link>`,
+		"/sitemap.xml":           `<loc>` + s.cfg.PublicURL + `/blog/posts/custom-prefix-post</loc>`,
+		"/search/index.json":     `"url":"/blog/posts/custom-prefix-post"`,
+		"/people/ownerpublickey": `href="/blog/posts/custom-prefix-post#comment-` + c.ID + `"`,
+		"/api/v1/admin/comments": `"url":"/blog/posts/custom-prefix-post"`,
+	} {
+		w := request(s, "GET", path, "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("GET %s status=%d missing %q", path, w.Code, want)
+		}
+	}
+
+	// Verify empty string resets to default "posts" and refreshes search index.
+	putSetting(`{"post_url_prefix":""}`)
+	searchW := request(s, "GET", "/search/index.json", "")
+	if searchW.Code != http.StatusOK || !strings.Contains(searchW.Body.String(), `"url":"/posts/custom-prefix-post"`) {
+		t.Fatalf("reset prefix did not refresh search index: status=%d body=%s", searchW.Code, searchW.Body.String())
+	}
+}
+
+func TestPermanentEntryDeletionHardeningAndPermissions(t *testing.T) {
+	s, db, _ := fixture(t)
+	if _, err := db.DB().Exec("INSERT OR IGNORE INTO members VALUES('owner','test','owner','Owner','ownerpublickey',?)", "2026-12-06T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().Exec("INSERT OR IGNORE INTO members VALUES('writer','test','writer','Writer','writerpublickey',?)", "2026-12-06T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+
+	e, err := db.CreateEntry(t.Context(), "writer", store.EntryInput{
+		Kind:          "post",
+		Slug:          "delete-me",
+		Title:         "Delete Me",
+		Body:          "Temporary content",
+		Visibility:    "public",
+		AllowComments: true,
+	}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err = db.PublishEntry(t.Context(), "writer", e.ID, e.Revision, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed parent comment, reply comment, legacy avatar, notification outbox row, and alias.
+	parent, err := db.AddComment(t.Context(), "owner", store.CommentInput{EntryID: e.ID, Body: "Parent comment", AuthorName: "Owner"}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := db.AddComment(t.Context(), "writer", store.CommentInput{EntryID: e.ID, ParentID: parent.ID, Body: "Child reply", AuthorName: "Writer"}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().Exec("UPDATE comments SET legacy_id='9001' WHERE id=?", parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().Exec("INSERT INTO legacy_comment_avatars(comment_id,png) VALUES(?,?)", parent.ID, tinyPNGBytes(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().Exec("INSERT INTO notification_outbox(id,event_key,kind,comment_id,member_id,recipient,token,created_at,due_at) VALUES(?,?,?,?,?,?,?,?,?)", store.ID(), store.ID(), "reply", child.ID, "owner", "owner@example.test", "tok", 1000, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().Exec("INSERT INTO aliases(path,entry_id) VALUES('/old-delete-me',?)", e.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	deleteAs := func(id *auth.Identity) *httptest.ResponseRecorder {
+		s.auth = &testIdentityService{Identity: id}
+		req := httptest.NewRequest(http.MethodDelete, s.cfg.PublicURL+"/api/v1/admin/entries/"+e.ID, nil)
+		req.Header.Set("Idempotency-Key", store.ID())
+		req.Header.Set("X-CSRF-Token", "test-csrf")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		return w
+	}
+	ownerID := &auth.Identity{MemberID: "owner", Issuer: "test", Subject: "owner", DisplayName: "Owner", CanAdmin: true, IsAdmin: true, Permissions: store.PermissionCatalog()}
+	writerID := &auth.Identity{MemberID: "writer", Issuer: "test", Subject: "writer", DisplayName: "Writer", CanAdmin: true, Permissions: []string{store.PermissionAdminAccess, store.PermissionEntriesCreate, store.PermissionEntriesEditOwn}}
+	s.cfg.Admins = []config.Admin{{Issuer: "test", Subject: "owner"}}
+
+	// Cannot delete non-trashed entry (409 Conflict).
+	if w := deleteAs(ownerID); w.Code != http.StatusConflict {
+		t.Fatalf("deleting published entry: status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Move entry to trash.
+	e, err = db.SetEntryState(t.Context(), "owner", e.ID, e.Revision, "trash", store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Writer without entries.publish cannot permanently delete even their own trashed entry (403 Forbidden).
+	if w := deleteAs(writerID); w.Code != http.StatusForbidden {
+		t.Fatalf("writer without entries.publish deleted entry: status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Owner permanently deletes trashed entry cleanly along with nested comments, avatar, outbox row, alias, and revisions.
+	if w := deleteAs(ownerID); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deleted":true`) {
+		t.Fatalf("owner permanent delete failed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	for _, table := range []struct {
+		query string
+		want  int
+	}{
+		{"SELECT count(*) FROM entries WHERE id='" + e.ID + "'", 0},
+		{"SELECT count(*) FROM comments WHERE entry_id='" + e.ID + "'", 0},
+		{"SELECT count(*) FROM legacy_comment_avatars WHERE comment_id='" + parent.ID + "'", 0},
+		{"SELECT count(*) FROM notification_outbox WHERE comment_id='" + child.ID + "'", 0},
+		{"SELECT count(*) FROM aliases WHERE entry_id='" + e.ID + "'", 0},
+		{"SELECT count(*) FROM entry_revisions WHERE entry_id='" + e.ID + "'", 0},
+	} {
+		var got int
+		if err := db.DB().QueryRow(table.query).Scan(&got); err != nil || got != table.want {
+			t.Fatalf("%s => %d (err=%v), want %d", table.query, got, err, table.want)
+		}
 	}
 }

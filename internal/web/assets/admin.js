@@ -641,6 +641,10 @@
     },
     set(value) {
       this.current = value;
+      if (value && typeof value === "object") {
+        if (value.post_url_prefix) document.body.dataset.postUrlPrefix = value.post_url_prefix;
+        if (value.post_slug_mode) document.body.dataset.postSlugMode = value.post_slug_mode;
+      }
       for (const listener of this.listeners) {
         try { listener(value); } catch {}
       }
