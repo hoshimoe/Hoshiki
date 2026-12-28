@@ -37,8 +37,11 @@ type cachedAvatar struct {
 // time, so the rest wait their turn. Giving up is not an answer about the
 // avatar: neither the browser nor this cache may keep it for long.
 const (
-	avatarQueueWait  = 10 * time.Second
+	avatarQueueWait  = 5 * time.Second
 	avatarFailureTTL = 30 * time.Second
+	// This many failures in a row mean the source is down. Asking it again for
+	// every avatar would hold the visitor's connections until each one times out.
+	avatarOutage = 4
 )
 
 type avatarCache struct {
@@ -50,6 +53,8 @@ type avatarCache struct {
 	flights      map[string]chan struct{}
 	client       *http.Client
 	limit        chan struct{}
+	failures     int
+	retryAt      time.Time
 }
 
 func deriveAvatarSecret(cfg config.Config) []byte {
@@ -229,6 +234,10 @@ func (c *avatarCache) get(ctx context.Context, hash string) (data []byte, ok boo
 			return item.data, !item.failed
 		}
 		wait, running := c.flights[hash]
+		if !running && c.failures >= avatarOutage && time.Now().Before(c.retryAt) {
+			c.mu.Unlock()
+			return nil, false
+		}
 		if !running {
 			wait = make(chan struct{})
 			c.flights[hash] = wait
@@ -279,6 +288,14 @@ func (c *avatarCache) store(hash string, data []byte, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.flights, hash)
+	if ok {
+		c.failures = 0
+	} else {
+		c.failures++
+		c.retryAt = time.Now().Add(avatarFailureTTL)
+		// An outdated avatar is better than none.
+		data = c.items[hash].data
+	}
 	if len(c.items) >= 256 {
 		var oldest string
 		var touched time.Time
@@ -289,7 +306,7 @@ func (c *avatarCache) store(hash string, data []byte, ok bool) {
 		}
 		delete(c.items, oldest)
 	}
-	c.items[hash] = cachedAvatar{data: data, failed: !ok, expires: time.Now().Add(ttl), touched: time.Now()}
+	c.items[hash] = cachedAvatar{data: data, failed: !ok && len(data) == 0, expires: time.Now().Add(ttl), touched: time.Now()}
 }
 
 func (c *avatarCache) fetch(ctx context.Context, hash string) (data []byte, ok bool) {

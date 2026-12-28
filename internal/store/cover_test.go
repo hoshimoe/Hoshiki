@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -131,7 +132,9 @@ func TestRestoreRevisionWithoutItsDeletedFiles(t *testing.T) {
 	}
 	in := input("Old")
 	in.CoverMediaID = files["cover"].ID
-	in.MediaIDs = []string{files["gone"].ID, files["kept"].ID}
+	in.MediaIDs = []string{files["kept"].ID}
+	in.Body = "![gone](/media/" + files["gone"].ID + ")"
+	in.Translations = []EntryTranslation{{Lang: "ja", Title: "Old", Body: in.Body}}
 	entry, err := s.CreateEntry(testContext, "author", in, ID())
 	if err != nil {
 		t.Fatal(err)
@@ -145,11 +148,31 @@ func TestRestoreRevisionWithoutItsDeletedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	snapshot, err := s.ExportSnapshot(testContext, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = testStore(t).ImportSnapshot(testContext, snapshot); err != nil {
+		t.Errorf("a backup that holds the old version cannot be imported: %v", err)
+	}
 	entry, err = s.RestoreRevision(testContext, "author", entry.ID, old, entry.Revision, ID())
 	if err != nil {
 		t.Fatalf("an old version cannot be restored after its files were deleted: %v", err)
 	}
 	if entry.Title != "Old" || entry.CoverMediaID != "" || len(entry.MediaIDs) != 1 || entry.MediaIDs[0] != files["kept"].ID {
 		t.Fatalf("restored = %q cover %q media %v", entry.Title, entry.CoverMediaID, entry.MediaIDs)
+	}
+	// Its text still shows the deleted file, which must not block editing it.
+	in.CoverMediaID = ""
+	for _, coalesce := range []bool{false, true} {
+		in.Title = fmt.Sprintf("Edited, coalesce %v", coalesce)
+		if coalesce {
+			entry, err = s.AutosaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID())
+		} else {
+			entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID())
+		}
+		if err != nil || entry.Title != in.Title || len(entry.MediaIDs) != 1 {
+			t.Fatalf("saving the restored text (coalesce %v): %v %v", coalesce, entry.MediaIDs, err)
+		}
 	}
 }

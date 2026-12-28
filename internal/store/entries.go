@@ -316,6 +316,9 @@ func revisionInsert(ctx context.Context, tx *database.Tx, id, entryID, actor str
 			return ErrInvalid
 		}
 	}
+	if err := dropMissingMedia(ctx, tx, &in); err != nil {
+		return err
+	}
 	if in.PublishedAt.IsZero() {
 		in.PublishedAt = time.Now().UTC()
 	}
@@ -616,6 +619,9 @@ func (s *Store) saveEntryInternal(ctx context.Context, actor, id string, expecte
 							return ErrInvalid
 						}
 					}
+					if err := dropMissingMedia(ctx, tx, &effective); err != nil {
+						return err
+					}
 					effective.Taxonomies = append([]Taxonomy(nil), effective.Taxonomies...)
 					for index, taxonomy := range effective.Taxonomies {
 						if taxonomy.ID != LegacyID("taxonomy", taxonomy.Kind, taxonomy.Slug) {
@@ -762,7 +768,7 @@ func (s *Store) RestoreRevision(ctx context.Context, actor, id, revisionID strin
 		if err := checkRoute(ctx, tx, inputPath(in), id); err != nil {
 			return err
 		}
-		if err := dropDeletedMedia(ctx, tx, &in); err != nil {
+		if err := dropMissingCover(ctx, tx, &in); err != nil {
 			return err
 		}
 		rid := ID()
@@ -774,18 +780,14 @@ func (s *Store) RestoreRevision(ctx context.Context, actor, id, revisionID strin
 	})
 }
 
-// dropDeletedMedia removes references to files that were deleted after the
-// revision was saved. Only the versions in use keep a file from being deleted,
-// so an older one may name files that are gone; its text is still worth having.
-func dropDeletedMedia(ctx context.Context, tx *database.Tx, in *EntryInput) error {
-	exists := func(id string) (bool, error) {
-		var found int
-		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM media WHERE id=?", id).Scan(&found)
-		return found > 0, err
-	}
+// Only the versions in use keep a file from being deleted, so an older version,
+// or text restored from one, may name files that are gone. That text is still
+// worth keeping: dropMissingMedia forgets those files instead of refusing the
+// version, which would also reject every later save of a body that shows one.
+func dropMissingMedia(ctx context.Context, tx *database.Tx, in *EntryInput) error {
 	kept := make([]string, 0, len(in.MediaIDs))
 	for _, id := range in.MediaIDs {
-		found, err := exists(id)
+		found, err := mediaExists(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -794,16 +796,26 @@ func dropDeletedMedia(ctx context.Context, tx *database.Tx, in *EntryInput) erro
 		}
 	}
 	in.MediaIDs = kept
-	if in.CoverMediaID != "" {
-		found, err := exists(in.CoverMediaID)
-		if err != nil {
-			return err
-		}
-		if !found {
-			in.CoverMediaID = ""
-		}
-	}
 	return nil
+}
+
+// dropMissingCover is for versions saved earlier. Choosing a cover that does not
+// exist is still an error in a new one.
+func dropMissingCover(ctx context.Context, tx *database.Tx, in *EntryInput) error {
+	if in.CoverMediaID == "" {
+		return nil
+	}
+	found, err := mediaExists(ctx, tx, in.CoverMediaID)
+	if err == nil && !found {
+		in.CoverMediaID = ""
+	}
+	return err
+}
+
+func mediaExists(ctx context.Context, tx *database.Tx, id string) (bool, error) {
+	var found int
+	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM media WHERE id=?", id).Scan(&found)
+	return found > 0, err
 }
 
 type querier interface {

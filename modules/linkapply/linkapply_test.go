@@ -219,6 +219,12 @@ func TestVerifyEmbeddedDataAndClientRenderedPages(t *testing.T) {
 		case "/comments":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<!doctype html><html><body><a href="https://blog.hoshiki.moe" rel="nofollow ugc">me</a><script type="application/ld+json">{"comment":"https://blog.hoshiki.moe"}</script></body></html>`)
+		case "/quoted":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"html":"<a href='https://blog.hoshiki.moe' rel=\"nofollow ugc\">me</a>"}`)
+		case "/commas":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<html><body><a href="https://blog.hoshiki.moe" rel="ugc,nofollow">me</a></body></html>`)
 		case "/textmention":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<html><body><p>https://blog.hoshiki.moe</p></body></html>`)
@@ -256,7 +262,7 @@ func TestVerifyEmbeddedDataAndClientRenderedPages(t *testing.T) {
 
 	// JSON cannot show whether a link is nofollow, so it proves nothing here.
 	cfg.RejectNofollow = true
-	for path, code := range map[string]string{"/api": "nofollow_unverifiable", "/next": "nofollow_unverifiable", "/comments": "nofollow_rejected", "/textmention": "link_not_found"} {
+	for path, code := range map[string]string{"/api": "nofollow_unverifiable", "/next": "nofollow_unverifiable", "/quoted": "nofollow_unverifiable", "/comments": "nofollow_rejected", "/commas": "nofollow_rejected", "/textmention": "link_not_found"} {
 		if report = Verify(context.Background(), cfg, target.URL, target.URL+path, VerifyOptions{AllowLoopback: true}); report.Verified || report.FailureCode != code {
 			t.Errorf("%s: expected %s, got %+v", path, code, report)
 		}

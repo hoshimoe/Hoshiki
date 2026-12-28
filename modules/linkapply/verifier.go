@@ -354,7 +354,9 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	scan := scanBacklinks(body, baseURL, targets, cfg.MatchMode, cfg.RejectNofollow)
 	report.PageTitle = scan.Title
 	report.CheckedLinks = scan.Anchors
-	if scan.Matched {
+	isJSON := looksLikeJSON(body)
+	// HTML quoted inside JSON is escaped, so its rel cannot be read reliably.
+	if scan.Matched && !(isJSON && cfg.RejectNofollow) {
 		report.Verified = true
 		report.MatchSource = "anchor"
 		report.MatchedURL = scan.MatchedURL
@@ -362,7 +364,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 		report.MatchedRel = scan.MatchedRel
 		return finish(report)
 	}
-	isMarkup := looksLikeMarkup(body)
+	isMarkup := !isJSON && looksLikeMarkup(body)
 	var embCount int
 	var embMatched string
 	if !isMarkup {
@@ -675,6 +677,11 @@ var (
 	embeddedURLPattern = regexp.MustCompile(`(?i)https?://[a-z0-9.-]+(?::\d{1,5})?(?:/[^\s"'<>\\` + "`" + `)\]}]*)?`)
 )
 
+func looksLikeJSON(raw []byte) bool {
+	trimmed := bytes.TrimLeft(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), " \t\r\n")
+	return len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[')
+}
+
 func looksLikeMarkup(raw []byte) bool {
 	trimmed := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	trimmed = bytes.TrimLeft(trimmed, " \t\r\n")
@@ -929,7 +936,8 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 }
 
 func hasRelToken(rel, want string) bool {
-	for _, token := range strings.Fields(strings.ToLower(rel)) {
+	// Search engines also accept commas between the values.
+	for _, token := range strings.Fields(strings.ReplaceAll(strings.ToLower(rel), ",", " ")) {
 		if token == want {
 			return true
 		}

@@ -566,6 +566,9 @@ func importNativeEntries(ctx context.Context, tx *database.Tx, snapshot Snapshot
 		}
 	}
 	for _, r := range snapshot.Revisions {
+		if err := dropMissingCover(ctx, tx, &r.Input); err != nil {
+			return err
+		}
 		if err := revisionInsert(ctx, tx, r.ID, r.EntryID, r.AuthorID, r.Input); err != nil {
 			return err
 		}

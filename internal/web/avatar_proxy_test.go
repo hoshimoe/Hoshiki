@@ -143,6 +143,7 @@ func TestAvatarFailureIsNotKept(t *testing.T) {
 			t.Errorf("%s: failure kept for %v", name, left)
 		}
 		delete(s.avatars.items, hash)
+		s.avatars.failures = 0
 		s.avatars.mu.Unlock()
 	}
 
@@ -164,5 +165,34 @@ func TestAvatarFailureIsNotKept(t *testing.T) {
 	close(release)
 	if data, ok := s.avatars.get(t.Context(), hash); !ok || len(data) != 0 {
 		t.Error("the avatar lookup stopped with the first visitor")
+	}
+}
+
+func TestAvatarProxyStopsAskingDuringAnOutage(t *testing.T) {
+	c := newAvatarCache()
+	old := fmt.Sprintf("%064x", 1)
+	c.items[old] = cachedAvatar{data: []byte("old"), expires: time.Now().Add(-time.Minute)}
+	var calls atomic.Int32
+	c.client.Transport = avatarRoundTrip(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return nil, io.ErrUnexpectedEOF
+	})
+	if data, ok := c.get(t.Context(), old); !ok || string(data) != "old" {
+		t.Error("an avatar already here was lost to a failed refresh")
+	}
+	for index := range 20 {
+		if _, ok := c.get(t.Context(), fmt.Sprintf("%064x", index+2)); ok {
+			t.Error("an answer without a source")
+		}
+	}
+	if calls.Load() != avatarOutage {
+		t.Errorf("asked %d times during the outage", calls.Load())
+	}
+	c.retryAt = time.Now()
+	c.client.Transport = avatarRoundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 404, Body: http.NoBody}, nil
+	})
+	if _, ok := c.get(t.Context(), fmt.Sprintf("%064x", 99)); !ok || c.failures != 0 {
+		t.Error("did not recover after the outage")
 	}
 }
