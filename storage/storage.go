@@ -148,5 +148,6 @@ var ErrLastRoleManager = store.ErrLastRoleManager
 var ErrNotFound = store.ErrNotFound
 var ErrNotificationsUnavailable = store.ErrNotificationsUnavailable
 var ErrOwnerProtected = store.ErrOwnerProtected
+var ErrRestricted = store.ErrRestricted
 var ErrRateLimited = store.ErrRateLimited
 var ErrSelfDelete = store.ErrSelfDelete

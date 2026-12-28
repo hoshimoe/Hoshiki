@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type avatarRoundTrip func(*http.Request) (*http.Response, error)
@@ -37,7 +39,7 @@ func TestAvatarProxyCacheAndFixedOrigin(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if len(c.get(context.Background(), hash)) == 0 {
+			if data, _ := c.get(context.Background(), hash); len(data) == 0 {
 				t.Error("avatar missing")
 			}
 		}()
@@ -46,7 +48,8 @@ func TestAvatarProxyCacheAndFixedOrigin(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("duplicate upstream requests: %d", calls.Load())
 	}
-	config, _, err := image.DecodeConfig(bytes.NewReader(c.get(context.Background(), hash)))
+	data, _ := c.get(context.Background(), hash)
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width != 80 || config.Height != 80 {
 		t.Fatal("avatar not bounded", config, err)
 	}
@@ -80,5 +83,86 @@ func TestAvatarProxyRejectsInvalidSourceAndCachesMiss(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("invalid/unregistered hash fetched or failed fetch not cached", calls.Load())
+	}
+}
+
+func TestAvatarProxyQueuesAPageOfAvatars(t *testing.T) {
+	c := newAvatarCache()
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, image.NewNRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	var running, peak atomic.Int32
+	c.client.Transport = avatarRoundTrip(func(*http.Request) (*http.Response, error) {
+		now := running.Add(1)
+		defer running.Add(-1)
+		for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
+		}
+		time.Sleep(5 * time.Millisecond)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw.Bytes()))}, nil
+	})
+	var wg sync.WaitGroup
+	for index := range 24 {
+		wg.Go(func() {
+			if data, ok := c.get(t.Context(), fmt.Sprintf("%064x", index)); !ok || len(data) == 0 {
+				t.Errorf("avatar %d missing", index)
+			}
+		})
+	}
+	wg.Wait()
+	if peak.Load() > 4 {
+		t.Fatalf("upstream concurrency = %d", peak.Load())
+	}
+}
+
+func TestAvatarFailureIsNotKept(t *testing.T) {
+	s, db, _ := fixture(t)
+	if err := db.SyncVerifiedEmail(t.Context(), "reader", "avatar-fail@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := db.AvatarPreferences(t.Context(), "reader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := s.avatars.localURL(prefs.AvatarURL)
+	hash := s.avatars.lookupHash(strings.TrimPrefix(path, "/avatars/"))
+	for name, reply := range map[string]avatarRoundTrip{
+		"unreachable": func(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF },
+		"overloaded": func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+		},
+		"panic": func(*http.Request) (*http.Response, error) { panic("bad image") },
+	} {
+		s.avatars.client.Transport = reply
+		got := request(s, "GET", path, "")
+		if got.Code != http.StatusServiceUnavailable || got.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %q", name, got.Code, got.Header().Get("Cache-Control"))
+		}
+		s.avatars.mu.Lock()
+		if left := time.Until(s.avatars.items[hash].expires); left > avatarFailureTTL {
+			t.Errorf("%s: failure kept for %v", name, left)
+		}
+		delete(s.avatars.items, hash)
+		s.avatars.mu.Unlock()
+	}
+
+	// A visitor who leaves early does not decide the answer for the next one.
+	started, release := make(chan struct{}), make(chan struct{})
+	s.avatars.client.Transport = avatarRoundTrip(func(r *http.Request) (*http.Response, error) {
+		close(started)
+		<-release
+		return &http.Response{StatusCode: 404, Body: http.NoBody}, r.Context().Err()
+	})
+	ctx, leave := context.WithCancel(t.Context())
+	left := make(chan bool)
+	go func() { _, ok := s.avatars.get(ctx, hash); left <- ok }()
+	<-started
+	leave()
+	if <-left {
+		t.Error("a cancelled request got an answer")
+	}
+	close(release)
+	if data, ok := s.avatars.get(t.Context(), hash); !ok || len(data) != 0 {
+		t.Error("the avatar lookup stopped with the first visitor")
 	}
 }

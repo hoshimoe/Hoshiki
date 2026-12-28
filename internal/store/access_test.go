@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 func addAccessMember(t *testing.T, s *Store, name string) string {
@@ -142,5 +143,39 @@ func TestAccessPrivateSnapshotPreservesBindings(t *testing.T) {
 		if err != nil || original.Revision != restored.Revision || !slices.Equal(original.RoleIDs, restored.RoleIDs) || !slices.Equal(original.Permissions, restored.Permissions) {
 			t.Fatalf("lost access binding: %#v %v", restored, err)
 		}
+	}
+}
+
+func TestDeleteMemberKeepsAnActiveRestriction(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	for name, until := range map[string]time.Time{"Forever": {}, "Tomorrow": time.Now().Add(24 * time.Hour)} {
+		id := addAccessMember(t, s, name)
+		if err := s.RestrictMember(ctx, "owner", id, "spam", until); err != nil {
+			t.Fatal(err)
+		}
+		if meta, err := s.MemberMetadata(ctx, []string{id}); err != nil || !meta[id].Restricted {
+			t.Errorf("%s: not listed as restricted: %+v %v", name, meta[id], err)
+		}
+		if _, err := s.DeleteMember(ctx, "owner", id, "", ID(), true, false); !errors.Is(err, ErrRestricted) {
+			t.Errorf("%s: deleting lifted the restriction: %v", name, err)
+		}
+		if err := s.UnrestrictMember(ctx, "owner", id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DeleteMember(ctx, "owner", id, "", ID(), true, false); err != nil {
+			t.Errorf("%s: deleting after lifting it: %v", name, err)
+		}
+	}
+
+	past := addAccessMember(t, s, "Past")
+	if err := s.RestrictMember(ctx, "owner", past, "spam", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE restrictions SET until_time=? WHERE member_id=?", stamp(time.Now().Add(-time.Hour)), past); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteMember(ctx, "owner", past, "", ID(), true, false); err != nil {
+		t.Errorf("an expired restriction blocked deletion: %v", err)
 	}
 }

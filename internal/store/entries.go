@@ -762,6 +762,9 @@ func (s *Store) RestoreRevision(ctx context.Context, actor, id, revisionID strin
 		if err := checkRoute(ctx, tx, inputPath(in), id); err != nil {
 			return err
 		}
+		if err := dropDeletedMedia(ctx, tx, &in); err != nil {
+			return err
+		}
 		rid := ID()
 		if err := revisionInsert(ctx, tx, rid, id, actor, in); err != nil {
 			return err
@@ -769,6 +772,38 @@ func (s *Store) RestoreRevision(ctx context.Context, actor, id, revisionID strin
 		_, err := tx.ExecContext(ctx, "UPDATE entries SET working_revision_id=?,slug=?,kind=?,author_name=?,revision=revision+1,updated_at=? WHERE id=?", rid, in.Slug, in.Kind, in.AuthorName, now(), id)
 		return constraint(err)
 	})
+}
+
+// dropDeletedMedia removes references to files that were deleted after the
+// revision was saved. Only the versions in use keep a file from being deleted,
+// so an older one may name files that are gone; its text is still worth having.
+func dropDeletedMedia(ctx context.Context, tx *database.Tx, in *EntryInput) error {
+	exists := func(id string) (bool, error) {
+		var found int
+		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM media WHERE id=?", id).Scan(&found)
+		return found > 0, err
+	}
+	kept := make([]string, 0, len(in.MediaIDs))
+	for _, id := range in.MediaIDs {
+		found, err := exists(id)
+		if err != nil {
+			return err
+		}
+		if found {
+			kept = append(kept, id)
+		}
+	}
+	in.MediaIDs = kept
+	if in.CoverMediaID != "" {
+		found, err := exists(in.CoverMediaID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			in.CoverMediaID = ""
+		}
+	}
+	return nil
 }
 
 type querier interface {

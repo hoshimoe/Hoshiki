@@ -445,6 +445,8 @@
       return subject.length > 22 ? subject.slice(0, 12) + "…" + subject.slice(-6) : subject;
     }
 
+    const restrictedNote = "這位成員正在禁言中。刪除後重新登入會變成沒有限制的新成員，要刪除請先解除禁言。";
+
     function memberErrorText(error) {
       const code = (error && error.code) || "";
       if (code === "hoshiki.last_role_manager" || code === "last_role_manager") {
@@ -455,6 +457,9 @@
       }
       if (code === "hoshiki.owner_protected" || code === "owner_protected") {
         return "部署設定綁定的站主受到保護，無法刪除。";
+      }
+      if (code === "hoshiki.member_restricted" || code === "member_restricted") {
+        return restrictedNote;
       }
       if (error && error.status === 409) {
         return errorText(error) + " 請重新載入成員清單後再試。";
@@ -565,6 +570,9 @@
       } else if (item.current) {
         del.disabled = true;
         del.title = "無法刪除目前登入中的自己。";
+      } else if (item.restricted) {
+        del.disabled = true;
+        del.title = restrictedNote;
       }
       const titleNode = publicKey
         ? el("a", { class: "hk-cell-title hk-link", href: `/people/${encodeURIComponent(publicKey)}`, target: "_blank", rel: "noopener" }, display)
@@ -572,7 +580,8 @@
       const headerChildren = [titleNode];
       if (item.owner) headerChildren.push(el("span", { class: "hk-badge hk-badge--accent", dataset: { memberOwner: "" } }, "站主"));
       if (item.current) headerChildren.push(el("span", { class: "hk-badge hk-badge--success", dataset: { memberCurrent: "" } }, "你"));
-      if (item.restricted) headerChildren.push(el("span", { class: "hk-badge hk-badge--danger" }, "禁言中"));
+      const restrictedBadge = item.restricted ? el("span", { class: "hk-badge hk-badge--danger" }, "禁言中") : null;
+      if (restrictedBadge) headerChildren.push(restrictedBadge);
       const identityParts = [];
       if (item.email) identityParts.push(item.email);
       const issuerLabel = shortIssuer(item.issuer);
@@ -582,7 +591,31 @@
       if (item.post_count) statParts.push(`${item.post_count} 篇內容`);
       if (item.comment_count) statParts.push(`${item.comment_count} 則留言`);
       if (item.created_at) statParts.push(`加入於 ${admin.formatDate(item.created_at)}`);
-      const actionBox = el("div", { class: "hk-row-actions" }, save, del);
+      // The comment list only offers this beside a comment, and this member may
+      // have none left. The row is changed in place to keep its unsaved roles.
+      const unrestrict = item.restricted && admin.can("members.restrict")
+        ? button("解除禁言", async () => {
+          if (savingRow || deletingMember || !(await admin.confirm({ title: "解除禁言", message: `確定解除「${display}」的禁言？`, confirmLabel: "解除禁言" }))) return;
+          unrestrict.disabled = true;
+          try {
+            await mutate(`/api/v1/admin/members/${encodeURIComponent(memberID)}/restriction`, { method: "DELETE" });
+          } catch (error) {
+            unrestrict.disabled = false;
+            setStatus(status, memberErrorText(error), "error");
+            return;
+          }
+          item.restricted = false;
+          restrictedBadge.remove();
+          if (!item.owner && !item.current) {
+            del.disabled = false;
+            del.removeAttribute("title");
+          }
+          if (unrestrict.isConnected) del.focus();
+          unrestrict.remove();
+          setStatus(status, "已解除禁言。", "saved");
+        }, { size: "sm", ariaLabel: `解除 ${display} 的禁言` })
+        : null;
+      const actionBox = el("div", { class: "hk-row-actions" }, save, unrestrict, del);
       const row = el("tr", { dataset: { memberId: memberID } },
         el("td", { dataset: { label: "成員與帳號來源" } },
           el("div", { class: "hk-row" }, headerChildren),

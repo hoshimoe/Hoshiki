@@ -371,7 +371,16 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 		embCount, embMatched = scanEmbeddedURLs(scan.DataScripts, targets, cfg.MatchMode)
 	}
 	report.CheckedLinks += embCount
-	if embMatched != "" {
+	// A URL inside JSON carries no rel, and pages embed visitor-written text
+	// (comments, reviews) in it. When nofollow links do not count, neither can a
+	// match that hides whether it was one.
+	if embMatched != "" && cfg.RejectNofollow && !scan.NofollowOnly {
+		report.FailureCode = "nofollow_unverifiable"
+		report.FailureMessage = "只在頁面的 JSON 資料中找到本站網址，無法確認連結是否帶有 rel=\"nofollow\"，依本站規則無法自動通過。請改填可直接看到本站連結的頁面。"
+		report.MatchedURL = embMatched
+		return finish(report)
+	}
+	if embMatched != "" && !cfg.RejectNofollow {
 		report.Verified = true
 		report.MatchedURL = embMatched
 		if !isMarkup {
@@ -393,7 +402,12 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	}
 	if isMarkup && scan.Anchors <= 3 && scan.ScriptSrc && scan.MountShell {
 		report.FailureCode = "client_rendered"
-		report.FailureMessage = fmt.Sprintf("驗證頁是需要 JavaScript 才會顯示內容的單頁應用（伺服器抓到的 HTML 只有 %d 個連結），無法直接看到友鏈列表。請改填可直接看到本站連結的頁面，或填寫同一主網域下輸出友鏈資料的 JSON／RSS 網址。", scan.Anchors)
+		report.FailureMessage = fmt.Sprintf("驗證頁是需要 JavaScript 才會顯示內容的單頁應用（伺服器抓到的 HTML 只有 %d 個連結），無法直接看到友鏈列表。請改填可直接看到本站連結的頁面", scan.Anchors)
+		if cfg.RejectNofollow {
+			report.FailureMessage += "。"
+		} else {
+			report.FailureMessage += "，或填寫同一主網域下輸出友鏈資料的 JSON／RSS 網址。"
+		}
 		return finish(report)
 	}
 	report.FailureCode = "link_not_found"

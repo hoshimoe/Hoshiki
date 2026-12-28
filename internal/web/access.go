@@ -208,6 +208,8 @@ func (s *Server) memberFailure(w http.ResponseWriter, r *http.Request, err error
 		s.fail(w, r, http.StatusConflict, "cannot_delete_self")
 	case errors.Is(err, store.ErrOwnerProtected):
 		s.fail(w, r, http.StatusConflict, "owner_protected")
+	case errors.Is(err, store.ErrRestricted):
+		s.fail(w, r, http.StatusConflict, "member_restricted")
 	default:
 		s.failure(w, r, err)
 	}

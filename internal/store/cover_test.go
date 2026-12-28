@@ -119,3 +119,37 @@ func TestCoverRejectsUnknownMediaAndSupportsOlderRevisions(t *testing.T) {
 		t.Fatal("older revision cannot be read", err)
 	}
 }
+
+func TestRestoreRevisionWithoutItsDeletedFiles(t *testing.T) {
+	s := testStore(t)
+	files := map[string]Media{}
+	for _, name := range []string{"cover", "gone", "kept"} {
+		files[name] = Media{ID: ID(), StorageKey: name, Name: name + ".png", MIME: "image/png", Size: 10, Checksum: name}
+		if err := s.AddMedia(testContext, "author", files[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := input("Old")
+	in.CoverMediaID = files["cover"].ID
+	in.MediaIDs = []string{files["gone"].ID, files["kept"].ID}
+	entry, err := s.CreateEntry(testContext, "author", in, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := entry.WorkingRevisionID
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, input("New"), ID()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cover", "gone"} {
+		if _, err = s.DeleteMedia(testContext, "author", files[name].ID, ID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry, err = s.RestoreRevision(testContext, "author", entry.ID, old, entry.Revision, ID())
+	if err != nil {
+		t.Fatalf("an old version cannot be restored after its files were deleted: %v", err)
+	}
+	if entry.Title != "Old" || entry.CoverMediaID != "" || len(entry.MediaIDs) != 1 || entry.MediaIDs[0] != files["kept"].ID {
+		t.Fatalf("restored = %q cover %q media %v", entry.Title, entry.CoverMediaID, entry.MediaIDs)
+	}
+}

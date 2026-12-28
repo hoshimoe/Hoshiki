@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -24,10 +25,22 @@ import (
 
 var avatarHashPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
+// cachedAvatar without data is an avatar that does not exist, or with failed set
+// one that could not be fetched just now.
 type cachedAvatar struct {
 	data             []byte
+	failed           bool
 	expires, touched time.Time
 }
+
+// A page can show dozens of avatars at once while only four are fetched at a
+// time, so the rest wait their turn. Giving up is not an answer about the
+// avatar: neither the browser nor this cache may keep it for long.
+const (
+	avatarQueueWait  = 10 * time.Second
+	avatarFailureTTL = 30 * time.Second
+)
+
 type avatarCache struct {
 	mu           sync.Mutex
 	secret       []byte
@@ -188,9 +201,14 @@ func (s *Server) avatarProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	data := s.avatars.get(r.Context(), hash)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	data, ok := s.avatars.get(r.Context(), hash)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !ok {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "avatar temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if len(data) == 0 {
 		http.NotFound(w, r)
 		return
@@ -199,39 +217,68 @@ func (s *Server) avatarProxy(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func (c *avatarCache) get(ctx context.Context, hash string) []byte {
-	c.mu.Lock()
-	if item, ok := c.items[hash]; ok && time.Now().Before(item.expires) {
-		item.touched = time.Now()
-		c.items[hash] = item
-		c.mu.Unlock()
-		return item.data
-	}
-	if wait, ok := c.flights[hash]; ok {
+// get returns the avatar, or no data when there is none. ok is false when it
+// could not be found out this time.
+func (c *avatarCache) get(ctx context.Context, hash string) (data []byte, ok bool) {
+	for {
+		c.mu.Lock()
+		if item, cached := c.items[hash]; cached && time.Now().Before(item.expires) {
+			item.touched = time.Now()
+			c.items[hash] = item
+			c.mu.Unlock()
+			return item.data, !item.failed
+		}
+		wait, running := c.flights[hash]
+		if !running {
+			wait = make(chan struct{})
+			c.flights[hash] = wait
+			// Others may be waiting for this avatar, so it does not stop with
+			// the request that happened to ask first.
+			go c.load(context.WithoutCancel(ctx), hash, wait)
+		}
 		c.mu.Unlock()
 		select {
 		case <-wait:
-			return c.get(ctx, hash)
 		case <-ctx.Done():
-			return nil
+			return nil, false
 		}
 	}
+}
+
+func (c *avatarCache) load(ctx context.Context, hash string, done chan struct{}) {
+	var data []byte
+	ok := false
+	defer func() {
+		// Nothing above this goroutine recovers, and it decodes images from
+		// outside: a panic here would take the whole site down.
+		if value := recover(); value != nil {
+			slog.Error("avatar decode panicked", "panic", value)
+			data, ok = nil, false
+		}
+		c.store(hash, data, ok)
+		close(done)
+	}()
+	timer := time.NewTimer(avatarQueueWait)
+	defer timer.Stop()
 	select {
 	case c.limit <- struct{}{}:
-	default:
-		c.mu.Unlock()
-		return nil
+		defer func() { <-c.limit }()
+		data, ok = c.fetch(ctx, hash)
+	case <-timer.C:
 	}
-	wait := make(chan struct{})
-	c.flights[hash] = wait
-	c.mu.Unlock()
-	defer func() { <-c.limit; c.mu.Lock(); delete(c.flights, hash); close(wait); c.mu.Unlock() }()
-	data := c.fetch(ctx, hash)
-	ttl := time.Hour
+}
+
+func (c *avatarCache) store(hash string, data []byte, ok bool) {
+	ttl := avatarFailureTTL
+	if ok {
+		ttl = time.Hour
+	}
 	if len(data) > 0 {
 		ttl = 24 * time.Hour
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.flights, hash)
 	if len(c.items) >= 256 {
 		var oldest string
 		var touched time.Time
@@ -242,42 +289,46 @@ func (c *avatarCache) get(ctx context.Context, hash string) []byte {
 		}
 		delete(c.items, oldest)
 	}
-	c.items[hash] = cachedAvatar{data: data, expires: time.Now().Add(ttl), touched: time.Now()}
-	c.mu.Unlock()
-	return data
+	c.items[hash] = cachedAvatar{data: data, failed: !ok, expires: time.Now().Add(ttl), touched: time.Now()}
 }
 
-func (c *avatarCache) fetch(ctx context.Context, hash string) []byte {
+func (c *avatarCache) fetch(ctx context.Context, hash string) (data []byte, ok bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.gravatar.com/avatar/"+hash+"?s=80&d=404", nil)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	req.Header.Set("Accept", "image/png,image/jpeg,image/gif")
 	response, err := c.client.Do(req)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 {
+		return nil, false
+	}
 	if response.StatusCode != http.StatusOK {
-		return nil
+		return nil, true
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, (256<<10)+1))
-	if err != nil || len(raw) > 256<<10 {
-		return nil
+	if err != nil {
+		return nil, false
+	}
+	if len(raw) > 256<<10 {
+		return nil, true
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > 512 || config.Height > 512 {
-		return nil
+		return nil, true
 	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return nil
+		return nil, true
 	}
 	thumbnail := image.NewNRGBA(image.Rect(0, 0, 80, 80))
 	draw.CatmullRom.Scale(thumbnail, thumbnail.Bounds(), img, img.Bounds(), draw.Over, nil)
 	var out bytes.Buffer
 	if png.Encode(&out, thumbnail) != nil || out.Len() > 32<<10 {
-		return nil
+		return nil, true
 	}
-	return out.Bytes()
+	return out.Bytes(), true
 }
