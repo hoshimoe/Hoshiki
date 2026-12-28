@@ -17,6 +17,7 @@ var (
 	ErrLastRoleManager = fmt.Errorf("last role manager cannot be removed: %w", ErrConflict)
 	ErrSelfDelete      = errors.New("cannot delete current signed-in member")
 	ErrOwnerProtected  = errors.New("deployment-bound site owner cannot be deleted")
+	ErrRestricted      = errors.New("a restricted member cannot be deleted")
 )
 
 type MemberAdminMeta struct {

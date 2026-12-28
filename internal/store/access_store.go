@@ -431,7 +431,7 @@ func (s *Store) MemberMetadata(ctx context.Context, memberIDs []string) (map[str
 		return result, nil
 	}
 	placeholders := strings.Repeat("?,", len(args)-1) + "?"
-	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.issuer,m.subject,m.created_at,coalesce(np.email,''),coalesce(np.verified,0),coalesce(r.until_time,'')
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.issuer,m.subject,m.created_at,coalesce(np.email,''),coalesce(np.verified,0),r.until_time
 FROM members m
 LEFT JOIN notification_preferences np ON np.member_id=m.id
 LEFT JOIN restrictions r ON r.member_id=m.id
@@ -441,7 +441,8 @@ WHERE m.id IN (`+placeholders+`)`, args...)
 	}
 	currentTime := time.Now()
 	for rows.Next() {
-		var id, issuer, subject, created, email, until string
+		var id, issuer, subject, created, email string
+		var until sql.NullString
 		var verified bool
 		if err = rows.Scan(&id, &issuer, &subject, &created, &email, &verified, &until); err != nil {
 			rows.Close()
@@ -454,9 +455,7 @@ WHERE m.id IN (`+placeholders+`)`, args...)
 			EmailVerified: verified,
 			CreatedAt:     parseTime(created),
 		}
-		if until != "" && parseTime(until).After(currentTime) {
-			meta.Restricted = true
-		}
+		meta.Restricted = until.Valid && restrictionActive(until.String, currentTime)
 		result[id] = meta
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
@@ -487,6 +486,12 @@ WHERE m.id IN (`+placeholders+`)`, args...)
 		_ = commentRows.Close()
 	}
 	return result, nil
+}
+
+// restrictionActive reads restrictions.until_time, where an empty value means the
+// restriction has no end.
+func restrictionActive(until string, at time.Time) bool {
+	return until == "" || parseTime(until).After(at)
 }
 
 func (s *Store) DeleteMember(ctx context.Context, actor, targetID, transferToID, key string, owner, targetIsOwner bool) (MemberDeleteResult, error) {
@@ -533,6 +538,16 @@ func (s *Store) DeleteMember(ctx context.Context, actor, targetID, transferToID,
 	roles := policy.index()
 	if !owner && !permissionSubset(roles.grants(target.RoleIDs), actorPermissions) {
 		return MemberDeleteResult{}, ErrForbidden
+	}
+	// Signing in again creates a new member, so deleting this one would lift the
+	// restriction. Whoever wants that has to lift it knowingly first.
+	var until string
+	err = tx.QueryRowContext(ctx, "SELECT until_time FROM restrictions WHERE member_id=?", targetID).Scan(&until)
+	if err == nil && restrictionActive(until, time.Now()) {
+		return MemberDeleteResult{}, ErrRestricted
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return MemberDeleteResult{}, err
 	}
 	transferName := ""
 	if transferToID != "" {
