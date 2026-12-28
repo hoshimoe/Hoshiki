@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -190,6 +192,28 @@ func TestPublicationChecksMediaBeforeCommit(t *testing.T) {
 	repeated, err := s.publishEntry(ctx, "author", entry.ID, entry.Revision, key)
 	if err != nil || repeated.Revision != published.Revision {
 		t.Fatalf("publication replay: %#v %v", repeated, err)
+	}
+}
+
+func TestPublishingNamesDeletedMedia(t *testing.T) {
+	site := newCommentAuthorizationSite(t)
+	site.as("owner")
+	gone := store.ID()
+	entry, err := site.db.CreateEntry(t.Context(), site.members["owner"], store.EntryInput{Slug: "gone-image", Title: "Gone image", Body: "![file](/media/" + gone + "/file.png)", Visibility: "public"}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, site.s.cfg.PublicURL+"/api/v1/entries/"+entry.ID+"/publish", strings.NewReader(fmt.Sprintf(`{"revision":%d}`, entry.Revision)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", store.ID())
+	r.Header.Set("X-CSRF-Token", "test-csrf")
+	w := httptest.NewRecorder()
+	site.s.ServeHTTP(w, r)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "media_missing") || !strings.Contains(w.Body.String(), gone) {
+		t.Fatalf("publish = %d %s", w.Code, w.Body.String())
+	}
+	if stored, err := site.db.Entry(t.Context(), entry.ID, false); err != nil || stored.Status != "draft" {
+		t.Fatalf("entry after the refusal: %q %v", stored.Status, err)
 	}
 }
 

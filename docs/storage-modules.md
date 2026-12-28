@@ -34,7 +34,7 @@ MySQL 使用驅動程式的 DSN 格式，例如 `site:password@tcp(localhost:330
 
 組裝可透過 `app.CommandOptions.LoadConfig` 從同一對受管設定／秘密檔讀取核心與供應者設定，避免額外設定未納入部署驗證。載入器接收 CLI 實際選定的兩個路徑，須自行執行檔案大小、格式、未知欄位、秘密檔權限及預設值處理，只做本機讀取。回傳的核心設定仍會經 `Config.Validate` 與組裝的 `Validate`，之後才建立 provider；`check-config` 不建立 provider。省略載入器時沿用獨立版的既有行為。
 
-儲存實作須保持每項操作的完整交易、修訂條件更新及冪等語意。`ExportSnapshot` 必須讀取一致快照；登入流程的消耗與權杖替換須跨行程原子執行。`storage.BindSQL` 只在外層交易內建立 savepoint，不替組裝者提交；寫入的外層交易使用 READ COMMITTED，或由組裝者處理更高隔離層級的序列化重試。
+儲存實作須保持每項操作的完整交易、修訂條件更新及冪等語意。`ExportSnapshot` 必須讀取一致快照；登入流程的消耗與權杖替換須跨行程原子執行。`PublishEntry` 須在同一交易內確認原文與譯文引用的站內媒體仍存在，缺少時回傳 `storage.MediaMissingError` 且不改變文章。`storage.BindSQL` 只在外層交易內建立 savepoint，不替組裝者提交；寫入的外層交易使用 READ COMMITTED，或由組裝者處理更高隔離層級的序列化重試。
 
 供應者的通訊格式、憑證、測試資料及發行檔由各組裝模組管理，不進核心。公開發行版應能在沒有任何私有依賴的環境獨立建置。
 
