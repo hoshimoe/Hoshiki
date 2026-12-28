@@ -190,6 +190,27 @@ func TestRestoreRevisionWithoutItsDeletedFiles(t *testing.T) {
 			t.Fatalf("published a deleted file in the %s: %v", name, err)
 		}
 	}
+	// Another site's file is not ours to miss, and ours may come back.
+	in.Body, in.Translations = "![other](https://other.example/media/"+files["gone"].ID+"/f.png)", nil
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); err != nil {
+		t.Fatalf("publishing another site's image: %v", err)
+	}
+	in.Body = "![back](/media/" + files["gone"].ID + "/f.png)"
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddMedia(testContext, "author", files["gone"]); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); err != nil || !slices.Contains(entry.MediaIDs, files["gone"].ID) {
+		t.Fatalf("publishing a file that came back: %v %v", entry.MediaIDs, err)
+	}
+	if public, err := s.MediaPublic(testContext, files["gone"].ID); err != nil || !public {
+		t.Fatalf("readers cannot get the file that came back: %v", err)
+	}
 	in.Body, in.Translations = "![kept](/media/"+files["kept"].ID+")", nil
 	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
 		t.Fatal(err)

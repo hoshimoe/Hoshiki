@@ -1728,7 +1728,7 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var missing *store.MediaMissingError
 	if errors.As(err, &missing) {
-		s.failMessage(w, r, http.StatusUnprocessableEntity, "media_missing", "內文或譯文仍引用已刪除的檔案，請移除或更換後再發佈："+strings.Join(missing.IDs, "、"))
+		s.failMessage(w, r, http.StatusUnprocessableEntity, "media_missing", "內文或譯文引用的檔案不存在或已刪除，請移除或更換後再發佈："+strings.Join(missing.IDs, "、"))
 		return
 	}
 	if err != nil {

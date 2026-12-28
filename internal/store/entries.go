@@ -17,6 +17,10 @@ import (
 )
 
 var mediaReference = regexp.MustCompile(`/media/([a-f0-9]{32})(?:[/"\s)?]|$)`)
+
+// siteMediaReference leaves out other sites' addresses, such as
+// https://other.example/media/…, that mediaReference takes for our own.
+var siteMediaReference = regexp.MustCompile(`(?:^|[^A-Za-z0-9._~%/-])/media/([a-f0-9]{32})(?:[/"\s)?]|$)`)
 var mediaIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var pageTemplateID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
 var langTagPattern = regexp.MustCompile(`^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$`)
@@ -197,7 +201,7 @@ func validateInput(in *EntryInput) error {
 	if in.MediaIDs == nil {
 		in.MediaIDs = []string{}
 	}
-	for _, id := range textMedia(in.Body, in.Translations) {
+	for _, id := range textMedia(mediaReference, in.Body, in.Translations) {
 		if !contains(in.MediaIDs, id) {
 			in.MediaIDs = append(in.MediaIDs, id)
 		}
@@ -206,10 +210,10 @@ func validateInput(in *EntryInput) error {
 }
 
 // textMedia lists the files that the text shows, including its translations.
-func textMedia(body string, translations []EntryTranslation) []string {
+func textMedia(pattern *regexp.Regexp, body string, translations []EntryTranslation) []string {
 	ids := []string{}
 	add := func(text string) {
-		for _, m := range mediaReference.FindAllStringSubmatch(text, -1) {
+		for _, m := range pattern.FindAllStringSubmatch(text, -1) {
 			if !contains(ids, m[1]) {
 				ids = append(ids, m[1])
 			}
@@ -727,7 +731,7 @@ func (s *Store) changeEntry(ctx context.Context, actor, id string, expected int6
 }
 func (s *Store) PublishEntry(ctx context.Context, actor, id string, expected int64, key string) (Entry, error) {
 	return s.changeEntry(ctx, actor, id, expected, "publish", key, nil, func(tx *database.Tx, current Entry) error {
-		if err := requireTextMedia(ctx, tx, current.Body, current.Translations); err != nil {
+		if err := requireTextMedia(ctx, tx, current); err != nil {
 			return err
 		}
 		if current.PublishedRevisionID != "" {
@@ -814,19 +818,49 @@ func dropMissingMedia(ctx context.Context, tx *database.Tx, in *EntryInput) erro
 
 // requireTextMedia keeps text that shows a deleted file from readers. Drafts may
 // hold such text, see dropMissingMedia.
-func requireTextMedia(ctx context.Context, tx *database.Tx, body string, translations []EntryTranslation) error {
-	var missing []string
-	for _, id := range textMedia(body, translations) {
+//
+// A file may also have come back since the version was saved without it, for
+// example by importing the old site again. Readers get it only once the version
+// refers to it, which also keeps it from being deleted.
+func requireTextMedia(ctx context.Context, tx *database.Tx, entry Entry) error {
+	var missing, returned []string
+	for _, id := range textMedia(siteMediaReference, entry.Body, entry.Translations) {
 		found, err := mediaExists(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if !found {
 			missing = append(missing, id)
+		} else if !contains(entry.MediaIDs, id) {
+			returned = append(returned, id)
 		}
 	}
 	if len(missing) > 0 {
 		return &MediaMissingError{IDs: missing}
+	}
+	if len(returned) == 0 {
+		return nil
+	}
+	var payload string
+	if err := tx.QueryRowContext(ctx, "SELECT input FROM entry_revisions WHERE id=?", entry.WorkingRevisionID).Scan(&payload); err != nil {
+		return err
+	}
+	var in EntryInput
+	if err := json.Unmarshal([]byte(payload), &in); err != nil {
+		return err
+	}
+	in.MediaIDs = append(in.MediaIDs, returned...)
+	updated, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE entry_revisions SET input=? WHERE id=?", string(updated), entry.WorkingRevisionID); err != nil {
+		return err
+	}
+	for _, id := range returned {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO media_refs VALUES(?,?) ON CONFLICT(revision_id,media_id) DO NOTHING", entry.WorkingRevisionID, id); err != nil {
+			return constraint(err)
+		}
 	}
 	return nil
 }

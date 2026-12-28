@@ -3598,20 +3598,42 @@ async function initializeCompose() {
   };
   if (pending) {
     for (const name of ["title", "slug", "body"]) form.elements.namedItem(name).value = pending.body[name];
-    publish.checked = pending.publish; freeze(true);
-    text(status, "上次文章已保存，按保存文章以完成尚未確認的發佈。");
+    publish.checked = pending.publish; freeze(!pending.refused);
+    text(status, pending.refused ? "上次文章已存為草稿，但未能發佈。請修改後再保存。" : "上次文章已保存，按保存文章以完成尚未確認的發佈。");
   } else freeze(false);
   form.onsubmit = async event => {
     event.preventDefault(); submit.disabled = true;
     const values = new FormData(form);
     const body = { kind: "post", title: values.get("title"), slug: values.get("slug"), body: values.get("body"), format: "markdown", author_name: identity.display_name, visibility: "public", allow_comments: true, allow_feed: true, taxonomies: [], media_ids: [] };
     try {
-      if (!pending) {
-        const entry = await mutate("/api/v1/entries", { method: "POST", body });
+      if (!pending || pending.refused) {
+        const saved = pending?.entry;
+        let entry;
+        try {
+          entry = await (saved
+            ? mutate(`/api/v1/entries/${saved.id}`, { method: "PUT", body: { ...body, revision: saved.revision } })
+            : mutate("/api/v1/entries", { method: "POST", body }));
+        } catch (error) {
+          // The draft was changed, deleted or closed to this account elsewhere:
+          // the next attempt starts a new one.
+          if (saved && [403, 404, 409].includes(error.status)) { pending = null; removeDraft(recoveryKey); }
+          throw error;
+        }
         pending = { entry, body, publish: publish.checked };
         writeDraft(recoveryKey, pending); freeze(true);
       }
-      if (pending.publish) await mutate(`/api/v1/entries/${pending.entry.id}/publish`, { method: "POST", body: { revision: pending.entry.revision } });
+      if (pending.publish) {
+        try {
+          await mutate(`/api/v1/entries/${pending.entry.id}/publish`, { method: "POST", body: { revision: pending.entry.revision } });
+        } catch (error) {
+          // Sending a refused publication again cannot succeed. Let the author
+          // change the text, which the next attempt saves to the same draft.
+          if (error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status)) {
+            pending.refused = true; writeDraft(recoveryKey, pending); freeze(false);
+          }
+          throw error;
+        }
+      }
       text(status, pending.publish ? "文章已發佈。" : "草稿已保存。");
       pending = null; removeDraft(recoveryKey); form.reset(); freeze(false);
     } catch (error) { text(status, error.message); }

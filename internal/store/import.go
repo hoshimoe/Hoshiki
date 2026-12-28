@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hoshimoe/hoshiki/internal/database"
@@ -570,6 +571,7 @@ func importNativeEntries(ctx context.Context, tx *database.Tx, snapshot Snapshot
 		current[e.WorkingRevisionID] = true
 		current[e.PublishedRevisionID] = true
 	}
+	var lostCovers, coverless []string
 	for _, r := range snapshot.Revisions {
 		// The cover of a current version cannot be deleted. If it is missing, the
 		// snapshot lost it, and dropping it would lose the author's choice silently.
@@ -579,7 +581,7 @@ func importNativeEntries(ctx context.Context, tx *database.Tx, snapshot Snapshot
 			return err
 		}
 		if cover != r.Input.CoverMediaID && current[r.ID] {
-			return fmt.Errorf("entry %s cover: %w", r.EntryID, &MediaMissingError{IDs: []string{cover}})
+			lostCovers, coverless = append(lostCovers, cover), append(coverless, r.EntryID)
 		}
 		if err := revisionInsert(ctx, tx, r.ID, r.EntryID, r.AuthorID, r.Input); err != nil {
 			return err
@@ -587,6 +589,9 @@ func importNativeEntries(ctx context.Context, tx *database.Tx, snapshot Snapshot
 		if _, err := tx.ExecContext(ctx, "UPDATE entry_revisions SET created_at=? WHERE id=?", stamp(r.CreatedAt), r.ID); err != nil {
 			return err
 		}
+	}
+	if len(lostCovers) > 0 {
+		return fmt.Errorf("covers of entries %s: %w", strings.Join(coverless, ", "), &MediaMissingError{IDs: lostCovers})
 	}
 	for _, e := range snapshot.Entries {
 		for _, rid := range []string{e.WorkingRevisionID, e.PublishedRevisionID} {

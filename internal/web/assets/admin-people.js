@@ -636,7 +636,10 @@
           // The button takes the focus with it, unless it has moved on by now.
           const focused = document.activeElement;
           unrestrict.remove();
-          if (!focused || focused === document.body || focused === unrestrict) inputs[0]?.focus();
+          if (!focused || focused === document.body || focused === unrestrict) {
+            status.tabIndex = -1;
+            status.focus({ preventScroll: true });
+          }
         });
       }
       const changed = () => {
