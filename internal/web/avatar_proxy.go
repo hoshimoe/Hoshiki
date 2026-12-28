@@ -234,9 +234,10 @@ func (c *avatarCache) get(ctx context.Context, hash string) (data []byte, ok boo
 			return item.data, !item.failed
 		}
 		wait, running := c.flights[hash]
-		if !running && c.failures >= avatarOutage && time.Now().Before(c.retryAt) {
+		if !running && c.down() {
+			old := c.items[hash].data
 			c.mu.Unlock()
-			return nil, false
+			return old, len(old) > 0
 		}
 		if !running {
 			wait = make(chan struct{})
@@ -254,9 +255,14 @@ func (c *avatarCache) get(ctx context.Context, hash string) (data []byte, ok boo
 	}
 }
 
+// down reports whether to stop asking the source for now. Call it with mu held.
+func (c *avatarCache) down() bool {
+	return c.failures >= avatarOutage && time.Now().Before(c.retryAt)
+}
+
 func (c *avatarCache) load(ctx context.Context, hash string, done chan struct{}) {
 	var data []byte
-	ok := false
+	ok, asked := false, false
 	defer func() {
 		// Nothing above this goroutine recovers, and it decodes images from
 		// outside: a panic here would take the whole site down.
@@ -264,7 +270,7 @@ func (c *avatarCache) load(ctx context.Context, hash string, done chan struct{})
 			slog.Error("avatar decode panicked", "panic", value)
 			data, ok = nil, false
 		}
-		c.store(hash, data, ok)
+		c.store(hash, data, ok, asked)
 		close(done)
 	}()
 	timer := time.NewTimer(avatarQueueWait)
@@ -272,12 +278,17 @@ func (c *avatarCache) load(ctx context.Context, hash string, done chan struct{})
 	select {
 	case c.limit <- struct{}{}:
 		defer func() { <-c.limit }()
-		data, ok = c.fetch(ctx, hash)
+		c.mu.Lock()
+		asked = !c.down() // it may have gone down while this one waited
+		c.mu.Unlock()
+		if asked {
+			data, ok = c.fetch(ctx, hash)
+		}
 	case <-timer.C:
 	}
 }
 
-func (c *avatarCache) store(hash string, data []byte, ok bool) {
+func (c *avatarCache) store(hash string, data []byte, ok, asked bool) {
 	ttl := avatarFailureTTL
 	if ok {
 		ttl = time.Hour
@@ -291,8 +302,11 @@ func (c *avatarCache) store(hash string, data []byte, ok bool) {
 	if ok {
 		c.failures = 0
 	} else {
-		c.failures++
-		c.retryAt = time.Now().Add(avatarFailureTTL)
+		// Waiting too long for a turn says nothing about the source.
+		if asked {
+			c.failures++
+			c.retryAt = time.Now().Add(avatarFailureTTL)
+		}
 		// An outdated avatar is better than none.
 		data = c.items[hash].data
 	}

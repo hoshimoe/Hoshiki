@@ -185,6 +185,10 @@ func TestAvatarProxyStopsAskingDuringAnOutage(t *testing.T) {
 			t.Error("an answer without a source")
 		}
 	}
+	c.items[old] = cachedAvatar{data: []byte("old"), expires: time.Now().Add(-time.Minute)}
+	if data, ok := c.get(t.Context(), old); !ok || string(data) != "old" {
+		t.Error("an avatar already here was withheld during the outage")
+	}
 	if calls.Load() != avatarOutage {
 		t.Errorf("asked %d times during the outage", calls.Load())
 	}

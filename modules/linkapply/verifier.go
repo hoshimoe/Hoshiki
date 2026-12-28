@@ -771,7 +771,9 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 			return
 		}
 		if matchesAnyTarget(resolved, targets, matchMode) {
-			if rejectNofollow && hasRelToken(rel, "nofollow") {
+			// A quote or backslash inside rel means this markup is escaped in a
+			// script or data file, where the value is cut at its first space.
+			if rejectNofollow && (hasRelToken(rel, "nofollow") || strings.ContainsAny(rel, "\\\"'")) {
 				if !nofollowFallback.found {
 					nofollowFallback.found = true
 					nofollowFallback.url = resolved.String()
