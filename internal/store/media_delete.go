@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // MediaUsage summarizes active references blocking permanent deletion of a media file.
@@ -25,6 +26,16 @@ type MediaInUseError struct {
 
 func (e *MediaInUseError) Error() string { return "media in use" }
 func (e *MediaInUseError) Unwrap() error { return ErrConflict }
+
+// MediaMissingError names the deleted files that content for readers still uses.
+type MediaMissingError struct {
+	IDs []string
+}
+
+func (e *MediaMissingError) Error() string {
+	return "media no longer exists: " + strings.Join(e.IDs, ", ")
+}
+func (e *MediaMissingError) Unwrap() error { return ErrInvalid }
 
 // MediaDeletionRepository optionally removes unused media records permanently.
 type MediaDeletionRepository interface {

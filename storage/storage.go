@@ -54,6 +54,7 @@ type MediaDeletionRepository = store.MediaDeletionRepository
 type MediaGroup = store.MediaGroup
 type MediaGroupRepository = store.MediaGroupRepository
 type MediaInUseError = store.MediaInUseError
+type MediaMissingError = store.MediaMissingError
 type MediaUsage = store.MediaUsage
 type Member = store.Member
 type MemberAccess = store.MemberAccess

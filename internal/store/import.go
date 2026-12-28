@@ -565,9 +565,21 @@ func importNativeEntries(ctx context.Context, tx *database.Tx, snapshot Snapshot
 			return constraint(err)
 		}
 	}
+	current := map[string]bool{}
+	for _, e := range snapshot.Entries {
+		current[e.WorkingRevisionID] = true
+		current[e.PublishedRevisionID] = true
+	}
 	for _, r := range snapshot.Revisions {
+		// The cover of a current version cannot be deleted. If it is missing, the
+		// snapshot lost it, and dropping it would lose the author's choice silently.
+		// Text may name missing files: it survives the import unchanged.
+		cover := r.Input.CoverMediaID
 		if err := dropMissingCover(ctx, tx, &r.Input); err != nil {
 			return err
+		}
+		if cover != r.Input.CoverMediaID && current[r.ID] {
+			return fmt.Errorf("entry %s cover: %w", r.EntryID, &MediaMissingError{IDs: []string{cover}})
 		}
 		if err := revisionInsert(ctx, tx, r.ID, r.EntryID, r.AuthorID, r.Input); err != nil {
 			return err

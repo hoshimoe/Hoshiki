@@ -604,12 +604,16 @@ func (s *Server) currentIdentity(r *http.Request, fresh bool) (*auth.Identity, e
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code string) {
-	id := make([]byte, 8)
-	_, _ = rand.Read(id)
 	message := map[string]string{"unauthorized": "請先登入。", "forbidden": "你沒有執行這項操作的權限。", "revision_conflict": "內容已有其他變更，請重新載入比較。", "invalid_input": "輸入內容不符合限制。", "rate_limited": "操作太頻繁，請稍後再試。", "identity_unavailable": "目前無法確認登入狀態，請保留文字後重試。", "not_found": "找不到這項內容。", "member_restricted": "這位成員正在禁言中，請先解除禁言再刪除。"}[code]
 	if message == "" {
 		message = "目前無法完成操作，請稍後重試。"
 	}
+	s.failMessage(w, r, status, code, message)
+}
+
+func (s *Server) failMessage(w http.ResponseWriter, _ *http.Request, status int, code, message string) {
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
 	jsonResponse(w, status, map[string]any{"error": map[string]any{"code": "hoshiki." + code, "message": message, "request_id": hex.EncodeToString(id), "retryable": status == 429 || status == 503}})
 }
 
@@ -1720,6 +1724,11 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 		})
 	default:
 		s.fail(w, r, 404, "not_found")
+		return
+	}
+	var missing *store.MediaMissingError
+	if errors.As(err, &missing) {
+		s.failMessage(w, r, http.StatusUnprocessableEntity, "media_missing", "內文或譯文仍引用已刪除的檔案，請移除或更換後再發佈："+strings.Join(missing.IDs, "、"))
 		return
 	}
 	if err != nil {
