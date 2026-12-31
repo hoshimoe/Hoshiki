@@ -330,12 +330,14 @@
       }
       let expanded = false;
       body.textContent = short;
-      const toggle = button("展開", () => {
+      const toggleLabel = el("span", {}, "展開");
+      const toggle = button("", () => {
         expanded = !expanded;
         body.textContent = expanded ? full : short;
-        toggle.textContent = expanded ? "收合" : "展開";
+        toggleLabel.textContent = expanded ? "收合" : "展開";
         toggle.setAttribute("aria-expanded", String(expanded));
       }, { variant: "ghost", size: "sm" });
+      toggle.replaceChildren(toggleLabel, Admin.icon("chevron-down", { size: "xs", className: "hk-toggle-caret" }));
       toggle.classList.add("hk-comment__toggle");
       toggle.setAttribute("aria-expanded", "false");
       return [body, toggle];

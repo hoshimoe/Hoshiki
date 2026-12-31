@@ -14,7 +14,7 @@
   <meta property="og:description" content="{{.Description}}">
   <meta property="og:type" content="{{if eq .View "entry"}}article{{else}}website{{end}}">{{if .PreviewURL}}
   <meta property="og:image" content="{{.PreviewURL}}">{{end}}
-  <meta property="og:url" content="{{.Canonical}}">{{if or (eq .View "admin") (eq .View "search") (eq .View "account") (eq .View "forbidden")}}
+  <meta property="og:url" content="{{.Canonical}}">{{if or .IsPreview (eq .View "admin") (eq .View "search") (eq .View "account") (eq .View "forbidden")}}
   <meta name="robots" content="noindex,nofollow">{{end}}
   <link rel="canonical" href="{{.Canonical}}">
   {{if .Entry}}{{if gt (len .Entry.Languages) 1}}{{range .Entry.Languages}}{{if and .Lang (ne .Lang "original")}}<link rel="alternate" hreflang="{{.Lang}}" href="{{$.Canonical}}{{if not .Primary}}?lang={{.Lang}}{{end}}">{{end}}{{end}}{{end}}{{end}}
@@ -42,10 +42,11 @@
 {{$brandTitle := .SiteTitle}}{{if $customLayout}}{{$brandTitle = .SiteLayout.HeaderTitle}}{{end}}
 {{$hasCustomBrand := and $customLayout (ne .SiteLayout.HeaderTitle "") (ne .SiteLayout.HeaderTitle .SiteTitle)}}
 {{$showSeal := and (not .SiteLayout.HideBrandSeal) (ne .ThemeID "forum")}}
-<body class="view-{{.View}}{{if .ShowMasthead}} has-masthead{{end}}{{if $hasCustomBrand}} has-custom-brand{{end}}" data-theme="{{.ThemeID}}" data-external-links-new-tab="{{.Reading.OpenExternalNewTab}}" data-comment-external-hint="{{.Reading.CommentExternalLinkHint}}"{{if .ActiveLanguage}} data-authored-lang="{{.ActiveLanguage}}"{{end}}{{if and .Entry .Entry.AvailableLangs}} data-entry-languages="{{.Entry.AvailableLangs}}"{{end}}>
+<body class="view-{{.View}}{{if .ShowMasthead}} has-masthead{{end}}{{if $hasCustomBrand}} has-custom-brand{{end}}{{if .IsPreview}} is-preview{{end}}{{if .IsPreviewEmbed}} is-preview-embed{{end}}" data-theme="{{.ThemeID}}" data-external-links-new-tab="{{.Reading.OpenExternalNewTab}}" data-comment-external-hint="{{.Reading.CommentExternalLinkHint}}"{{if .ActiveLanguage}} data-authored-lang="{{.ActiveLanguage}}"{{end}}{{if and .Entry .Entry.AvailableLangs}} data-entry-languages="{{.Entry.AvailableLangs}}"{{end}}>
   <div class="backdrop" aria-hidden="true"><span class="bloom bloom-a"></span><span class="bloom bloom-b"></span></div>
   <a class="skip-link" href="#main">{{.T "skip_to_content"}}</a>
-  {{if ne .View "admin"}}{{template "site-notices-banner" .}}<div id="page-top" class="page-top-anchor" tabindex="-1"></div>{{if $showHeader}}<header class="site-header">
+  {{if and .IsPreview (not .IsPreviewEmbed)}}<div class="preview-ribbon" role="status"><span class="preview-ribbon__dot" aria-hidden="true"></span><span>公開版預覽（尚未發佈，僅目前登入帳號可見）</span></div>{{end}}
+  {{if and (ne .View "admin") (not .IsPreviewEmbed)}}{{template "site-notices-banner" .}}<div id="page-top" class="page-top-anchor" tabindex="-1"></div>{{if $showHeader}}<header class="site-header">
     {{if $brandTitle}}<a class="wordmark" href="/" aria-label="{{.Tf "header_home_aria" $brandTitle}}"><span class="wordmark-name">{{$brandTitle}}</span>{{if $showSeal}}<span class="seal seal-sm" aria-hidden="true"><span>星記</span></span>{{end}}</a>{{end}}
     {{if not $customLayout}}<nav class="site-nav" aria-label="{{.T "nav_primary"}}">
       <a href="/"{{if eq .View "home"}} aria-current="page"{{end}}>{{.T "nav_home"}}</a>
@@ -255,7 +256,7 @@
     {{if not .PageBody}}{{template "pagination" .}}{{end}}
   </main>
 
-  {{if ne .View "admin"}}{{if $showFooter}}<footer class="site-footer">
+  {{if and (ne .View "admin") (not .IsPreviewEmbed)}}{{if $showFooter}}<footer class="site-footer">
     {{$footerBrand := or $brandTitle .SiteTitle}}{{if $footerBrand}}<a class="wordmark wordmark-sm" href="/"><span class="wordmark-name">{{$footerBrand}}</span></a>{{end}}
     {{if not $customLayout}}<nav aria-label="{{.T "nav_footer"}}"><a href="/lilt">{{.T "nav_lilt"}}</a><a href="/feed/">RSS</a><a href="/privacy">{{.T "nav_privacy"}}</a></nav><p class="colophon">© {{.Author}}</p>{{else}}{{if .FooterGroups}}{{$hasFooterGroups := false}}{{range .FooterGroups}}{{if .Label}}{{$hasFooterGroups = true}}{{end}}{{end}}<nav class="footer-nav{{if $hasFooterGroups}} has-groups{{end}}" aria-label="{{.T "nav_footer"}}">{{if $hasFooterGroups}}{{range .FooterGroups}}{{if .Label}}<div class="footer-nav-group"><p class="footer-nav-group-title">{{.Label}}</p><ul>{{range .Items}}<li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a></li>{{end}}</ul></div>{{else}}{{range .Items}}<a class="footer-nav-single" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}{{else}}{{range .FooterGroups}}{{range .Items}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if and .External $.ExternalNewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Label}}{{if .External}}<span class="nav-external-indicator" aria-hidden="true">↗</span>{{end}}</a>{{end}}{{end}}{{end}}</nav>{{end}}{{if .SiteLayout.FooterText}}<p class="colophon">{{.SiteLayout.FooterText}}</p>{{end}}{{end}}
   </footer>{{end}}

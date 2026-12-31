@@ -152,7 +152,7 @@ func (e errDuplicateAdminSection) Error() string { return "duplicate admin modul
 func coreAdminAPISegment(segment string) bool {
 	switch segment {
 	case "roles", "members", "comments", "media", "media-groups", "export", "site-layout", "page-options", "reading-settings",
-		"security-policy", "comment-policy", "themes", "theme", "categories", "page-templates", "entries", "preview", "plugins", "modules":
+		"security-policy", "comment-policy", "themes", "theme", "categories", "taxonomies", "page-templates", "entries", "preview", "plugins", "modules":
 		return true
 	}
 	return false
@@ -178,7 +178,7 @@ func (s *Server) backendPermission(path string) string {
 		return store.PermissionDataExport
 	case p == "site-layout" || p == "page-options" || p == "reading-settings" || p == "security-policy" || p == "comment-policy" || p == "themes" || p == "theme" || p == "modules":
 		return store.PermissionSettingsManage
-	case p == "categories" || strings.HasPrefix(p, "categories/") || p == "page-templates" || p == "entries" || strings.HasPrefix(p, "entries/") || p == "preview" || p == "plugins":
+	case p == "categories" || strings.HasPrefix(p, "categories/") || p == "taxonomies" || p == "page-templates" || p == "entries" || strings.HasPrefix(p, "entries/") || p == "preview" || strings.HasPrefix(p, "preview/") || p == "plugins":
 		// Ownership and action capabilities are checked by the handler.
 		return "entries"
 	}

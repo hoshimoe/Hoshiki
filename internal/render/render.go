@@ -12,7 +12,10 @@ import (
 	"github.com/yuin/goldmark/renderer/html"
 )
 
-var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, codeFenceMetaExtension{}), goldmark.WithRendererOptions(html.WithUnsafe()))
+var markdown = goldmark.New(
+	goldmark.WithExtensions(extension.GFM, codeFenceMetaExtension{}, blankLineExtension{}),
+	goldmark.WithRendererOptions(html.WithUnsafe(), html.WithHardWraps()),
+)
 var policy = func() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	p.AllowAttrs("class").Matching(regexp.MustCompile(`^[\s\p{L}\p{N}_.+#-]+$`)).OnElements("code", "pre")
@@ -21,7 +24,8 @@ var policy = func() *bluemonday.Policy {
 	p.AllowAttrs("alt").Matching(regexp.MustCompile(`^[^<>\p{Cc}]{0,1000}$`)).OnElements("img")
 	p.AllowAttrs("id").Matching(bluemonday.Paragraph).OnElements("h1", "h2", "h3", "h4", "h5", "h6")
 	p.AllowElements("details", "summary", "figure", "figcaption")
-	p.AllowAttrs("class").Matching(regexp.MustCompile(`^(legacy-notice(?: legacy-warning)?|image-gallery|legacy-collapse|legacy-article|code-tabs)$`)).OnElements("div", "details", "p")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^(legacy-notice(?: legacy-warning)?|image-gallery|legacy-collapse|legacy-article|code-tabs|prose-blank)$`)).OnElements("div", "details", "p")
+	p.AllowAttrs("aria-hidden").Matching(regexp.MustCompile(`^true$`)).OnElements("p")
 	p.AllowAttrs("loading").Matching(regexp.MustCompile(`^lazy$`)).OnElements("img")
 	p.RequireNoFollowOnLinks(true)
 	return p

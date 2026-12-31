@@ -22,6 +22,7 @@ type AuthorEntryRepository interface {
 type AdminEntryCounts struct {
 	Active    int
 	Published int
+	Scheduled int
 	Draft     int
 	Trash     int
 }
@@ -46,10 +47,11 @@ func (s *Store) AdminEntryTally(ctx context.Context, kind, authorID string) (Adm
 	query := `SELECT
 		COALESCE(SUM(CASE WHEN status <> 'trash' THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status = 'trash' THEN 1 ELSE 0 END), 0)
 		FROM entries WHERE ` + where
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&counts.Active, &counts.Published, &counts.Draft, &counts.Trash)
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(&counts.Active, &counts.Published, &counts.Scheduled, &counts.Draft, &counts.Trash)
 	return counts, err
 }
 

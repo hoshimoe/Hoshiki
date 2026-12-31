@@ -82,6 +82,7 @@ type Server struct {
 	moduleCompiled      map[string]map[string]*compiledAsset
 	staticAssets        *assetStore
 	entryHTMLCache      *renderHTMLCache
+	previewSnapshots    *previewSnapshotStore
 }
 
 func NewPublicReadOnly(cfg config.Config, db store.Repository, manager auth.Service) (*Server, error) {
@@ -124,7 +125,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, blobs: hmedia.LocalDir(cfg.MediaDir), auth: manager, mux: http.NewServeMux(), uploads: make(chan struct{}, 2), exports: make(chan struct{}, 1), attempts: map[string][]time.Time{}, avatars: newAvatarCacheWithConfig(cfg), entryHTMLCache: newRenderHTMLCache(256)}
+	s := &Server{cfg: cfg, db: db, blobs: hmedia.LocalDir(cfg.MediaDir), auth: manager, mux: http.NewServeMux(), uploads: make(chan struct{}, 2), exports: make(chan struct{}, 1), attempts: map[string][]time.Time{}, avatars: newAvatarCacheWithConfig(cfg), entryHTMLCache: newRenderHTMLCache(256), previewSnapshots: newPreviewSnapshotStore()}
 	s.circleBgCtx, s.circleBgCancel = context.WithCancel(context.Background())
 	s.publicOnly = publicOnly
 	s.adminContributions = map[string]*adminui.Contribution{}
@@ -318,6 +319,7 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("POST /api/v1/admin/categories", s.categories)
 	s.mux.HandleFunc("PUT /api/v1/admin/categories/{id}", s.categoryItem)
 	s.mux.HandleFunc("DELETE /api/v1/admin/categories/{id}", s.categoryItem)
+	s.mux.HandleFunc("GET /api/v1/admin/taxonomies", s.adminTaxonomies)
 	s.mux.HandleFunc("GET /api/v1/admin/members", s.accessMembers)
 	s.mux.HandleFunc("PUT /api/v1/admin/members/{id}/roles", s.accessMembers)
 	s.mux.HandleFunc("DELETE /api/v1/admin/members/{id}", s.deleteMember)
@@ -350,6 +352,9 @@ func newContextWithContributions(ctx context.Context, cfg config.Config, db stor
 	s.mux.HandleFunc("DELETE /api/v1/admin/entries/{id}", s.deleteEntry)
 	s.mux.HandleFunc("POST /api/v1/admin/entries/{id}/{action}", s.entryAction)
 	s.mux.HandleFunc("POST /api/v1/admin/preview", s.preview)
+	s.mux.HandleFunc("POST /api/v1/admin/preview/session", s.createPreviewSession)
+	s.mux.HandleFunc("GET /admin/preview/entry/{id}", s.adminPreviewEntry)
+	s.mux.HandleFunc("GET /admin/preview/{token}", s.adminPreviewSession)
 	s.mux.HandleFunc("GET /api/v1/admin/comments", s.adminComments)
 	s.mux.HandleFunc("POST /api/v1/admin/comments", s.moderate)
 	s.mux.HandleFunc("PUT /api/v1/admin/members/{id}/restriction", s.restrict)
@@ -456,7 +461,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("Authorization")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("X-Frame-Options", "DENY")
+	isAdminShell := r.URL.Path == "/admin" || r.URL.Path == "/admin/"
+	isAdminPreview := strings.HasPrefix(r.URL.Path, "/admin/preview/")
+	if isAdminPreview {
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	} else {
+		w.Header().Set("X-Frame-Options", "DENY")
+	}
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	scripts, connections := "'self'", "'self'"
 	private := strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") || strings.HasPrefix(r.URL.Path, "/notifications/") || strings.HasPrefix(r.URL.Path, "/admin") || r.URL.Path == "/account" || r.URL.Path == "/account/" || r.URL.Path == "/write" || r.URL.Path == "/settings" || r.URL.Path == "/login"
@@ -470,7 +481,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			connections += " " + source
 		}
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src "+scripts+"; style-src 'self'; img-src 'self' https:; connect-src "+connections+"; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	frameSrc, frameAncestors := "'none'", "'none'"
+	if isAdminShell {
+		frameSrc = "'self'"
+	}
+	if isAdminPreview {
+		frameAncestors = "'self'"
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src "+scripts+"; style-src 'self'; img-src 'self' https:; connect-src "+connections+"; font-src 'self'; object-src 'none'; frame-src "+frameSrc+"; base-uri 'none'; form-action 'self'; frame-ancestors "+frameAncestors)
 	w.Header().Set("Cache-Control", "no-cache, max-age=0, must-revalidate")
 	if private {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -604,7 +622,18 @@ func (s *Server) currentIdentity(r *http.Request, fresh bool) (*auth.Identity, e
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code string) {
-	message := map[string]string{"unauthorized": "請先登入。", "forbidden": "你沒有執行這項操作的權限。", "revision_conflict": "內容已有其他變更，請重新載入比較。", "invalid_input": "輸入內容不符合限制。", "rate_limited": "操作太頻繁，請稍後再試。", "identity_unavailable": "目前無法確認登入狀態，請保留文字後重試。", "not_found": "找不到這項內容。", "member_restricted": "這位成員正在禁言中，請先解除禁言再刪除。"}[code]
+	message := map[string]string{
+		"unauthorized":             "請先登入。",
+		"forbidden":                "你沒有執行這項操作的權限。",
+		"revision_conflict":        "內容已有其他變更，請重新載入比較。",
+		"invalid_input":            "輸入內容不符合限制。",
+		"future_publish_forbidden": "目前網站設定不允許直接發佈未來時間的文章，請改用「定時發佈」或調整為目前／過去的時間。",
+		"schedule_time_past":       "定時發佈時間必須晚於目前時間。",
+		"rate_limited":             "操作太頻繁，請稍後再試。",
+		"identity_unavailable":     "目前無法確認登入狀態，請保留文字後重試。",
+		"not_found":                "找不到這項內容。",
+		"member_restricted":        "這位成員正在禁言中，請先解除禁言再刪除。",
+	}[code]
 	if message == "" {
 		message = "目前無法完成操作，請稍後重試。"
 	}
@@ -820,7 +849,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		s.failure(w, r, err)
 		return
 	}
-	p.CommentsEnabled = security.GlobalCommentsEnabled
+	p.CommentsEnabled = security.GlobalCommentsEnabled && !p.IsPreview
 	if p.Entry != nil && security.CommentsPaused {
 		p.Entry.AllowComments = false
 	}
@@ -927,6 +956,10 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 	_, hasPrefsCookie := r.Cookie("hoshiki.preferences")
 	_, hasConsentCookie := r.Cookie("hoshiki.consent")
 	_, hasLangCookie := r.Cookie("hoshiki.translation")
+	if p.IsPreview {
+		p.CanEditEntry = false
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	if hasPrefsCookie == nil || hasConsentCookie == nil || hasLangCookie == nil || r.URL.Query().Has("lang") {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Add("Vary", "Cookie")
@@ -1448,7 +1481,7 @@ func (s *Server) adminEntries(w http.ResponseWriter, r *http.Request) {
 			if tallyErr != nil {
 				err = tallyErr
 			} else {
-				counts = adminEntryCounts{Active: got.Active, Published: got.Published, Draft: got.Draft, Trash: got.Trash}
+				counts = adminEntryCounts{Active: got.Active, Published: got.Published, Scheduled: got.Scheduled, Draft: got.Draft, Trash: got.Trash}
 			}
 		} else {
 			counts, err = adminEntryTally(list, options.Kind)
@@ -1478,7 +1511,7 @@ func adminEntrySort(value string) bool {
 // "active" is every status except the trash.
 func adminEntryStatus(status string) bool {
 	switch status {
-	case "", store.ListStatusActive, "published", "draft", "trash":
+	case "", store.ListStatusActive, "published", "scheduled", "draft", "trash":
 		return true
 	}
 	return false
@@ -1488,6 +1521,7 @@ func adminEntryStatus(status string) bool {
 type adminEntryCounts struct {
 	Active    int `json:"active"`
 	Published int `json:"published"`
+	Scheduled int `json:"scheduled"`
 	Draft     int `json:"draft"`
 	Trash     int `json:"trash"`
 }
@@ -1500,7 +1534,7 @@ func adminEntryTally(list func(store.ListOptions) ([]store.Entry, int, error), k
 	for _, item := range []struct {
 		status string
 		total  *int
-	}{{store.ListStatusActive, &counts.Active}, {"published", &counts.Published}, {"draft", &counts.Draft}, {"trash", &counts.Trash}} {
+	}{{store.ListStatusActive, &counts.Active}, {"published", &counts.Published}, {"scheduled", &counts.Scheduled}, {"draft", &counts.Draft}, {"trash", &counts.Trash}} {
 		_, total, err := list(store.ListOptions{Kind: kind, Status: item.status, Page: 1, Limit: 1})
 		if err != nil {
 			return adminEntryCounts{}, err
@@ -1677,13 +1711,20 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, r, err)
 			return
 		}
-		if !permitted(i, "media.manage") {
-			entry, readErr := s.db.Entry(r.Context(), r.PathValue("id"), false)
-			if readErr != nil {
-				s.failure(w, r, readErr)
+		if current.PublishedAt.After(time.Now().Add(time.Minute)) {
+			policy, pErr := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize)
+			if pErr != nil {
+				s.failure(w, r, pErr)
 				return
 			}
-			if err := s.checkMediaPermission(r.Context(), i, append(entry.MediaIDs, entry.CoverMediaID)); err != nil {
+			mode := store.NormalizeFuturePublishPolicy(policy.FuturePublishPolicy)
+			if mode == "disallow" || (mode == "admins_only" && !i.IsAdmin && !permitted(i, store.PermissionEntriesEditAll)) {
+				s.fail(w, r, http.StatusUnprocessableEntity, "future_publish_forbidden")
+				return
+			}
+		}
+		if !permitted(i, "media.manage") {
+			if err := s.checkMediaPermission(r.Context(), i, append(current.MediaIDs, current.CoverMediaID)); err != nil {
 				s.failure(w, r, err)
 				return
 			}
@@ -1691,6 +1732,49 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 		e, err = s.mutatePublicSearch(r.Context(), func() (store.Entry, error) {
 			return s.publishEntry(r.Context(), i.MemberID, r.PathValue("id"), in.Revision, r.Header.Get("Idempotency-Key"))
 		})
+	case "schedule":
+		schedRepo, ok := s.db.(store.ScheduledEntryRepository)
+		if !ok {
+			s.fail(w, r, http.StatusServiceUnavailable, "storage_unavailable")
+			return
+		}
+		current, readErr := s.db.Entry(r.Context(), r.PathValue("id"), false)
+		if readErr != nil {
+			s.failure(w, r, readErr)
+			return
+		}
+		if current.Status == "published" || current.Status == "trash" {
+			s.failure(w, r, store.ErrConflict)
+			return
+		}
+		if current.PublishedAt.IsZero() || !current.PublishedAt.After(time.Now()) {
+			s.fail(w, r, http.StatusUnprocessableEntity, "schedule_time_past")
+			return
+		}
+		if err := validateManagedPage(store.EntryInput{Kind: current.Kind, PageTemplate: current.PageTemplate, Taxonomies: current.Taxonomies}, true); err != nil {
+			s.failure(w, r, err)
+			return
+		}
+		if !permitted(i, "media.manage") {
+			if err := s.checkMediaPermission(r.Context(), i, append(current.MediaIDs, current.CoverMediaID)); err != nil {
+				s.failure(w, r, err)
+				return
+			}
+		}
+		if current.Revision == in.Revision {
+			for _, mediaID := range current.MediaIDs {
+				media, mErr := s.db.Media(r.Context(), mediaID)
+				if mErr != nil {
+					s.failure(w, r, mErr)
+					return
+				}
+				if vErr := s.verifyMedia(r.Context(), media); vErr != nil {
+					s.failure(w, r, vErr)
+					return
+				}
+			}
+		}
+		e, err = schedRepo.ScheduleEntry(r.Context(), i.MemberID, r.PathValue("id"), in.Revision, r.Header.Get("Idempotency-Key"))
 	case "restore-revision":
 		e, err = s.mutatePublicSearch(r.Context(), func() (store.Entry, error) {
 			return s.db.RestoreRevision(r.Context(), i.MemberID, r.PathValue("id"), in.RevisionID, in.Revision, r.Header.Get("Idempotency-Key"))

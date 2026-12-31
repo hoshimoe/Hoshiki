@@ -176,7 +176,7 @@ function entriesBackend(api, options = {}) {
       const sort = (query.get("sort") || "").trim();
       if (
         (kind && kind !== "post" && kind !== "page") ||
-        !["", "active", "published", "draft", "trash"].includes(status) ||
+        !["", "active", "published", "scheduled", "draft", "trash"].includes(status) ||
         !["", "pinned", "unpinned"].includes(pinned) ||
         !["", "default", "priority", "published_desc", "published_asc", "priority_desc", "updated_desc"].includes(sort)
       ) return failure(422, "invalid_input", "invalid_input");
@@ -244,7 +244,7 @@ function entriesBackend(api, options = {}) {
         result.authors = [...map.values()].sort((a, b) => b.count - a.count || a.display_name.localeCompare(b.display_name));
       }
       if (query.get("counts") === "1") {
-        result.counts = Object.fromEntries(["active", "published", "draft", "trash"].map((name) => [name, matching({ kind, status: name }).length]));
+        result.counts = Object.fromEntries(["active", "published", "scheduled", "draft", "trash"].map((name) => [name, matching({ kind, status: name }).length]));
       }
       return result;
     },
@@ -313,6 +313,12 @@ function entriesBackend(api, options = {}) {
         if (action === "publish") {
           if (!validManagedPage(item, true)) return failure(422, "「分類／板塊」頁面必須選擇一個分類。", "invalid_input");
           item.status = "published";
+        } else if (action === "schedule") {
+          if (item.status === "published" || item.status === "trash") return failure(409, "目前狀態無法定時發佈。", "revision_conflict");
+          if (!item.published_at || Date.parse(item.published_at) <= Date.now()) return failure(422, "定時發佈時間必須晚於目前時間。", "schedule_time_past");
+          if (!validManagedPage(item, true)) return failure(422, "「分類／板塊」頁面必須選擇一個分類。", "invalid_input");
+          item.status = "scheduled";
+          item.published_revision_id = "";
         } else if (action === "withdraw") { item.status = "draft"; item.published_revision_id = ""; }
         else if (action === "trash") { item.status = "trash"; item.published_revision_id = ""; }
         else if (action === "restore") { item.status = "draft"; item.published_revision_id = ""; }
@@ -332,6 +338,13 @@ function entriesBackend(api, options = {}) {
       const denied = guard(request, false);
       if (denied) return denied;
       return { items: db.categories.map((item) => ({ ...item })) };
+    },
+    taxonomies(request) {
+      const denied = guard(request, false);
+      if (denied) return denied;
+      const categories = db.categories.map((item) => ({ ...item }));
+      const tags = db.tags.map((item) => ({ ...item }));
+      return { items: [...categories, ...tags], categories, tags };
     },
     createCategory(request) {
       const denied = guard(request, true);
@@ -357,6 +370,13 @@ function entriesBackend(api, options = {}) {
       const escape = (value) => String(value || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       if (body.page_template) return { html: `<section class="page-template" data-page-template="${escape(body.page_template)}"><h1>${escape(body.title)}</h1></section>` };
       return { html: `<h1>${escape(body.title)}</h1><p>${escape(body.body)}</p>` };
+    },
+    previewSession(request) {
+      const denied = guard(request, true);
+      if (denied) return denied;
+      const token = nextID("prev");
+      const url = "/admin/preview/" + token;
+      return { id: token, url, embed_url: url + "?embed=1" };
     },
     plugins(request) {
       const denied = guard(request, false);
@@ -393,8 +413,10 @@ function entriesBackend(api, options = {}) {
   api.on("POST", "/api/v1/admin/entries/:id/:action", handlers.action);
   api.on("GET", "/api/v1/admin/categories", handlers.categories);
   api.on("POST", "/api/v1/admin/categories", handlers.createCategory);
+  api.on("GET", "/api/v1/admin/taxonomies", handlers.taxonomies);
   api.on("GET", "/api/v1/admin/page-templates", handlers.templates);
   api.on("POST", "/api/v1/admin/preview", handlers.preview);
+  api.on("POST", "/api/v1/admin/preview/session", handlers.previewSession);
   api.on("GET", "/api/v1/admin/plugins", handlers.plugins);
   api.on("GET", "/api/v1/admin/media", handlers.media);
   api.on("POST", "/api/v1/admin/media", handlers.upload);

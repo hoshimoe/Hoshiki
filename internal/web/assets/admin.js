@@ -44,6 +44,46 @@
     return node;
   }
 
+  const ICON_PATHS = {
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    compress: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/>',
+    "panel-right": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+    more: '<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+    "arrow-left": '<path d="M19 12H5m6-6-6 6 6 6"/>',
+    external: '<path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
+    columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    bold: '<path d="M6 4h8a4 4 0 0 1 0 8H6z"/><path d="M6 12h9a4 4 0 0 1 0 8H6z"/>',
+    italic: '<path d="M19 4h-9M14 20H5M15 4 9 20"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    "heading-1": '<path d="M4 12h8M4 18V6M12 18V6"/><path d="m17 10 3-2v10"/>',
+    "heading-2": '<path d="M4 12h8M4 18V6M12 18V6"/><path d="M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1"/>',
+    quote: '<path d="M3 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2H4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h4c0 1-1 4-5 5z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2h-4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h4c0 1-1 4-5 5z"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1" fill="currentColor" stroke="none"/>',
+    code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+  };
+
+  function icon(name, { size = "", className = "" } = {}) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const classes = ["hk-icon"];
+    if (size) classes.push("hk-icon--" + size);
+    if (className) classes.push(className);
+    svg.setAttribute("class", classes.join(" "));
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.innerHTML = ICON_PATHS[name] || "";
+    return svg;
+  }
+
   // Admin buttons always carry hk-btn classes so public theme rules never apply.
   function adminButton(label, onClick, { variant = "", size = "", title = "", ariaLabel = "", type = "button" } = {}) {
     const classes = ["hk-btn"];
@@ -106,7 +146,7 @@
     const region = document.querySelector("[data-admin-toasts]");
     if (!region || !message) return;
     const item = el("div", { class: "hk-toast hk-toast--" + tone, role: tone === "error" ? "alert" : undefined }, el("span", { class: "hk-toast__text" }, message));
-    const close = adminButton("×", () => item.remove(), { variant: "ghost", size: "icon", ariaLabel: "關閉通知" });
+    const close = adminButton(icon("close", { size: "sm" }), () => item.remove(), { variant: "ghost", size: "icon", ariaLabel: "關閉通知" });
     item.append(close);
     region.append(item);
     while (region.children.length > 4) region.firstElementChild.remove();
@@ -1159,6 +1199,7 @@
     isLeaving: () => leaving,
     sessionExpired: showSessionExpired,
     el,
+    icon,
     button: adminButton,
     setStatus,
     toast,

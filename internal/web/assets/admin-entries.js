@@ -11,7 +11,7 @@
   const one = (selector, root = document) => (root ? root.querySelector(selector) : null);
   const all = (selector, root = document) => (root ? [...root.querySelectorAll(selector)] : []);
   const INLINE_MIME = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-  const STATUS_LABELS = { published: "已發佈", draft: "草稿", trash: "垃圾桶" };
+  const STATUS_LABELS = { published: "已發佈", scheduled: "定時發佈", draft: "草稿", trash: "垃圾桶" };
   const KIND_WORD = { post: "文章", page: "頁面" };
   const BUILTIN_TEMPLATES = [
     ["builtin-home", "首頁"],
@@ -157,6 +157,87 @@
           }
           this.loaded = true;
           this.notify();
+          return this.list();
+        } finally {
+          this.loading = null;
+        }
+      })();
+      return this.loading;
+    },
+  };
+
+  const tags = {
+    items: new Map(),
+    loaded: false,
+    loading: null,
+    listeners: new Set(),
+    key(item) {
+      return String(item?.name || item?.slug || "").trim().toLowerCase();
+    },
+    list() {
+      return [...this.items.values()].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant"));
+    },
+    find(token) {
+      const clean = String(token || "").trim();
+      if (!clean) return null;
+      const lower = clean.toLowerCase();
+      if (this.items.has(lower)) return this.items.get(lower);
+      for (const item of this.items.values()) {
+        if (String(item.slug || "").toLowerCase() === lower || String(item.name || "").toLowerCase() === lower) return item;
+      }
+      return null;
+    },
+    merge(items = [], { counts = false } = {}) {
+      let changed = false;
+      for (const item of items || []) {
+        if (!item || item.kind !== "tag" || !item.name) continue;
+        const key = this.key(item);
+        if (!key) continue;
+        const existing = this.items.get(key);
+        const count = counts ? Number(item.count) || 0 : existing?.count;
+        if (!existing || (!existing.id && item.id) || existing.name !== item.name || existing.count !== count) {
+          this.items.set(key, {
+            id: item.id || existing?.id || "",
+            kind: "tag",
+            name: item.name,
+            slug: item.slug || existing?.slug || item.name,
+            count,
+          });
+          changed = true;
+        }
+      }
+      if (changed) this.notify();
+      return changed;
+    },
+    notify() {
+      const list = this.list();
+      for (const listener of this.listeners) {
+        try {
+          listener(list);
+        } catch {}
+      }
+    },
+    subscribe(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    },
+    async load(force = false) {
+      if (this.loaded && !force) return this.list();
+      if (this.loading) return this.loading;
+      this.loading = (async () => {
+        try {
+          const result = await api("/api/v1/admin/taxonomies");
+          if (Array.isArray(result?.categories)) {
+            categories.countsKnown = categories.countsKnown || result.categories.some((item) => item && item.count !== undefined);
+            categories.merge(result.categories, { counts: true });
+            categories.loaded = true;
+          }
+          const tagItems = Array.isArray(result?.tags) ? result.tags : Array.isArray(result?.items) ? result.items.filter((item) => item?.kind === "tag") : [];
+          this.merge(tagItems, { counts: true });
+          this.loaded = true;
+          this.notify();
+          return this.list();
+        } catch {
           return this.list();
         } finally {
           this.loading = null;
@@ -473,9 +554,14 @@
         }
         if (isPublicPublished(item)) {
           actions.append(el("a", { class: "hk-btn hk-btn--sm hk-btn--ghost", href: publicURL(item), target: "_blank", rel: "noopener" }, "檢視"));
+        } else if (status !== "trash") {
+          actions.append(el("a", { class: "hk-btn hk-btn--sm hk-btn--ghost", href: "/admin/preview/entry/" + encodeURIComponent(id), target: "_blank", rel: "noopener", title: "在新分頁預覽公開版" }, "預覽"));
         }
-        const updated = item.updated_at || item.published_at;
+        const updated = status === "scheduled" && item.published_at ? item.published_at : item.updated_at || item.published_at;
         const statusCell = el("td", { class: "hk-col-status", "data-label": "狀態" }, el("span", { class: "hk-badge", dataset: { status } }, STATUS_LABELS[status] || status));
+        if (status === "scheduled" && item.published_at) {
+          statusCell.append(" ", el("span", { class: "hk-cell-sub" }, A.formatDateTime(item.published_at)));
+        }
         if (hasUnpublishedChanges(item)) {
           statusCell.append(" ", el("span", { class: "hk-badge hk-badge--warn" }, "有未發佈修改"));
         }
@@ -516,6 +602,7 @@
       const messages = {
         active: `目前還沒有${word}。`,
         published: `還沒有已發佈的${word}。`,
+        scheduled: `目前沒有排程定時發佈的${word}。`,
         draft: `沒有${word}草稿。`,
         trash: "垃圾桶是空的。",
       };
@@ -593,7 +680,10 @@
         return;
       }
       if (generation !== state.generation) return;
-      if (data?.taxonomies) categories.merge(data.taxonomies);
+      if (data?.taxonomies) {
+        categories.merge(data.taxonomies);
+        tags.merge(data.taxonomies);
+      }
       const items = Array.isArray(data?.items) ? data.items : [];
       const total = data?.total ?? items.length;
       const pageSize = data?.page_size || Number(filterValues().limit) || 20;
@@ -732,7 +822,11 @@
     const owner = ownerID || memberID();
     const previewPanel = one("#editor-preview-panel", form);
     const previewContent = one("#preview-content", form);
+    const previewFrame = one("#preview-frame", form);
     const previewButton = one("#preview", form);
+    const previewOpenTab = one("#preview-open-tab", form);
+    const previewPublicMenu = one("#editor-preview-public", form);
+    const previewViewportGroup = one("[data-preview-viewports]", form);
     const previewStatus = one("#editor-preview-status", form);
     const panes = one("[data-editor-panes]", form);
     const sourcePane = one("[data-editor-source]", form);
@@ -743,11 +837,23 @@
     const headBand = one("[data-editor-head-band]", form);
     const langBar = one("[data-editor-lang-bar]", form);
     const sidePanel = one("#editor-side-panel", form);
+    const publishedDateInput = one("[data-published-date]", form);
+    const publishedTimeInput = one("[data-published-time]", form);
+    const publishedTzLabel = one("[data-published-tz]", form);
+    const publishedHint = one("[data-published-hint]", form);
+    const scheduleBarButton = one("#schedule", form);
+    const scheduleBox = one("[data-editor-schedule-box]", form);
+    const scheduleText = one("[data-editor-schedule-text]", form);
+    const scheduleSideButton = one("[data-editor-schedule-btn]", form);
+    const scheduleSideLabel = one("[data-editor-schedule-btn-label]", form);
+    const unscheduleSideButton = one("[data-editor-unschedule-btn]", form);
     const templateSelect = field("page_template");
     const templateHint = one("#page-template-hint", form);
     const pageCategorySelect = one("#editor-page-category", form);
     const pageCategoryWrap = one("[data-page-category-wrap]", form);
     const freeformCategoryWrap = one("[data-categories-freeform]", form);
+    const categoryPickerHost = one('[data-taxonomy-picker="category"]', form);
+    const tagPickerHost = one('[data-taxonomy-picker="tag"]', form);
     const categoryDialog = one("#editor-category-dialog", form);
     const categoryNameInput = categoryDialog ? one('[name="new_category_name"]', categoryDialog) : null;
     const categorySlugInput = categoryDialog ? one('[name="new_category_slug"]', categoryDialog) : null;
@@ -787,15 +893,18 @@
       form.dataset.sideCollapsed = sideCollapsed ? "true" : "false";
       if (sideToggle) {
         const visible = !sideCollapsed && !focusMode;
+        const sideTip = visible ? "隱藏右側文章設定" : "顯示右側文章設定";
         sideToggle.setAttribute("aria-pressed", String(visible));
-        sideToggle.title = visible ? "隱藏右側文章設定" : "顯示右側文章設定";
+        sideToggle.setAttribute("aria-label", sideTip);
+        sideToggle.title = sideTip;
       }
       if (focusMode) document.body.dataset.editorFocus = "true";
       else delete document.body.dataset.editorFocus;
       if (focusToggle) {
+        const focusTip = focusMode ? "收合專注寫作模式" : "展開專注寫作模式";
         focusToggle.setAttribute("aria-pressed", String(focusMode));
-        focusToggle.textContent = focusMode ? "退出專注" : "專注";
-        focusToggle.title = focusMode ? "退出專注寫作模式" : "切換專注寫作模式";
+        focusToggle.setAttribute("aria-label", focusTip);
+        focusToggle.title = focusTip;
       }
     }
 
@@ -816,8 +925,367 @@
     }
     let defaultPublishedAt = new Date().toISOString();
     let assignCreatedCategory = false;
+    let assignCreatedCategoryToFreeform = false;
     let categorySlugEdited = false;
+    let categoryPicker = null;
+    let tagPicker = null;
     const mediaByID = new Map();
+
+    function localTimezoneLabel() {
+      const offsetMin = -new Date().getTimezoneOffset();
+      const sign = offsetMin >= 0 ? "+" : "-";
+      const abs = Math.abs(offsetMin);
+      const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+      const mm = String(abs % 60).padStart(2, "0");
+      return `(UTC${sign}${hh}:${mm})`;
+    }
+    if (publishedTzLabel) publishedTzLabel.textContent = localTimezoneLabel();
+
+    function pad2(n) {
+      return String(n).padStart(2, "0");
+    }
+
+    function setPublishedDateTime(dateObj) {
+      const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+      const dateStr = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const timeStr = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      if (publishedDateInput) publishedDateInput.value = dateStr;
+      if (publishedTimeInput) publishedTimeInput.value = timeStr;
+      if (field("published_at")) field("published_at").value = `${dateStr}T${timeStr}`;
+      return d;
+    }
+
+    function readPublishedDate() {
+      const dateVal = String(publishedDateInput?.value || "").trim();
+      const timeVal = String(publishedTimeInput?.value || "").trim();
+      if (dateVal) {
+        const dm = dateVal.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (dm) {
+          const tm = timeVal.match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+          const hh = tm ? Number(tm[1]) : 0;
+          const mm = tm ? Number(tm[2]) : 0;
+          const ss = tm && tm[3] ? Number(tm[3]) : 0;
+          const parsed = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), hh, mm, ss, 0);
+          if (!Number.isNaN(parsed.getTime())) return parsed;
+        }
+      }
+      const raw = String(field("published_at")?.value || "").trim();
+      if (raw) {
+        const parsed = new Date(raw);
+        if (!Number.isNaN(parsed.getTime())) return parsed;
+      }
+      const fallback = new Date(defaultPublishedAt);
+      return Number.isNaN(fallback.getTime()) ? new Date() : fallback;
+    }
+
+    function syncHiddenPublishedAt() {
+      const dateVal = String(publishedDateInput?.value || "").trim();
+      const timeVal = String(publishedTimeInput?.value || "").trim() || "00:00";
+      if (field("published_at")) {
+        field("published_at").value = dateVal ? `${dateVal}T${timeVal}` : "";
+      }
+    }
+
+    function configuredFuturePublishPolicy() {
+      const raw = String(A.readingPolicy?.current?.future_publish_policy || document.body?.dataset?.futurePublishPolicy || "allow").trim();
+      return raw === "admins_only" || raw === "disallow" ? raw : "allow";
+    }
+
+    function canImmediatePublishFuture() {
+      const policy = configuredFuturePublishPolicy();
+      if (policy === "disallow") return false;
+      if (policy === "admins_only") return A.can("entries.edit_all");
+      return true;
+    }
+
+    function createTaxonomyPicker({ host, backingField, store, kind, placeholder, emptyText, maxVisiblePool = 16 }) {
+      if (!host || !backingField) return null;
+      let selectedNames = [];
+      let query = "";
+      let menuOpen = false;
+      let activeIndex = 0;
+      let poolExpanded = false;
+
+      const box = el("div", { class: "hk-tax-picker__box" });
+      const input = el("input", {
+        type: "text",
+        class: "hk-tax-picker__input",
+        placeholder,
+        autocomplete: "off",
+        "aria-autocomplete": "list",
+        "aria-label": kind === "category" ? "搜尋或新增分類" : "搜尋或新增標籤",
+      });
+      const menu = el("div", { class: "hk-tax-picker__menu", role: "listbox", hidden: true });
+      const control = el("div", { class: "hk-tax-picker__control" }, box, menu);
+      const pool = el("div", { class: "hk-tax-picker__pool" });
+      host.replaceChildren(control, pool);
+
+      function parseNames(raw) {
+        return [...new Set(String(raw || "").split(/[,，、]/).map((v) => v.trim()).filter(Boolean))];
+      }
+
+      function hasSelected(name) {
+        const lower = String(name || "").trim().toLowerCase();
+        return selectedNames.some((item) => item.toLowerCase() === lower);
+      }
+
+      function commitToBacking(notifyChange = true) {
+        backingField.value = selectedNames.join(", ");
+        renderChips();
+        renderPool();
+        renderMenu();
+        if (notifyChange) changed();
+      }
+
+      function addTerm(rawName) {
+        const parts = parseNames(rawName);
+        if (!parts.length) return false;
+        let added = false;
+        for (const part of parts) {
+          if (hasSelected(part)) continue;
+          const match = store.find(part);
+          selectedNames.push(match ? match.name : part);
+          added = true;
+        }
+        query = "";
+        input.value = "";
+        activeIndex = 0;
+        if (added) commitToBacking(true);
+        else renderMenu();
+        return added;
+      }
+
+      function removeTerm(name) {
+        const lower = String(name || "").trim().toLowerCase();
+        const next = selectedNames.filter((item) => item.toLowerCase() !== lower);
+        if (next.length === selectedNames.length) return;
+        selectedNames = next;
+        commitToBacking(true);
+      }
+
+      function toggleTerm(name) {
+        if (hasSelected(name)) removeTerm(name);
+        else addTerm(name);
+      }
+
+      function buildSuggestions() {
+        const q = query.trim();
+        const lower = q.toLowerCase();
+        const allItems = store.list();
+        const matches = allItems
+          .filter((item) => {
+            if (hasSelected(item.name)) return false;
+            if (!lower) return true;
+            return String(item.name || "").toLowerCase().includes(lower) || String(item.slug || "").toLowerCase().includes(lower);
+          })
+          .sort((a, b) => {
+            if (lower) {
+              const aPrefix = String(a.name || "").toLowerCase().startsWith(lower) ? 0 : 1;
+              const bPrefix = String(b.name || "").toLowerCase().startsWith(lower) ? 0 : 1;
+              if (aPrefix !== bPrefix) return aPrefix - bPrefix;
+            }
+            return (Number(b.count) || 0) - (Number(a.count) || 0) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant");
+          })
+          .slice(0, 12);
+        const options = matches.map((item) => ({ type: "existing", name: item.name, count: item.count }));
+        const exactMatch = q && (hasSelected(q) || allItems.some((item) => String(item.name || "").toLowerCase() === lower));
+        if (q && !exactMatch) {
+          options.push({ type: "create", name: q });
+        }
+        return options;
+      }
+
+      function renderChips() {
+        const chips = selectedNames.map((name) => {
+          const removeBtn = el("button", {
+            type: "button",
+            class: "hk-tax-chip__remove",
+            "aria-label": `移除${kind === "category" ? "分類" : "標籤"}「${name}」`,
+            title: "移除",
+          }, A.icon("close", { size: "xs" }));
+          removeBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            removeTerm(name);
+            input.focus({ preventScroll: true });
+          });
+          return el("span", { class: "hk-tax-chip" }, el("span", { class: "hk-tax-chip__label" }, name), removeBtn);
+        });
+        box.replaceChildren(...chips, input);
+      }
+
+      function renderMenu() {
+        const options = buildSuggestions();
+        if (!menuOpen || !options.length) {
+          menu.hidden = true;
+          menu.replaceChildren();
+          return;
+        }
+        if (activeIndex >= options.length) activeIndex = 0;
+        menu.hidden = false;
+        menu.replaceChildren(
+          ...options.map((opt, idx) => {
+            const btn = el(
+              "button",
+              {
+                type: "button",
+                role: "option",
+                class: "hk-tax-picker__option" + (opt.type === "create" ? " hk-tax-picker__option--create" : ""),
+                dataset: { active: idx === activeIndex ? "true" : "false" },
+              },
+              el("span", {}, opt.type === "create" ? `新增「${opt.name}」` : opt.name),
+              opt.type === "existing" && opt.count ? el("span", { class: "hk-tax-picker__option-count" }, String(opt.count)) : null,
+            );
+            btn.addEventListener("mousedown", (event) => {
+              event.preventDefault();
+              addTerm(opt.name);
+              menuOpen = true;
+              renderMenu();
+              input.focus({ preventScroll: true });
+            });
+            return btn;
+          }),
+        );
+      }
+
+      function renderPool() {
+        const allItems = store.list();
+        if (!allItems.length) {
+          pool.replaceChildren(el("p", { class: "hk-tax-picker__empty" }, emptyText));
+          return;
+        }
+        const limit = poolExpanded || allItems.length <= maxVisiblePool ? allItems.length : maxVisiblePool;
+        const visible = allItems.slice(0, limit);
+        const nodes = visible.map((item) => {
+          const pressed = hasSelected(item.name);
+          const chip = el(
+            "button",
+            {
+              type: "button",
+              class: "hk-tax-pool-chip",
+              "aria-pressed": pressed ? "true" : "false",
+              title: pressed ? `取消選取「${item.name}」` : `選取「${item.name}」`,
+            },
+            el("span", {}, item.name),
+            item.count ? el("span", { class: "hk-tax-pool-chip__count" }, String(item.count)) : null,
+          );
+          chip.addEventListener("click", () => toggleTerm(item.name));
+          return chip;
+        });
+        if (allItems.length > maxVisiblePool) {
+          const toggleMore = el(
+            "button",
+            { type: "button", class: "hk-chip-btn" },
+            poolExpanded ? "收合" : `顯示全部 ${allItems.length} 個`,
+          );
+          toggleMore.addEventListener("click", () => {
+            poolExpanded = !poolExpanded;
+            renderPool();
+          });
+          nodes.push(toggleMore);
+        }
+        pool.replaceChildren(...nodes);
+      }
+
+      box.addEventListener("click", () => input.focus({ preventScroll: true }));
+      input.addEventListener("focus", () => {
+        menuOpen = true;
+        activeIndex = 0;
+        renderMenu();
+      });
+      input.addEventListener("blur", () => {
+        setTimeout(() => {
+          if (!control.contains(document.activeElement)) {
+            if (query.trim()) addTerm(query);
+            menuOpen = false;
+            renderMenu();
+          }
+        }, 120);
+      });
+      input.addEventListener("input", () => {
+        query = input.value;
+        if (/[,，、]/.test(query)) {
+          addTerm(query);
+          menuOpen = true;
+          renderMenu();
+          return;
+        }
+        menuOpen = true;
+        activeIndex = 0;
+        renderMenu();
+      });
+      input.addEventListener("keydown", (event) => {
+        const options = buildSuggestions();
+        if (event.key === "ArrowDown" && options.length) {
+          event.preventDefault();
+          menuOpen = true;
+          activeIndex = (activeIndex + 1) % options.length;
+          renderMenu();
+          return;
+        }
+        if (event.key === "ArrowUp" && options.length) {
+          event.preventDefault();
+          menuOpen = true;
+          activeIndex = (activeIndex - 1 + options.length) % options.length;
+          renderMenu();
+          return;
+        }
+        if (event.key === "Escape") {
+          menuOpen = false;
+          renderMenu();
+          return;
+        }
+        if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (menuOpen && options[activeIndex]) {
+            addTerm(options[activeIndex].name);
+          } else if (query.trim()) {
+            addTerm(query);
+          }
+          renderMenu();
+          return;
+        }
+        if (event.key === "Backspace" && !input.value && selectedNames.length) {
+          event.preventDefault();
+          removeTerm(selectedNames[selectedNames.length - 1]);
+        }
+      });
+
+      return {
+        syncFromBacking() {
+          selectedNames = parseNames(backingField.value);
+          query = "";
+          input.value = "";
+          renderChips();
+          renderPool();
+          renderMenu();
+        },
+        add: addTerm,
+        refresh() {
+          renderPool();
+          renderMenu();
+        },
+      };
+    }
+
+    categoryPicker = createTaxonomyPicker({
+      host: categoryPickerHost,
+      backingField: field("categories"),
+      store: categories,
+      kind: "category",
+      placeholder: "點選下方或輸入分類…",
+      emptyText: "目前還沒有分類，可直接輸入或點擊「新增分類」。",
+      maxVisiblePool: 20,
+    });
+    tagPicker = createTaxonomyPicker({
+      host: tagPickerHost,
+      backingField: field("tags"),
+      store: tags,
+      kind: "tag",
+      placeholder: "輸入搜尋或新增標籤…",
+      emptyText: "目前還沒有已使用的標籤，輸入後按 Enter 新增。",
+      maxVisiblePool: 16,
+    });
 
     function setDirtyFlag(value) {
       dirty = !!value;
@@ -884,6 +1352,7 @@
         const options = [["", emptyLabel], ...list.map((item) => [categories.key(item), item.name])];
         fillSelect(pageCategorySelect, options, selected);
       }
+      categoryPicker?.refresh();
       syncEditorUI();
     }
 
@@ -1064,7 +1533,9 @@
       const terms = (fieldName, kind) => {
         const names = [...new Set(field(fieldName).value.split(/[,，、]/).map((value) => value.trim()).filter(Boolean))];
         return names.map((name) => {
-          const existing = entry?.taxonomies?.find((term) => term.kind === kind && term.name === name) || (kind === "category" ? categories.find(name) : null);
+          const existing =
+            entry?.taxonomies?.find((term) => term.kind === kind && term.name === name) ||
+            (kind === "category" ? categories.find(name) : tags.find(name));
           return existing ? stripTerm(existing) : { kind, name, slug: name };
         });
       };
@@ -1100,7 +1571,7 @@
         ...(translations.length ? { translations } : {}),
         format: bodyFormat(),
         visibility: field("visibility").value,
-        published_at: field("published_at").value ? new Date(field("published_at").value).toISOString() : defaultPublishedAt,
+        published_at: readPublishedDate().toISOString(),
         allow_comments: field("allow_comments").checked,
         allow_feed: field("allow_feed").checked,
         pinned: Number(field("pinned").value) || 0,
@@ -1112,10 +1583,10 @@
       };
     }
 
-    // Cached category records carry a UI-only count; the API never needs it.
+    // Cached taxonomy records carry a UI-only count; the API never needs it.
     function stripTerm(term) {
       const copy = { ...term };
-      if (categories.items.get(categories.key(term)) === term) delete copy.count;
+      delete copy.count;
       return copy;
     }
 
@@ -1156,18 +1627,21 @@
       if (data && data.cover_media_id === undefined && field("cover_media_id")) field("cover_media_id").value = "";
       for (const name of ["allow_comments", "allow_feed"]) field(name).checked = data ? !!data[name] : true;
       categories.merge(data?.taxonomies || []);
+      tags.merge(data?.taxonomies || []);
       const categoryItems = (data?.taxonomies || []).filter((item) => item.kind === "category");
       field("categories").value = categoryItems.map((item) => item.name).join(", ");
       if (pageCategorySelect) pageCategorySelect.value = categoryItems[0] ? categories.key(categoryItems[0]) : "";
       updateCharCount(field("body"));
       field("tags").value = (data?.taxonomies || []).filter((item) => item.kind === "tag").map((item) => item.name).join(", ");
+      categoryPicker?.syncFromBacking();
+      tagPicker?.syncFromBacking();
       updateCoverPreview();
       syncFormatTools();
       selectPageTemplate(data?.page_template);
       const time = data?.published_at ? new Date(data.published_at) : new Date();
       if (!Number.isNaN(time.getTime())) {
         defaultPublishedAt = time.toISOString();
-        field("published_at").value = new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        setPublishedDateTime(time);
       }
     }
 
@@ -1233,16 +1707,54 @@
       const unpublished = statusValue === "published" && hasUnpublishedChanges(entry);
       const stateBadge = one("#editor-state-badge", form);
       if (stateBadge) {
-        const labels = { new: "未保存新稿", draft: "草稿", published: "已發佈", trash: "垃圾桶" };
+        const labels = { new: "未保存新稿", draft: "草稿", scheduled: "定時發佈", published: "已發佈", trash: "垃圾桶" };
         stateBadge.dataset.entryState = statusValue;
         if (unpublished) stateBadge.dataset.unpublished = "true";
         else delete stateBadge.dataset.unpublished;
-        stateBadge.textContent = unpublished ? "已發佈 · 有未發佈修改" : (labels[statusValue] || statusValue);
+        stateBadge.textContent = unpublished
+          ? "已發佈 · 有未發佈修改"
+          : statusValue === "scheduled" && entry?.published_at
+            ? "定時發佈 · " + A.formatDateTime(entry.published_at)
+            : (labels[statusValue] || statusValue);
       }
       const heading = one("#editor-current-title", form);
       if (heading) heading.textContent = titleValue || (isPage ? "未命名頁面" : "未命名文章");
 
       const canPublish = A.can("entries.publish");
+      const chosenDate = readPublishedDate();
+      const chosenIsFuture = !!chosenDate && chosenDate.getTime() > Date.now() + 30000;
+      const futureAllowed = canImmediatePublishFuture();
+      if (publishedHint) {
+        publishedHint.textContent = futureAllowed
+          ? "決定排序與顯示時間，可自由設定過去或未來的日期與時刻；若要到點自動公開，請使用「定時發佈」。"
+          : "目前網站設定不允許立即發佈未來時間；若設定未來時間，請使用「定時發佈」於指定時間自動公開。";
+      }
+      const canScheduleState = canPublish && statusValue !== "published" && statusValue !== "trash";
+      const scheduleLabelText = statusValue === "scheduled" ? "更新排程" : "定時發佈";
+      if (scheduleBarButton) {
+        const showBarSchedule = canScheduleState && (statusValue === "scheduled" || chosenIsFuture);
+        scheduleBarButton.hidden = !showBarSchedule;
+        scheduleBarButton.disabled = !canScheduleState;
+        const barLabel = one("[data-schedule-label]", scheduleBarButton);
+        if (barLabel) barLabel.textContent = scheduleLabelText;
+      }
+      if (scheduleBox) {
+        scheduleBox.hidden = !canScheduleState;
+        scheduleBox.dataset.scheduled = statusValue === "scheduled" ? "true" : "false";
+        if (scheduleText) {
+          if (statusValue === "scheduled" && entry?.published_at) {
+            scheduleText.textContent = "已排程於 " + A.formatDateTime(entry.published_at) + " 自動公開。";
+          } else if (chosenIsFuture) {
+            scheduleText.textContent = "已選擇未來時間（" + A.formatDateTime(chosenDate) + "），可點擊定時發佈於到點時自動公開。";
+          } else {
+            scheduleText.textContent = "選擇晚於目前的未來日期與時刻後，即可排程自動公開。";
+          }
+        }
+        if (scheduleSideLabel) scheduleSideLabel.textContent = scheduleLabelText;
+        if (scheduleSideButton) scheduleSideButton.disabled = !canScheduleState;
+        if (unscheduleSideButton) unscheduleSideButton.hidden = statusValue !== "scheduled";
+      }
+
       const publishButton = one("#publish", form);
       if (publishButton) {
         if (!canPublish) {
@@ -1254,13 +1766,16 @@
         } else {
           publishButton.hidden = false;
           publishButton.disabled = false;
-          publishButton.textContent = statusValue === "published" ? "更新公開版本" : isPage ? "發佈頁面" : "發佈文章";
+          const pubText = statusValue === "published" ? "更新公開版本" : statusValue === "scheduled" ? "立即發佈" : isPage ? "發佈頁面" : "發佈文章";
+          publishButton.textContent = pubText;
+          publishButton.title = pubText + " (Ctrl+Enter)";
         }
       }
       const withdrawButton = one("#withdraw", form);
       if (withdrawButton) {
-        withdrawButton.hidden = !(canPublish && statusValue === "published");
+        withdrawButton.hidden = !(canPublish && (statusValue === "published" || statusValue === "scheduled"));
         withdrawButton.disabled = !canPublish;
+        withdrawButton.textContent = statusValue === "scheduled" ? "取消排程" : "撤下";
       }
       const trashButton = one("#trash", form);
       if (trashButton) {
@@ -1291,7 +1806,9 @@
 
       const saveButton = one("#editor-save", form);
       if (saveButton) {
-        saveButton.textContent = statusValue === "published" ? "保存工作稿" : "保存草稿";
+        const saveLabel = statusValue === "published" ? "保存工作稿" : "保存草稿";
+        saveButton.textContent = saveLabel;
+        saveButton.title = saveLabel + " (Ctrl+S)";
         saveButton.dataset.saving = saving ? "true" : "false";
         if (saving) saveButton.setAttribute("aria-busy", "true");
         else saveButton.removeAttribute("aria-busy");
@@ -1656,6 +2173,10 @@
           const wasNew = !request.id;
           entry = saved;
           pending = null;
+          if (Array.isArray(saved?.taxonomies)) {
+            categories.merge(saved.taxonomies);
+            tags.merge(saved.taxonomies);
+          }
           if (!request.payload.slug && saved?.slug && field("slug") && !field("slug").value.trim()) {
             field("slug").value = saved.slug;
             request.payload.slug = saved.slug;
@@ -1777,12 +2298,12 @@
         const ok = await saving;
         if (!ok) return;
       }
-      if (!entry && name !== "publish") {
+      if (!entry && name !== "publish" && name !== "schedule") {
         status("請先保存文章。", "error");
         return;
       }
       const isPage = field("kind")?.value === "page";
-      if (name === "publish" && isPage && templateSelect?.value === "builtin-section") {
+      if ((name === "publish" || name === "schedule") && isPage && templateSelect?.value === "builtin-section") {
         const hasCategory = pageCategorySelect ? !!pageCategorySelect.value : values().taxonomies.some((term) => term.kind === "category");
         if (!hasCategory) {
           openAncestorDetails(pageCategorySelect);
@@ -1791,13 +2312,25 @@
           return;
         }
       }
+      const targetTime = readPublishedDate();
+      if (name === "schedule" && (!targetTime || targetTime.getTime() <= Date.now())) {
+        openAncestorDetails(publishedDateInput);
+        status("定時發佈時間必須晚於目前時間。", "error");
+        publishedDateInput?.focus();
+        return;
+      }
       const label = {
-        publish: entry?.status === "published" ? "更新公開版本" : isPage ? "發佈頁面" : "發佈文章",
-        withdraw: isPage ? "撤下頁面" : "撤下文章",
+        publish: entry?.status === "published" ? "更新公開版本" : entry?.status === "scheduled" ? "立即發佈" : isPage ? "發佈頁面" : "發佈文章",
+        schedule: entry?.status === "scheduled" ? "更新排程時間" : "定時發佈",
+        withdraw: entry?.status === "scheduled" ? "取消排程（轉為草稿）" : isPage ? "撤下頁面" : "撤下文章",
         trash: "移至垃圾桶",
         restore: isPage ? "還原頁面" : "還原文章",
         "restore-revision": "還原選取的修訂",
       }[name];
+      const confirmMessage =
+        name === "schedule"
+          ? `確認${label}？內容將於 ${A.formatDateTime(targetTime)} 自動公開。`
+          : "確認" + label + "？";
       // Taking an entry out of the trash only brings it back as a draft, so it
       // runs at once; every other action changes what readers see or replaces
       // the working copy.
@@ -1805,7 +2338,7 @@
         name !== "restore" &&
         !(await A.confirm({
           title: label,
-          message: "確認" + label + "？",
+          message: confirmMessage,
           confirmLabel: label,
           cancelLabel: "取消",
           tone: name === "trash" || name === "withdraw" ? "danger" : "default",
@@ -2070,17 +2603,18 @@
       target.dataset.markdownToolbar = "ready";
       const toolbar = el("div", { class: "markdown-toolbar hk-md-toolbar", role: "toolbar", "aria-label": "文字格式" });
       const actions = [
-        ["粗體", () => wrapSelection(target, "**", "**", "粗體文字"), "Ctrl+B"],
-        ["斜體", () => wrapSelection(target, "*", "*", "斜體文字"), "Ctrl+I"],
-        ["連結", () => wrapSelection(target, "[", "](https://)", "連結文字"), "Ctrl+K"],
-        ["標題", () => formatLines(target, "# ", /^#{1,6}\s+/)],
-        ["副標題", () => formatLines(target, "## ", /^#{1,6}\s+/)],
-        ["引用", () => formatLines(target, "> ", /^>\s+/)],
-        ["清單", () => formatLines(target, "- ", /^[-*+]\s+/)],
-        ["程式碼", () => insertCodeBlock(target)],
+        ["粗體", "bold", () => wrapSelection(target, "**", "**", "粗體文字"), "Ctrl+B"],
+        ["斜體", "italic", () => wrapSelection(target, "*", "*", "斜體文字"), "Ctrl+I"],
+        ["連結", "link", () => wrapSelection(target, "[", "](https://)", "連結文字"), "Ctrl+K"],
+        ["標題", "heading-1", () => formatLines(target, "# ", /^#{1,6}\s+/)],
+        ["副標題", "heading-2", () => formatLines(target, "## ", /^#{1,6}\s+/)],
+        ["引用", "quote", () => formatLines(target, "> ", /^>\s+/)],
+        ["清單", "list", () => formatLines(target, "- ", /^[-*+]\s+/)],
+        ["程式碼", "code", () => insertCodeBlock(target)],
       ];
-      for (const [label, run, shortcut] of actions) {
-        const node = A.button(label, run, { size: "sm", title: shortcut ? `${label} (${shortcut})` : label });
+      for (const [label, iconName, run, shortcut] of actions) {
+        const node = A.button("", run, { size: "sm", title: shortcut ? `${label} (${shortcut})` : label, ariaLabel: label });
+        node.replaceChildren(A.icon(iconName), el("span", { class: "hk-sr" }, label));
         node.dataset.markdownAction = "";
         toolbar.append(node);
       }
@@ -2097,7 +2631,8 @@
         event.target.value = "";
         if (selected.length) await uploadAndInsertFiles(selected, { imagesOnly: true });
       });
-      const imageBtn = A.button("圖片", () => quickFileInput.click(), { size: "sm", title: "上傳圖片到游標位置（也支援直接貼上或拖放圖片）" });
+      const imageBtn = A.button("", () => quickFileInput.click(), { size: "sm", title: "上傳圖片到游標位置（也支援直接貼上或拖放圖片）", ariaLabel: "圖片" });
+      imageBtn.replaceChildren(A.icon("image"), el("span", { class: "hk-sr" }, "圖片"));
       imageBtn.dataset.requires = "media.manage";
       imageBtn.dataset.editorUploadImage = "";
       toolbar.append(imageBtn, quickFileInput);
@@ -2282,6 +2817,12 @@
     function resetPreview() {
       previewGeneration++;
       clearTimeout(previewTimer);
+      previewAbort?.abort();
+      if (previewFrame) {
+        previewFrame.hidden = true;
+        previewFrame.removeAttribute("src");
+        previewFrame.dataset.loadedUrl = "";
+      }
       if (previewContent) {
         previewContent.hidden = true;
         previewContent.replaceChildren();
@@ -2308,7 +2849,7 @@
       if (mode === "write") {
         previewGeneration++;
         if (previewButton) previewButton.disabled = false;
-      } else if (previous === "write" || previewContent?.hidden) renderPreview();
+      } else if (previous === "write" || (previewFrame?.hidden && previewContent?.hidden)) renderPreview();
     }
 
     function readOnlyPreview(html) {
@@ -2327,9 +2868,77 @@
       return template.content;
     }
 
+    function buildPreviewPayload() {
+      const current = values();
+      return {
+        id: entry?.id || "",
+        kind: current.kind,
+        slug: current.slug,
+        language: current.language || "",
+        active_lang: activeLangTab || "",
+        title: current.title,
+        body: current.body,
+        format: current.format,
+        excerpt: current.excerpt,
+        translations: current.translations || [],
+        published_at: current.published_at,
+        pinned: current.pinned,
+        priority: current.priority,
+        allow_comments: current.allow_comments,
+        page_template: current.kind === "page" ? current.page_template || "" : "",
+        cover_media_id: current.cover_media_id || "",
+        taxonomies: current.taxonomies,
+      };
+    }
+
+    function stylesSignature(doc) {
+      return [...doc.querySelectorAll('head link[rel="stylesheet"]')].map((n) => n.getAttribute("href") || "").join("|");
+    }
+
+    async function updatePreviewFrame(embedURL, signal, generation) {
+      if (!previewFrame) return false;
+      const alreadyLoaded = !!previewFrame.dataset.loadedUrl && previewFrame.contentDocument?.querySelector("#main");
+      if (alreadyLoaded && typeof DOMParser === "function") {
+        try {
+          const resp = await fetch(embedURL, { credentials: "same-origin", signal });
+          if (generation !== previewGeneration) return true;
+          if (resp.ok) {
+            const html = await resp.text();
+            if (generation !== previewGeneration) return true;
+            const parsed = new DOMParser().parseFromString(html, "text/html");
+            const curDoc = previewFrame.contentDocument;
+            const curMain = curDoc?.querySelector("#main");
+            const nextMain = parsed.querySelector("#main");
+            if (curDoc && curMain && nextMain && stylesSignature(curDoc) === stylesSignature(parsed)) {
+              const scroller = curDoc.scrollingElement || curDoc.documentElement;
+              const prevTop = scroller ? scroller.scrollTop : 0;
+              curDoc.title = parsed.title;
+              curDoc.body.className = parsed.body.className;
+              curMain.replaceWith(curDoc.importNode(nextMain, true));
+              if (scroller) scroller.scrollTop = prevTop;
+              try {
+                previewFrame.contentWindow?.initializeCodeCopy?.(curDoc.querySelector("#main"));
+              } catch {}
+              previewFrame.dataset.loadedUrl = embedURL;
+              previewFrame.hidden = false;
+              if (previewContent) previewContent.hidden = true;
+              return true;
+            }
+          }
+        } catch (err) {
+          if (err?.name === "AbortError") throw err;
+        }
+      }
+      previewFrame.dataset.loadedUrl = embedURL;
+      previewFrame.hidden = false;
+      if (previewContent) previewContent.hidden = true;
+      previewFrame.src = embedURL;
+      return true;
+    }
+
     let previewAbort = null;
     async function renderPreview() {
-      if (!previewContent) return;
+      if (!previewFrame && !previewContent) return;
       clearTimeout(previewTimer);
       previewAbort?.abort();
       const controller = new AbortController();
@@ -2337,39 +2946,60 @@
       const generation = ++previewGeneration;
       const edit = editGeneration;
       if (previewButton) previewButton.disabled = true;
-      A.setStatus(previewStatus, "正在產生預覽…", "loading");
+      A.setStatus(previewStatus, "正在產生公開版預覽…", "loading");
       try {
-        const current = values();
-        const previewTitle = field("title")?.value || current.title;
-        const previewExcerpt = field("excerpt")?.value || current.excerpt;
-        const previewBody = field("body")?.value ?? current.body;
-        const result = await api("/api/v1/admin/preview", {
-          method: "POST",
-          signal: controller.signal,
-          body: {
-            body: previewBody,
-            format: current.format,
-            kind: current.kind,
-            title: previewTitle,
-            excerpt: previewExcerpt,
-            slug: current.slug,
-            taxonomies: current.taxonomies,
-            page_template: current.kind === "page" ? current.page_template || "" : "",
-            cover_media_id: current.cover_media_id || "",
-          },
-        });
-        if (generation !== previewGeneration) return;
-        previewContent.replaceChildren(readOnlyPreview(result?.html));
-        previewContent.classList.toggle("prose", !previewContent.querySelector("[data-page-template]"));
-        previewContent.hidden = false;
-        try {
-          optional("initializeCodeCopy")?.(previewContent);
-          optional("handleFriendImageErrors")?.();
-        } catch {}
+        const payload = buildPreviewPayload();
+        let usedRealPreview = false;
+        if (previewFrame) {
+          try {
+            const session = await api("/api/v1/admin/preview/session", {
+              method: "POST",
+              signal: controller.signal,
+              body: payload,
+            });
+            if (generation !== previewGeneration) return;
+            if (session?.embed_url) {
+              await updatePreviewFrame(session.embed_url, controller.signal, generation);
+              if (generation !== previewGeneration) return;
+              usedRealPreview = true;
+            }
+          } catch (sessionError) {
+            if (sessionError?.name === "AbortError") return;
+            if (sessionError?.status !== 404) throw sessionError;
+          }
+        }
+        if (!usedRealPreview && previewContent) {
+          const current = values();
+          const previewTitle = field("title")?.value || current.title;
+          const previewExcerpt = field("excerpt")?.value || current.excerpt;
+          const previewBody = field("body")?.value ?? current.body;
+          const result = await api("/api/v1/admin/preview", {
+            method: "POST",
+            signal: controller.signal,
+            body: {
+              body: previewBody,
+              format: current.format,
+              kind: current.kind,
+              title: previewTitle,
+              excerpt: previewExcerpt,
+              slug: current.slug,
+              taxonomies: current.taxonomies,
+              page_template: current.kind === "page" ? current.page_template || "" : "",
+              cover_media_id: current.cover_media_id || "",
+            },
+          });
+          if (generation !== previewGeneration) return;
+          if (previewFrame) previewFrame.hidden = true;
+          previewContent.replaceChildren(readOnlyPreview(result?.html));
+          previewContent.classList.toggle("prose", !previewContent.querySelector("[data-page-template]"));
+          previewContent.hidden = false;
+          try {
+            optional("initializeCodeCopy")?.(previewContent);
+            optional("handleFriendImageErrors")?.();
+            optional("enhanceImages")?.();
+          } catch {}
+        }
         A.setStatus(previewStatus, edit === editGeneration ? "" : "內容已變更，可更新預覽。", edit === editGeneration ? "" : "dirty");
-        try {
-          optional("enhanceImages")?.();
-        } catch {}
       } catch (error) {
         if (error?.name === "AbortError") return;
         if (generation === previewGeneration) A.setStatus(previewStatus, errorText(error), "error");
@@ -2379,13 +3009,37 @@
       }
     }
 
+    async function openFullPublicPreview() {
+      if (!opened) return;
+      const popup = window.open("", "_blank");
+      try {
+        const session = await api("/api/v1/admin/preview/session", {
+          method: "POST",
+          body: buildPreviewPayload(),
+        });
+        if (!session?.url) {
+          popup?.close();
+          A.toast("無法產生公開版預覽。", "error");
+          return;
+        }
+        if (popup) {
+          popup.location.href = session.url;
+        } else {
+          A.toast("瀏覽器封鎖了新分頁，請允許彈出視窗後重試。", "warning");
+        }
+      } catch (error) {
+        popup?.close();
+        A.toast("無法產生公開版預覽：" + errorText(error), "error");
+      }
+    }
+
     // Proportional scroll sync between editor textarea and preview in split mode.
     (() => {
       const editorField = field("body");
-      if (!editorField || !previewContent) return;
+      if (!editorField) return;
       let syncing = false;
       const syncScroll = (from, to) => {
-        if (mode !== "split" || syncing) return;
+        if (mode !== "split" || syncing || !to) return;
         const maxFrom = from.scrollHeight - from.clientHeight;
         const maxTo = to.scrollHeight - to.clientHeight;
         if (maxFrom <= 0 || maxTo <= 0) return;
@@ -2393,8 +3047,19 @@
         to.scrollTop = (from.scrollTop / maxFrom) * maxTo;
         requestAnimationFrame(() => { syncing = false; });
       };
-      editorField.addEventListener("scroll", () => syncScroll(editorField, previewContent), { passive: true });
-      previewContent.addEventListener("scroll", () => syncScroll(previewContent, editorField), { passive: true });
+      editorField.addEventListener(
+        "scroll",
+        () => {
+          if (previewFrame && !previewFrame.hidden) {
+            const scroller = previewFrame.contentDocument?.scrollingElement || previewFrame.contentDocument?.documentElement;
+            if (scroller) syncScroll(editorField, scroller);
+          } else if (previewContent && !previewContent.hidden) {
+            syncScroll(editorField, previewContent);
+          }
+        },
+        { passive: true },
+      );
+      previewContent?.addEventListener("scroll", () => syncScroll(previewContent, editorField), { passive: true });
     })();
 
     // ----- Media -----
@@ -2485,15 +3150,22 @@
       const categoryGeneration = editorGeneration;
       const originalCategory = pageCategorySelect?.value || "";
       const shouldAssignCategory = assignCreatedCategory || !originalCategory;
+      const shouldAssignFreeform = assignCreatedCategoryToFreeform;
       assignCreatedCategory = false;
+      assignCreatedCategoryToFreeform = false;
       A.setStatus(categoryStatus, "正在建立分類…", "saving");
       try {
         const created = await mutate("/api/v1/admin/categories", { method: "POST", body: { name, slug } });
         categories.merge([{ ...created, kind: created?.kind || "category" }]);
-        if (categoryGeneration === editorGeneration && pageCategorySelect && isSingleCategoryPage() && shouldAssignCategory && pageCategorySelect.value === originalCategory) {
-          pageCategorySelect.value = categories.key(created);
-          field("categories").value = created.name;
-          changed();
+        if (categoryGeneration === editorGeneration) {
+          if (pageCategorySelect && isSingleCategoryPage() && shouldAssignCategory && pageCategorySelect.value === originalCategory) {
+            pageCategorySelect.value = categories.key(created);
+            field("categories").value = created.name;
+            categoryPicker?.syncFromBacking();
+            changed();
+          } else if (shouldAssignFreeform && !isSingleCategoryPage()) {
+            categoryPicker?.add(created.name);
+          }
         }
         if (categoryNameInput.value.trim() === name && categorySlugInput.value.trim() === slug) {
           categoryNameInput.value = "";
@@ -2521,7 +3193,11 @@
     form.addEventListener("input", (event) => {
       if (previewContent?.contains(event.target)) return;
       if (categoryDialog?.contains(event.target)) return;
+      if (event.target.closest?.(".hk-tax-picker")) return;
       if (!opened) return;
+      if (event.target === publishedDateInput || event.target === publishedTimeInput) {
+        syncHiddenPublishedAt();
+      }
       if (event.target.name === "is_pinned" && field("pinned")) {
         const current = Number(field("pinned").value) || 0;
         if (event.target.checked && current <= 0) field("pinned").value = "1";
@@ -2536,7 +3212,10 @@
     });
     form.addEventListener("change", (event) => {
       // Selects and checkboxes already fire input; this keeps older engines covered.
-      if (previewContent?.contains(event.target) || categoryDialog?.contains(event.target) || !opened) return;
+      if (previewContent?.contains(event.target) || categoryDialog?.contains(event.target) || event.target.closest?.(".hk-tax-picker") || !opened) return;
+      if (event.target === publishedDateInput || event.target === publishedTimeInput) {
+        syncHiddenPublishedAt();
+      }
       if (event.target.name === "is_pinned" && field("pinned")) {
         const current = Number(field("pinned").value) || 0;
         if (event.target.checked && current <= 0) field("pinned").value = "1";
@@ -2556,6 +3235,15 @@
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && String(event.key).toLowerCase() === "s") {
         event.preventDefault();
         if (opened) save();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === "Enter" && !event.isComposing) {
+        if (document.querySelector("dialog[open]") || categoryDialog?.contains(event.target)) return;
+        if (!opened || !A.can("entries.publish") || entry?.status === "trash") return;
+        const publishBtn = one("#publish", form);
+        if (!publishBtn || publishBtn.hidden || publishBtn.disabled) return;
+        event.preventDefault();
+        action("publish");
       }
     });
     previewContent?.addEventListener("submit", (event) => {
@@ -2645,6 +3333,23 @@
     }
 
     one("#publish", form)?.addEventListener("click", () => action("publish"));
+    scheduleBarButton?.addEventListener("click", () => action("schedule"));
+    scheduleSideButton?.addEventListener("click", () => action("schedule"));
+    unscheduleSideButton?.addEventListener("click", () => action("withdraw"));
+    for (const presetBtn of all("[data-published-preset]", form)) {
+      presetBtn.addEventListener("click", () => {
+        const preset = presetBtn.dataset.publishedPreset;
+        const now = new Date();
+        let target = now;
+        if (preset === "+1h") {
+          target = new Date(now.getTime() + 60 * 60 * 1000);
+        } else if (preset === "tomorrow9") {
+          target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+        }
+        setPublishedDateTime(target);
+        changed();
+      });
+    }
     for (const name of ["withdraw", "trash", "restore"]) one("#" + name, form)?.addEventListener("click", () => action(name));
     one("#editor-delete-permanent", form)?.addEventListener("click", permanentDelete);
     one("#delete-permanent", form)?.addEventListener("click", permanentDelete);
@@ -2715,6 +3420,17 @@
       if (mode === "write") setMode("preview");
       else renderPreview();
     });
+    previewOpenTab?.addEventListener("click", openFullPublicPreview);
+    previewPublicMenu?.addEventListener("click", openFullPublicPreview);
+    previewViewportGroup?.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-preview-viewport-btn]");
+      if (!btn || !previewViewportGroup.contains(btn)) return;
+      const vp = btn.dataset.previewViewportBtn === "mobile" ? "mobile" : "desktop";
+      if (previewPanel) previewPanel.dataset.previewViewport = vp;
+      for (const item of all("[data-preview-viewport-btn]", previewViewportGroup)) {
+        item.setAttribute("aria-pressed", item.dataset.previewViewportBtn === vp ? "true" : "false");
+      }
+    });
     const onSplitChange = () => {
       if (splitButton) splitButton.hidden = !splitAvailable();
       if (mode === "split" && !splitAvailable()) setMode("preview");
@@ -2753,13 +3469,16 @@
     pageCategorySelect?.addEventListener("input", syncSelectedCategory);
     pageCategorySelect?.addEventListener("change", syncSelectedCategory);
 
-    one("#editor-new-category", form)?.addEventListener("click", () => {
+    const openCategoryDialog = ({ forFreeform = false } = {}) => {
       if (!categoryDialog || typeof categoryDialog.showModal !== "function") return;
-      assignCreatedCategory = true;
+      assignCreatedCategory = !forFreeform;
+      assignCreatedCategoryToFreeform = !!forFreeform;
       A.setStatus(categoryStatus, "");
       if (!categoryDialog.open) categoryDialog.showModal();
       categoryNameInput?.focus();
-    });
+    };
+    one("#editor-new-category", form)?.addEventListener("click", () => openCategoryDialog({ forFreeform: false }));
+    one("[data-editor-open-new-category]", form)?.addEventListener("click", () => openCategoryDialog({ forFreeform: true }));
     if (categoryDialog) {
       for (const close of all("[data-dialog-close]", categoryDialog)) close.addEventListener("click", closeCategoryDialog);
       categoryDialog.addEventListener("close", () => {
@@ -2783,11 +3502,13 @@
     }
 
     categories.subscribe(renderCategoryControls);
+    tags.subscribe(() => tagPicker?.refresh());
     pageTemplates.subscribe(() => selectPageTemplate(templateSelect?.value || entry?.page_template || ""));
     A.readingPolicy?.subscribe?.(() => syncEditorUI());
     renderCategoryControls();
     pageTemplates.load();
     categories.load().catch(() => {});
+    tags.load().catch(() => {});
     if (splitButton) splitButton.hidden = !splitAvailable();
     setMode("write");
     syncFormatTools();

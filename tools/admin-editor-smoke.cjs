@@ -50,6 +50,7 @@ async function newPageWorkflowCategoriesMarkdownAndSafePreview() {
     h.field("body").value = "code ``` code"; h.field("body").select();
     h.click(button(h.form.querySelector(".markdown-toolbar"), "程式碼"));
     assert.ok(h.field("body").value.startsWith("````\n"));
+    h.api.on("POST", "/api/v1/admin/preview/session", () => failure(404, "not_found", "not_found"));
     h.api.on("POST", "/api/v1/admin/preview", () => ({ html: '<section data-page-template="builtin-section"><form><input value="preview"><button>save</button></form></section>' }));
     h.click('[data-editor-mode="preview"]'); await settle();
     const preview = h.$("#preview-content");
@@ -344,11 +345,12 @@ async function editorWorkspaceChromeTogglesAndToolbarPlugins() {
 
     // Focus mode hides global topbar/sidebar and exits automatically when leaving the editor.
     const focusToggle = h.$("[data-editor-focus-toggle]");
+    assert.ok(focusToggle.querySelector(".hk-icon--expand") && focusToggle.querySelector(".hk-icon--compress"), "focus toggle uses visual expand/compress icons");
     assert.equal(h.document.body.dataset.editorFocus, undefined);
     h.click(focusToggle);
     assert.equal(h.document.body.dataset.editorFocus, "true");
     assert.equal(focusToggle.getAttribute("aria-pressed"), "true");
-    assert.equal(focusToggle.textContent, "退出專注");
+    assert.match(focusToggle.getAttribute("aria-label") || "", /專注/);
     await h.visit("entries/posts");
     assert.equal(h.document.body.dataset.editorFocus, undefined, "leaving the editor must exit focus mode");
 
@@ -366,4 +368,62 @@ async function editorWorkspaceChromeTogglesAndToolbarPlugins() {
   }
 }
 
-run({ autosaveSerializesEditsAndRetriesTheSameRequest, newPageWorkflowCategoriesMarkdownAndSafePreview, revisionPagingKeepsDraftAndRejectsLateResponses, publicationSuccessRemainsSuccessWhenRefreshFails, conflictsAndSlowLoadsPreserveCurrentInput, mediaPickerAndLibraryApplyToTheCurrentEditor, aMissingEntryShowsNotFoundInsteadOfABlankDraft, anExistingEntryReplacesTheNotFoundPanel, theNotFoundPanelOffersOnlyWhatTheMemberMayDo, networkErrorsKeepTheEditorAndItsRetry, unpublishedChangesAndErrorRecovery, editorWorkspaceChromeTogglesAndToolbarPlugins });
+async function ctrlEnterConfirmTaxonomyPickersSchedulingAndPublicPreview() {
+  const h = await openAdmin({
+    hash: "#/entries/new/post",
+    data: {
+      categories: [{ id: "cat-1", name: "筆記", slug: "notes", count: 3 }],
+      tags: [{ id: "tag-1", name: "Golang", slug: "golang", count: 5 }, { id: "tag-2", name: "Hoshiki", slug: "hoshiki", count: 2 }],
+    },
+  });
+  try {
+    h.edit("title", "編輯體驗升級測試");
+    h.edit("body", "第一行\n第二行");
+
+    // 1. Existing categories & tags are directly clickable and tags autocomplete on input.
+    const catPoolBtn = [...h.$$('[data-taxonomy-picker="category"] .hk-tax-pool-chip')].find((b) => b.textContent.includes("筆記"));
+    assert.ok(catPoolBtn, "existing category chip should be visible");
+    h.click(catPoolBtn);
+    assert.equal(h.field("categories").value, "筆記");
+
+    const tagInput = h.$('[data-taxonomy-picker="tag"] .hk-tax-picker__input');
+    tagInput.focus();
+    tagInput.value = "Go";
+    tagInput.dispatchEvent(new h.w.Event("input", { bubbles: true }));
+    const suggestion = h.$('[data-taxonomy-picker="tag"] .hk-tax-picker__option');
+    assert.ok(suggestion && suggestion.textContent.includes("Golang"), "tag autocomplete should suggest Golang");
+    tagInput.dispatchEvent(new h.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    assert.equal(h.field("tags").value, "Golang");
+
+    // 2. Real public preview session loads #preview-frame.
+    h.click('[data-editor-mode="preview"]');
+    await settle();
+    const frame = h.$("#preview-frame");
+    assert.equal(frame.hidden, false, "real public preview iframe should be visible");
+    assert.match(frame.getAttribute("src") || "", /^\/admin\/preview\/prev-\d+\?embed=1$/);
+    h.click('[data-editor-mode="write"]');
+
+    // 3. Date + Time preset (+1h) enables scheduled publishing.
+    h.click('[data-published-preset="+1h"]');
+    assert.ok(h.$("[data-published-date]").value && h.$("[data-published-time]").value, "date and time inputs should both be populated");
+    assert.equal(h.$("#schedule").hidden, false, "schedule button should appear for future timestamp");
+    h.click("#schedule");
+    await settle();
+    assert.equal(h.backend.entries.length, 1);
+    assert.equal(h.backend.entries[0].status, "scheduled");
+    assert.ok(h.dialogs.confirms.some((m) => m.includes("定時發佈")), "schedule should ask for confirmation");
+
+    // 4. Ctrl+Enter triggers publish with confirmation.
+    const priorConfirms = h.dialogs.confirms.length;
+    h.field("body").dispatchEvent(new h.w.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    assert.ok(h.dialogs.confirms.length > priorConfirms, "Ctrl+Enter must ask for confirmation before publishing");
+    assert.equal(h.backend.entries[0].status, "published");
+    h.assertNoErrors();
+    h.api.assertNoUnexpected();
+  } finally {
+    h.close();
+  }
+}
+
+run({ autosaveSerializesEditsAndRetriesTheSameRequest, newPageWorkflowCategoriesMarkdownAndSafePreview, revisionPagingKeepsDraftAndRejectsLateResponses, publicationSuccessRemainsSuccessWhenRefreshFails, conflictsAndSlowLoadsPreserveCurrentInput, mediaPickerAndLibraryApplyToTheCurrentEditor, aMissingEntryShowsNotFoundInsteadOfABlankDraft, anExistingEntryReplacesTheNotFoundPanel, theNotFoundPanelOffersOnlyWhatTheMemberMayDo, networkErrorsKeepTheEditorAndItsRetry, unpublishedChangesAndErrorRecovery, editorWorkspaceChromeTogglesAndToolbarPlugins, ctrlEnterConfirmTaxonomyPickersSchedulingAndPublicPreview });

@@ -509,8 +509,16 @@ type AutosaveEntryRepository interface {
 	AutosaveEntry(ctx context.Context, actor, id string, expected int64, in EntryInput, key string) (Entry, error)
 }
 
+// ScheduledEntryRepository optionally supports scheduling entries for
+// automatic publication at their configured PublishedAt timestamp.
+type ScheduledEntryRepository interface {
+	ScheduleEntry(ctx context.Context, actor, id string, expected int64, key string) (Entry, error)
+	PublishDueScheduledEntries(ctx context.Context, now time.Time, limit int) ([]Entry, error)
+}
+
 var _ EntryDeletionRepository = (*Store)(nil)
 var _ AutosaveEntryRepository = (*Store)(nil)
+var _ ScheduledEntryRepository = (*Store)(nil)
 
 func (s *Store) DeleteTrashedEntry(ctx context.Context, actor, id, key string) error {
 	if actor == "" {
@@ -745,6 +753,121 @@ func (s *Store) PublishEntry(ctx context.Context, actor, id string, expected int
 		_, err := tx.ExecContext(ctx, "UPDATE entries SET published_revision_id=working_revision_id,status='published',revision=revision+1,updated_at=? WHERE id=?", now(), id)
 		return err
 	})
+}
+
+func (s *Store) ScheduleEntry(ctx context.Context, actor, id string, expected int64, key string) (Entry, error) {
+	return s.changeEntry(ctx, actor, id, expected, "schedule", key, nil, func(tx *database.Tx, current Entry) error {
+		if current.Status == "published" || current.Status == "trash" {
+			return ErrConflict
+		}
+		if current.PublishedAt.IsZero() || !current.PublishedAt.After(nowTime()) {
+			return ErrInvalid
+		}
+		if err := requireTextMedia(ctx, tx, current); err != nil {
+			return err
+		}
+		if err := checkRoute(ctx, tx, Path(current), id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE entries SET published_revision_id=NULL,status='scheduled',revision=revision+1,updated_at=? WHERE id=?", now(), id)
+		return err
+	})
+}
+
+func (s *Store) PublishDueScheduledEntries(ctx context.Context, cutoff time.Time, limit int) ([]Entry, error) {
+	if cutoff.IsZero() {
+		cutoff = nowTime()
+	}
+	cutoff = cutoff.UTC()
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	type dueItem struct {
+		id       string
+		revision int64
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.revision
+		FROM entries e
+		JOIN entry_revisions r ON r.id = e.working_revision_id
+		WHERE e.status = 'scheduled'
+		  AND (r.query_published_unix < ? OR (r.query_published_unix = ? AND r.query_published_nano <= ?))
+		ORDER BY r.query_published_unix ASC, r.query_published_nano ASC, e.id ASC
+		LIMIT ?`, cutoff.Unix(), cutoff.Unix(), cutoff.Nanosecond(), limit)
+	if err != nil {
+		return nil, err
+	}
+	due := []dueItem{}
+	for rows.Next() {
+		var item dueItem
+		if scanErr := rows.Scan(&item.id, &item.revision); scanErr != nil {
+			rows.Close()
+			return nil, scanErr
+		}
+		due = append(due, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	published := make([]Entry, 0, len(due))
+	for _, item := range due {
+		tx, txErr := s.db.BeginTx(ctx, nil)
+		if txErr != nil {
+			return published, txErr
+		}
+		current, qErr := entryQuery(ctx, tx, item.id, false)
+		if qErr != nil {
+			_ = tx.Rollback()
+			if errors.Is(qErr, ErrNotFound) {
+				continue
+			}
+			return published, qErr
+		}
+		if current.Status != "scheduled" || current.Revision != item.revision || current.PublishedAt.After(cutoff) {
+			_ = tx.Rollback()
+			continue
+		}
+		if mediaErr := requireTextMedia(ctx, tx, current); mediaErr != nil {
+			_ = tx.Rollback()
+			var missing *MediaMissingError
+			if errors.As(mediaErr, &missing) || errors.Is(mediaErr, ErrInvalid) {
+				continue
+			}
+			return published, mediaErr
+		}
+		if routeErr := checkRoute(ctx, tx, Path(current), item.id); routeErr != nil {
+			_ = tx.Rollback()
+			if errors.Is(routeErr, ErrConflict) {
+				continue
+			}
+			return published, routeErr
+		}
+		res, updErr := tx.ExecContext(ctx, "UPDATE entries SET published_revision_id=working_revision_id,status='published',revision=revision+1,updated_at=? WHERE id=? AND status='scheduled' AND revision=?", now(), item.id, item.revision)
+		if updErr != nil {
+			_ = tx.Rollback()
+			return published, updErr
+		}
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			_ = tx.Rollback()
+			continue
+		}
+		if auditErr := audit(ctx, tx, "scheduler", "entry.publish.scheduled", item.id, ""); auditErr != nil {
+			_ = tx.Rollback()
+			return published, auditErr
+		}
+		entry, readErr := entryQuery(ctx, tx, item.id, false)
+		if readErr != nil {
+			_ = tx.Rollback()
+			return published, readErr
+		}
+		if commitErr := tx.Commit(); commitErr != nil {
+			return published, commitErr
+		}
+		published = append(published, entry)
+	}
+	return published, nil
 }
 func (s *Store) SetEntryState(ctx context.Context, actor, id string, expected int64, state, key string) (Entry, error) {
 	if state != "draft" && state != "trash" && state != "restore" {
