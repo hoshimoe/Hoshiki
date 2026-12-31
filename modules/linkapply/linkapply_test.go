@@ -216,6 +216,18 @@ func TestVerifyEmbeddedDataAndClientRenderedPages(t *testing.T) {
 		case "/spa":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<!doctype html><html><body><noscript>需要 JavaScript</noscript><div id="app"></div><script type="module" src="/assets/i.js"></script></body></html>`)
+		case "/comments":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<!doctype html><html><body><a href="https://blog.hoshiki.moe" rel="nofollow ugc">me</a><script type="application/ld+json">{"comment":"https://blog.hoshiki.moe"}</script></body></html>`)
+		case "/quoted":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"comment":"<a href='https://blog.hoshiki.moe'>me</a>"}`)
+		case "/jsonp":
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = io.WriteString(w, `cb({"html":"<a href='https://blog.hoshiki.moe' rel=\"ugc nofollow\">me</a>"})`)
+		case "/commas":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<html><body><a href="https://blog.hoshiki.moe" rel="ugc,nofollow">me</a></body></html>`)
 		case "/textmention":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<html><body><p>https://blog.hoshiki.moe</p></body></html>`)
@@ -249,5 +261,13 @@ func TestVerifyEmbeddedDataAndClientRenderedPages(t *testing.T) {
 	report = Verify(context.Background(), cfg, target.URL, target.URL+"/textmention", VerifyOptions{AllowLoopback: true})
 	if report.Verified || report.FailureCode != "link_not_found" {
 		t.Fatalf("expected plain text mention to report link_not_found, got %+v", report)
+	}
+
+	// JSON cannot show whether a link is nofollow, so it proves nothing here.
+	cfg.RejectNofollow = true
+	for path, code := range map[string]string{"/api": "nofollow_unverifiable", "/next": "nofollow_unverifiable", "/quoted": "nofollow_unverifiable", "/comments": "nofollow_rejected", "/commas": "nofollow_rejected", "/jsonp": "nofollow_rejected", "/textmention": "link_not_found"} {
+		if report = Verify(context.Background(), cfg, target.URL, target.URL+path, VerifyOptions{AllowLoopback: true}); report.Verified || report.FailureCode != code {
+			t.Errorf("%s: expected %s, got %+v", path, code, report)
+		}
 	}
 }

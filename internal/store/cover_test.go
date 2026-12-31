@@ -3,6 +3,8 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -117,5 +119,145 @@ func TestCoverRejectsUnknownMediaAndSupportsOlderRevisions(t *testing.T) {
 	old, err := s.Entry(testContext, entry.ID, false)
 	if err != nil || old.CoverMediaID != "" || old.Title != in.Title {
 		t.Fatal("older revision cannot be read", err)
+	}
+}
+
+func TestRestoreRevisionWithoutItsDeletedFiles(t *testing.T) {
+	s := testStore(t)
+	files := map[string]Media{}
+	for _, name := range []string{"cover", "gone", "kept"} {
+		files[name] = Media{ID: ID(), StorageKey: name, Name: name + ".png", MIME: "image/png", Size: 10, Checksum: name}
+		if err := s.AddMedia(testContext, "author", files[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := input("Old")
+	in.CoverMediaID = files["cover"].ID
+	in.MediaIDs = []string{files["kept"].ID}
+	in.Body = "![gone](/media/" + files["gone"].ID + ")"
+	in.Translations = []EntryTranslation{{Lang: "ja", Title: "Old", Body: in.Body}}
+	entry, err := s.CreateEntry(testContext, "author", in, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := entry.WorkingRevisionID
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, input("New"), ID()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cover", "gone"} {
+		if _, err = s.DeleteMedia(testContext, "author", files[name].ID, ID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := s.ExportSnapshot(testContext, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = testStore(t).ImportSnapshot(testContext, snapshot); err != nil {
+		t.Errorf("a backup that holds the old version cannot be imported: %v", err)
+	}
+	entry, err = s.RestoreRevision(testContext, "author", entry.ID, old, entry.Revision, ID())
+	if err != nil {
+		t.Fatalf("an old version cannot be restored after its files were deleted: %v", err)
+	}
+	if entry.Title != "Old" || entry.CoverMediaID != "" || len(entry.MediaIDs) != 1 || entry.MediaIDs[0] != files["kept"].ID {
+		t.Fatalf("restored = %q cover %q media %v", entry.Title, entry.CoverMediaID, entry.MediaIDs)
+	}
+	// Its text still shows the deleted file, which must not block editing it.
+	in.CoverMediaID = ""
+	for _, coalesce := range []bool{false, true} {
+		in.Title = fmt.Sprintf("Edited, coalesce %v", coalesce)
+		if coalesce {
+			entry, err = s.AutosaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID())
+		} else {
+			entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID())
+		}
+		if err != nil || entry.Title != in.Title || len(entry.MediaIDs) != 1 {
+			t.Fatalf("saving the restored text (coalesce %v): %v %v", coalesce, entry.MediaIDs, err)
+		}
+	}
+	var missing *MediaMissingError
+	for name, change := range map[string]func(*EntryInput){
+		"body":        func(in *EntryInput) { in.Translations = nil },
+		"translation": func(in *EntryInput) { in.Body = "text" },
+	} {
+		draft := in
+		change(&draft)
+		if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, draft, ID()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); !errors.As(err, &missing) || len(missing.IDs) != 1 || missing.IDs[0] != files["gone"].ID {
+			t.Fatalf("published a deleted file in the %s: %v", name, err)
+		}
+	}
+	// Another site's file is not ours to miss, and ours may come back.
+	in.Body, in.Translations = "![other](https://other.example/media/"+files["gone"].ID+"/f.png)", nil
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); err != nil {
+		t.Fatalf("publishing another site's image: %v", err)
+	}
+	in.Body = "![back](/media/" + files["gone"].ID + "/f.png)"
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddMedia(testContext, "author", files["gone"]); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); err != nil || !slices.Contains(entry.MediaIDs, files["gone"].ID) {
+		t.Fatalf("publishing a file that came back: %v %v", entry.MediaIDs, err)
+	}
+	if public, err := s.MediaPublic(testContext, files["gone"].ID); err != nil || !public {
+		t.Fatalf("readers cannot get the file that came back: %v", err)
+	}
+	in.Body, in.Translations = "![kept](/media/"+files["kept"].ID+")", nil
+	if entry, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); err != nil || entry.Status != "published" {
+		t.Fatalf("publishing after replacing the file: %v", err)
+	}
+}
+
+func TestImportRefusesToLoseCurrentCovers(t *testing.T) {
+	s := testStore(t)
+	add := func(name string) string {
+		m := Media{ID: ID(), StorageKey: name, Name: name + ".png", MIME: "image/png", Size: 10, Checksum: name}
+		if err := s.AddMedia(testContext, "author", m); err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	publishedCover, workingCover := add("published-cover"), add("working-cover")
+	in := input("In use")
+	in.CoverMediaID = publishedCover
+	entry, err := s.CreateEntry(testContext, "author", in, ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = s.PublishEntry(testContext, "author", entry.ID, entry.Revision, ID()); err != nil {
+		t.Fatal(err)
+	}
+	in.CoverMediaID = workingCover
+	if _, err = s.SaveEntry(testContext, "author", entry.ID, entry.Revision, in, ID()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := s.ExportSnapshot(testContext, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, lost := range map[string]string{"published cover": publishedCover, "working cover": workingCover} {
+		damaged := snapshot
+		damaged.Media = slices.DeleteFunc(slices.Clone(snapshot.Media), func(m Media) bool { return m.ID == lost })
+		damaged.Checksum = ""
+		damaged.Checksum = ContentFingerprint(damaged)
+		var missing *MediaMissingError
+		if _, err := testStore(t).ImportSnapshot(testContext, damaged); !errors.As(err, &missing) || missing.IDs[0] != lost {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := testStore(t).ImportSnapshot(testContext, snapshot); err != nil {
+		t.Errorf("the complete snapshot: %v", err)
 	}
 }

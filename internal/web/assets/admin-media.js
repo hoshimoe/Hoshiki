@@ -239,7 +239,7 @@
         const remove = button("刪除", async () => {
           const ok = await Admin.confirm({
             title: "永久刪除檔案",
-            message: `確定永久刪除「${media.name}」？刪除後無法復原；若仍被文章、貼圖、預設封面或模組使用，系統會拒絕刪除。`,
+            message: `確定永久刪除「${media.name}」？刪除後無法復原；若仍被文章、貼圖、預設封面或模組使用，系統會拒絕刪除。文章的舊版本不算使用中，還原後會缺少這個檔案。`,
             confirmLabel: "永久刪除",
             tone: "danger",
           });

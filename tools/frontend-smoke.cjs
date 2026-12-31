@@ -1631,8 +1631,55 @@ async function testVisitorReadingPolicyWithoutFriendsModule() {
   console.log("PASS visitor reading settings load cleanly without friends module or /api/v1/links requests");
 }
 
+async function testComposeAfterARefusedPublication() {
+  const assert = require("node:assert/strict");
+  const { JSDOM } = require("jsdom");
+  const form = '<form id="compose-entry"><input name="title"><input name="slug"><textarea name="body"></textarea><input name="publish" type="checkbox"><button type="submit">保存文章</button></form><p id="compose-status"></p>';
+  const writes = [];
+  let revision = 0;
+  const open = async (stored = {}) => {
+    const dom = new JSDOM(`<main>${form}</main>`, { url: "https://blog.example/write", runScripts: "outside-only" });
+    const w = dom.window;
+    for (const [key, value] of Object.entries(stored)) w.sessionStorage.setItem(key, value);
+    w.fetch = async (url, options = {}) => {
+      if (url === "/api/v1/me") return okResponse({ authenticated: true, member_id: "m1", csrf_token: "c", display_name: "M", permissions: ["entries.create", "entries.publish"] });
+      if (url === "/api/v1/reading-settings") return okResponse(fixtureReadingPolicy());
+      if (!url.startsWith("/api/v1/entries")) throw new Error("unexpected fetch " + url);
+      const body = JSON.parse(options.body);
+      writes.push(`${options.method} ${url} ${body.body ?? ""}@${body.revision ?? ""}`);
+      if (!url.endsWith("/publish")) return okResponse({ id: "e1", revision: ++revision, body: body.body });
+      if (writes.some((write) => write.includes("fixed"))) return okResponse({ id: "e1", revision: ++revision });
+      return { ok: false, status: 422, json: async () => ({ error: { code: "media_missing", message: "檔案不存在" } }) };
+    };
+    loadFrontend(w);
+    await settle();
+    return { w, field: (name) => w.document.querySelector("#compose-entry").elements.namedItem(name), submit: async () => {
+      w.document.querySelector("#compose-entry").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+      await settle();
+    } };
+  };
+  let page = await open();
+  page.field("title").value = "T"; page.field("body").value = "broken"; page.field("publish").checked = true;
+  await page.submit();
+  assert.equal(page.w.document.querySelector("#compose-status").textContent, "檔案不存在");
+  assert.equal(page.field("body").disabled, false, "the refused text can be changed");
+  const stored = { ...page.w.sessionStorage };
+  page.w.close();
+  page = await open(stored);
+  assert.equal(page.field("body").value, "broken", "the text survives a reload");
+  assert.equal(page.field("body").disabled, false, "and can still be changed");
+  page.field("body").value = "fixed";
+  await page.submit();
+  assert.deepEqual(writes, ["POST /api/v1/entries broken@", "POST /api/v1/entries/e1/publish @1", "PUT /api/v1/entries/e1 fixed@1", "POST /api/v1/entries/e1/publish @2"]);
+  assert.equal(page.w.document.querySelector("#compose-status").textContent, "文章已發佈。");
+  assert.equal(page.field("body").value, "");
+  page.w.close();
+  console.log("PASS a refused publication leaves the article editable and saves to the same draft");
+}
+
 (async () => {
   await testComments();
+  await testComposeAfterARefusedPublication();
   await testMutationRetry();
   await testCommentPaginationAndReply();
   await testCommentReplyDraftRetry();

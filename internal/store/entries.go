@@ -17,6 +17,10 @@ import (
 )
 
 var mediaReference = regexp.MustCompile(`/media/([a-f0-9]{32})(?:[/"\s)?]|$)`)
+
+// siteMediaReference leaves out other sites' addresses, such as
+// https://other.example/media/…, that mediaReference takes for our own.
+var siteMediaReference = regexp.MustCompile(`(?:^|[^A-Za-z0-9._~%/-])/media/([a-f0-9]{32})(?:[/"\s)?]|$)`)
 var mediaIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var pageTemplateID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
 var langTagPattern = regexp.MustCompile(`^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$`)
@@ -197,19 +201,29 @@ func validateInput(in *EntryInput) error {
 	if in.MediaIDs == nil {
 		in.MediaIDs = []string{}
 	}
-	for _, m := range mediaReference.FindAllStringSubmatch(in.Body, -1) {
-		if !contains(in.MediaIDs, m[1]) {
-			in.MediaIDs = append(in.MediaIDs, m[1])
-		}
-	}
-	for _, tr := range in.Translations {
-		for _, m := range mediaReference.FindAllStringSubmatch(tr.Body, -1) {
-			if !contains(in.MediaIDs, m[1]) {
-				in.MediaIDs = append(in.MediaIDs, m[1])
-			}
+	for _, id := range textMedia(mediaReference, in.Body, in.Translations) {
+		if !contains(in.MediaIDs, id) {
+			in.MediaIDs = append(in.MediaIDs, id)
 		}
 	}
 	return includeCoverReference(in)
+}
+
+// textMedia lists the files that the text shows, including its translations.
+func textMedia(pattern *regexp.Regexp, body string, translations []EntryTranslation) []string {
+	ids := []string{}
+	add := func(text string) {
+		for _, m := range pattern.FindAllStringSubmatch(text, -1) {
+			if !contains(ids, m[1]) {
+				ids = append(ids, m[1])
+			}
+		}
+	}
+	add(body)
+	for _, translation := range translations {
+		add(translation.Body)
+	}
+	return ids
 }
 func contains(values []string, value string) bool {
 	for _, s := range values {
@@ -315,6 +329,9 @@ func revisionInsert(ctx context.Context, tx *database.Tx, id, entryID, actor str
 		if !contains([]string{"image/jpeg", "image/png", "image/gif", "image/webp"}, contentType) {
 			return ErrInvalid
 		}
+	}
+	if err := dropMissingMedia(ctx, tx, &in); err != nil {
+		return err
 	}
 	if in.PublishedAt.IsZero() {
 		in.PublishedAt = time.Now().UTC()
@@ -624,6 +641,9 @@ func (s *Store) saveEntryInternal(ctx context.Context, actor, id string, expecte
 							return ErrInvalid
 						}
 					}
+					if err := dropMissingMedia(ctx, tx, &effective); err != nil {
+						return err
+					}
 					effective.Taxonomies = append([]Taxonomy(nil), effective.Taxonomies...)
 					for index, taxonomy := range effective.Taxonomies {
 						if taxonomy.ID != LegacyID("taxonomy", taxonomy.Kind, taxonomy.Slug) {
@@ -719,6 +739,9 @@ func (s *Store) changeEntry(ctx context.Context, actor, id string, expected int6
 }
 func (s *Store) PublishEntry(ctx context.Context, actor, id string, expected int64, key string) (Entry, error) {
 	return s.changeEntry(ctx, actor, id, expected, "publish", key, nil, func(tx *database.Tx, current Entry) error {
+		if err := requireTextMedia(ctx, tx, current); err != nil {
+			return err
+		}
 		if current.PublishedRevisionID != "" {
 			old, err := entryQuery(ctx, tx, id, true)
 			if err == nil && Path(old) != Path(current) {
@@ -739,6 +762,9 @@ func (s *Store) ScheduleEntry(ctx context.Context, actor, id string, expected in
 		}
 		if current.PublishedAt.IsZero() || !current.PublishedAt.After(nowTime()) {
 			return ErrInvalid
+		}
+		if err := requireTextMedia(ctx, tx, current); err != nil {
+			return err
 		}
 		if err := checkRoute(ctx, tx, Path(current), id); err != nil {
 			return err
@@ -802,6 +828,14 @@ func (s *Store) PublishDueScheduledEntries(ctx context.Context, cutoff time.Time
 		if current.Status != "scheduled" || current.Revision != item.revision || current.PublishedAt.After(cutoff) {
 			_ = tx.Rollback()
 			continue
+		}
+		if mediaErr := requireTextMedia(ctx, tx, current); mediaErr != nil {
+			_ = tx.Rollback()
+			var missing *MediaMissingError
+			if errors.As(mediaErr, &missing) || errors.Is(mediaErr, ErrInvalid) {
+				continue
+			}
+			return published, mediaErr
 		}
 		if routeErr := checkRoute(ctx, tx, Path(current), item.id); routeErr != nil {
 			_ = tx.Rollback()
@@ -874,6 +908,9 @@ func (s *Store) RestoreRevision(ctx context.Context, actor, id, revisionID strin
 		if err := checkRoute(ctx, tx, inputPath(in), id); err != nil {
 			return err
 		}
+		if err := dropMissingCover(ctx, tx, &in); err != nil {
+			return err
+		}
 		rid := ID()
 		if err := revisionInsert(ctx, tx, rid, id, actor, in); err != nil {
 			return err
@@ -881,6 +918,93 @@ func (s *Store) RestoreRevision(ctx context.Context, actor, id, revisionID strin
 		_, err := tx.ExecContext(ctx, "UPDATE entries SET working_revision_id=?,slug=?,kind=?,author_name=?,revision=revision+1,updated_at=? WHERE id=?", rid, in.Slug, in.Kind, in.AuthorName, now(), id)
 		return constraint(err)
 	})
+}
+
+// Only the versions in use keep a file from being deleted, so an older version,
+// or text restored from one, may name files that are gone. That text is still
+// worth keeping: dropMissingMedia forgets those files instead of refusing the
+// version, which would also reject every later save of a body that shows one.
+func dropMissingMedia(ctx context.Context, tx *database.Tx, in *EntryInput) error {
+	kept := make([]string, 0, len(in.MediaIDs))
+	for _, id := range in.MediaIDs {
+		found, err := mediaExists(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if found {
+			kept = append(kept, id)
+		}
+	}
+	in.MediaIDs = kept
+	return nil
+}
+
+// requireTextMedia keeps text that shows a deleted file from readers. Drafts may
+// hold such text, see dropMissingMedia.
+//
+// A file may also have come back since the version was saved without it, for
+// example by importing the old site again. Readers get it only once the version
+// refers to it, which also keeps it from being deleted.
+func requireTextMedia(ctx context.Context, tx *database.Tx, entry Entry) error {
+	var missing, returned []string
+	for _, id := range textMedia(siteMediaReference, entry.Body, entry.Translations) {
+		found, err := mediaExists(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !found {
+			missing = append(missing, id)
+		} else if !contains(entry.MediaIDs, id) {
+			returned = append(returned, id)
+		}
+	}
+	if len(missing) > 0 {
+		return &MediaMissingError{IDs: missing}
+	}
+	if len(returned) == 0 {
+		return nil
+	}
+	var payload string
+	if err := tx.QueryRowContext(ctx, "SELECT input FROM entry_revisions WHERE id=?", entry.WorkingRevisionID).Scan(&payload); err != nil {
+		return err
+	}
+	var in EntryInput
+	if err := json.Unmarshal([]byte(payload), &in); err != nil {
+		return err
+	}
+	in.MediaIDs = append(in.MediaIDs, returned...)
+	updated, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE entry_revisions SET input=? WHERE id=?", string(updated), entry.WorkingRevisionID); err != nil {
+		return err
+	}
+	for _, id := range returned {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO media_refs VALUES(?,?) ON CONFLICT(revision_id,media_id) DO NOTHING", entry.WorkingRevisionID, id); err != nil {
+			return constraint(err)
+		}
+	}
+	return nil
+}
+
+// dropMissingCover is for versions saved earlier. Choosing a cover that does not
+// exist is still an error in a new one.
+func dropMissingCover(ctx context.Context, tx *database.Tx, in *EntryInput) error {
+	if in.CoverMediaID == "" {
+		return nil
+	}
+	found, err := mediaExists(ctx, tx, in.CoverMediaID)
+	if err == nil && !found {
+		in.CoverMediaID = ""
+	}
+	return err
+}
+
+func mediaExists(ctx context.Context, tx *database.Tx, id string) (bool, error) {
+	var found int
+	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM media WHERE id=?", id).Scan(&found)
+	return found > 0, err
 }
 
 type querier interface {

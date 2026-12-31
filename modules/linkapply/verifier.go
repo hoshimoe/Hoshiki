@@ -354,7 +354,9 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	scan := scanBacklinks(body, baseURL, targets, cfg.MatchMode, cfg.RejectNofollow)
 	report.PageTitle = scan.Title
 	report.CheckedLinks = scan.Anchors
-	if scan.Matched {
+	isJSON := looksLikeJSON(body)
+	// HTML quoted inside JSON is escaped, so its rel cannot be read reliably.
+	if scan.Matched && !(isJSON && cfg.RejectNofollow) {
 		report.Verified = true
 		report.MatchSource = "anchor"
 		report.MatchedURL = scan.MatchedURL
@@ -362,7 +364,7 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 		report.MatchedRel = scan.MatchedRel
 		return finish(report)
 	}
-	isMarkup := looksLikeMarkup(body)
+	isMarkup := !isJSON && looksLikeMarkup(body)
 	var embCount int
 	var embMatched string
 	if !isMarkup {
@@ -371,7 +373,16 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 		embCount, embMatched = scanEmbeddedURLs(scan.DataScripts, targets, cfg.MatchMode)
 	}
 	report.CheckedLinks += embCount
-	if embMatched != "" {
+	// A URL inside JSON carries no rel, and pages embed visitor-written text
+	// (comments, reviews) in it. When nofollow links do not count, neither can a
+	// match that hides whether it was one.
+	if embMatched != "" && cfg.RejectNofollow && !scan.NofollowOnly {
+		report.FailureCode = "nofollow_unverifiable"
+		report.FailureMessage = "只在頁面的 JSON 資料中找到本站網址，無法確認連結是否帶有 rel=\"nofollow\"，依本站規則無法自動通過。請改填可直接看到本站連結的頁面。"
+		report.MatchedURL = embMatched
+		return finish(report)
+	}
+	if embMatched != "" && !cfg.RejectNofollow {
 		report.Verified = true
 		report.MatchedURL = embMatched
 		if !isMarkup {
@@ -393,7 +404,12 @@ func verifyInternal(ctx context.Context, cfg Config, rawSiteURL, rawVerifyURL st
 	}
 	if isMarkup && scan.Anchors <= 3 && scan.ScriptSrc && scan.MountShell {
 		report.FailureCode = "client_rendered"
-		report.FailureMessage = fmt.Sprintf("驗證頁是需要 JavaScript 才會顯示內容的單頁應用（伺服器抓到的 HTML 只有 %d 個連結），無法直接看到友鏈列表。請改填可直接看到本站連結的頁面，或填寫同一主網域下輸出友鏈資料的 JSON／RSS 網址。", scan.Anchors)
+		report.FailureMessage = fmt.Sprintf("驗證頁是需要 JavaScript 才會顯示內容的單頁應用（伺服器抓到的 HTML 只有 %d 個連結），無法直接看到友鏈列表。請改填可直接看到本站連結的頁面", scan.Anchors)
+		if cfg.RejectNofollow {
+			report.FailureMessage += "。"
+		} else {
+			report.FailureMessage += "，或填寫同一主網域下輸出友鏈資料的 JSON／RSS 網址。"
+		}
 		return finish(report)
 	}
 	report.FailureCode = "link_not_found"
@@ -661,6 +677,11 @@ var (
 	embeddedURLPattern = regexp.MustCompile(`(?i)https?://[a-z0-9.-]+(?::\d{1,5})?(?:/[^\s"'<>\\` + "`" + `)\]}]*)?`)
 )
 
+func looksLikeJSON(raw []byte) bool {
+	trimmed := bytes.TrimLeft(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), " \t\r\n")
+	return len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[')
+}
+
 func looksLikeMarkup(raw []byte) bool {
 	trimmed := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	trimmed = bytes.TrimLeft(trimmed, " \t\r\n")
@@ -750,7 +771,9 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 			return
 		}
 		if matchesAnyTarget(resolved, targets, matchMode) {
-			if rejectNofollow && hasRelToken(rel, "nofollow") {
+			// A quote or backslash inside rel means this markup is escaped in a
+			// script or data file, where the value is cut at its first space.
+			if rejectNofollow && (hasRelToken(rel, "nofollow") || strings.ContainsAny(rel, "\\\"'")) {
 				if !nofollowFallback.found {
 					nofollowFallback.found = true
 					nofollowFallback.url = resolved.String()
@@ -915,7 +938,8 @@ func scanBacklinks(rawHTML []byte, baseURL *url.URL, targets []*url.URL, matchMo
 }
 
 func hasRelToken(rel, want string) bool {
-	for _, token := range strings.Fields(strings.ToLower(rel)) {
+	// Search engines also accept commas between the values.
+	for _, token := range strings.Fields(strings.ReplaceAll(strings.ToLower(rel), ",", " ")) {
 		if token == want {
 			return true
 		}

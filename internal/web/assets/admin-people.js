@@ -428,6 +428,7 @@
     let generation = 0;
     let everLoaded = false;
     let savingRow = false;
+    let loadingPage = 0; // the page a list request is fetching, 0 when none is
     let deletingMember = false;
     let deleteTarget = null;
     let currentItems = [];
@@ -445,6 +446,8 @@
       return subject.length > 22 ? subject.slice(0, 12) + "…" + subject.slice(-6) : subject;
     }
 
+    const restrictedNote = "這位成員正在禁言中。刪除後重新登入會變成沒有限制的新成員，要刪除請先解除禁言。";
+
     function memberErrorText(error) {
       const code = (error && error.code) || "";
       if (code === "hoshiki.last_role_manager" || code === "last_role_manager") {
@@ -455,6 +458,9 @@
       }
       if (code === "hoshiki.owner_protected" || code === "owner_protected") {
         return "部署設定綁定的站主受到保護，無法刪除。";
+      }
+      if (code === "hoshiki.member_restricted" || code === "member_restricted") {
+        return restrictedNote;
       }
       if (error && error.status === 409) {
         return errorText(error) + " 請重新載入成員清單後再試。";
@@ -547,6 +553,8 @@
       fillSelect(roleSelect, [["", "全部角色"], ...policyStore.policy.roles.map((role) => [role.id, role.name])], roleSelect.value || applied.role);
     }
 
+    const liftRestriction = new WeakMap(); // row -> show it without the restriction
+
     function memberRow(item) {
       const roles = policyStore.policy.roles;
       const original = new Set(item.role_ids || []);
@@ -565,6 +573,9 @@
       } else if (item.current) {
         del.disabled = true;
         del.title = "無法刪除目前登入中的自己。";
+      } else if (item.restricted) {
+        del.disabled = true;
+        del.title = restrictedNote;
       }
       const titleNode = publicKey
         ? el("a", { class: "hk-cell-title hk-link", href: `/people/${encodeURIComponent(publicKey)}`, target: "_blank", rel: "noopener" }, display)
@@ -572,7 +583,8 @@
       const headerChildren = [titleNode];
       if (item.owner) headerChildren.push(el("span", { class: "hk-badge hk-badge--accent", dataset: { memberOwner: "" } }, "站主"));
       if (item.current) headerChildren.push(el("span", { class: "hk-badge hk-badge--success", dataset: { memberCurrent: "" } }, "你"));
-      if (item.restricted) headerChildren.push(el("span", { class: "hk-badge hk-badge--danger" }, "禁言中"));
+      const restrictedBadge = item.restricted ? el("span", { class: "hk-badge hk-badge--danger" }, "禁言中") : null;
+      if (restrictedBadge) headerChildren.push(restrictedBadge);
       const identityParts = [];
       if (item.email) identityParts.push(item.email);
       const issuerLabel = shortIssuer(item.issuer);
@@ -582,7 +594,28 @@
       if (item.post_count) statParts.push(`${item.post_count} 篇內容`);
       if (item.comment_count) statParts.push(`${item.comment_count} 則留言`);
       if (item.created_at) statParts.push(`加入於 ${admin.formatDate(item.created_at)}`);
-      const actionBox = el("div", { class: "hk-row-actions" }, save, del);
+      // The comment list only offers this beside a comment, and this member may
+      // have none left. The row is changed in place to keep its unsaved roles.
+      const unrestrict = item.restricted && admin.can("members.restrict")
+        ? button("解除禁言", async () => {
+          if (savingRow || deletingMember || !(await admin.confirm({ title: "解除禁言", message: `確定解除「${display}」的禁言？`, confirmLabel: "解除禁言" }))) return;
+          unrestrict.disabled = true;
+          try {
+            await mutate(`/api/v1/admin/members/${encodeURIComponent(memberID)}/restriction`, { method: "DELETE" });
+          } catch (error) {
+            unrestrict.disabled = false;
+            setStatus(status, memberErrorText(error), "error");
+            return;
+          }
+          // Saving roles or reloading may have drawn this member again meanwhile.
+          const shown = list.querySelector(`tr[data-member-id="${CSS.escape(memberID)}"]`);
+          liftRestriction.get(shown)?.();
+          // A list on its way may have been read before the restriction was lifted.
+          if (loadingPage && await loadMembers(loadingPage, { announce: false }) === false) return;
+          setStatus(status, "已解除禁言。", "saved");
+        }, { size: "sm", ariaLabel: `解除 ${display} 的禁言` })
+        : null;
+      const actionBox = el("div", { class: "hk-row-actions" }, save, unrestrict, del);
       const row = el("tr", { dataset: { memberId: memberID } },
         el("td", { dataset: { label: "成員與帳號來源" } },
           el("div", { class: "hk-row" }, headerChildren),
@@ -592,6 +625,23 @@
           item.owner ? el("div", { class: "hk-cell-sub", dataset: { memberOwnerNote: "" } }, ownerNote) : null),
         el("td", { dataset: { label: "角色組" } }, el("div", { class: "hk-member-roles" }, boxes)),
         el("td", { class: "hk-col-actions", dataset: { label: "操作" } }, actionBox));
+      if (unrestrict) {
+        liftRestriction.set(row, () => {
+          item.restricted = false;
+          restrictedBadge.remove();
+          if (!item.owner && !item.current) {
+            del.disabled = false;
+            del.removeAttribute("title");
+          }
+          // The button takes the focus with it, unless it has moved on by now.
+          const focused = document.activeElement;
+          unrestrict.remove();
+          if (!focused || focused === document.body || focused === unrestrict) {
+            status.tabIndex = -1;
+            status.focus({ preventScroll: true });
+          }
+        });
+      }
       const changed = () => {
         const checked = inputs.filter((input) => input.checked).map((input) => input.value);
         return checked.length !== original.size || checked.some((id) => !original.has(id));
@@ -608,6 +658,7 @@
 
     async function loadMembers(target = page, { announce = true } = {}) {
       const request = ++generation;
+      loadingPage = target;
       if (announce) setStatus(status, "正在載入成員…", "loading");
       retry.hidden = true;
       try {
@@ -649,6 +700,8 @@
         setStatus(status, errorText(error, "成員清單暫時無法讀取。"), "error");
         retry.hidden = false;
         return false;
+      } finally {
+        if (request === generation) loadingPage = 0;
       }
     }
 
@@ -687,7 +740,7 @@
         if (dirtyRows().some((node) => node !== row)) {
           // Keep the other rows' unsaved edits: swap in only the saved member.
           // The save answer does not repeat the site-owner marking of the list.
-          const fresh = saved && saved.member ? { ...item, ...saved, owner: item.owner, current: item.current } : { ...item, revision: item.revision + 1, role_ids: roleIDs };
+          const fresh = saved && saved.member ? { ...item, ...saved, owner: item.owner, current: item.current, restricted: item.restricted } : { ...item, revision: item.revision + 1, role_ids: roleIDs };
           row.replaceWith(memberRow(fresh));
           refreshed = true;
         } else {

@@ -599,6 +599,52 @@ async function themeFailureAndDefaultCoverSelection() {
   } finally { h.close(); }
 }
 
+async function liftingARestrictionSlowlyKeepsLaterWork() {
+  const members = () => ["a", "b"].map(id => ({ member: { id, display_name: id.toUpperCase() }, role_ids: ["member"], revision: 1, policy_revision: 3, restricted: id === "a" }));
+  const listed = items => ({ items, total: items.length, page: 1, page_size: 20 });
+  let answer; let list = () => listed(members());
+  const h = await boot({ classic: true, hash: "#/roles/members", routes(api) {
+    api.on("GET", "/api/v1/admin/roles", () => ({ policy: matrixPolicy(), permissions: ALL_PERMISSIONS }));
+    api.on("GET", "/api/v1/admin/members", () => list());
+    api.on("PUT", "/api/v1/admin/members/:id/roles", (r, p) => ({ ...members().find(item => item.member.id === p.id), role_ids: r.body.role_ids, revision: 2 }));
+    api.on("DELETE", "/api/v1/admin/members/:id/restriction", () => new Promise(resolve => { answer = resolve; }));
+  } });
+  const row = id => h.$(`tr[data-member-id="${id}"]`);
+  const role = (id, value) => h.$(`input[value="${value}"]`, row(id));
+  const lift = async () => { answer = null; h.click(button(row("a"), "解除禁言")); await settle(); assert.ok(answer, "the request is on its way"); };
+  const assertLifted = () => {
+    assert.equal(button(row("a"), "解除禁言"), undefined, "the action is gone");
+    assert.doesNotMatch(h.text(row("a")), /禁言中/);
+    assert.equal(button(row("a"), "刪除").disabled, false);
+  };
+  try {
+    // Roles saved and the focus moved on before the answer arrives.
+    await lift();
+    h.click(role("a", "editor")); h.click(role("b", "editor"));
+    h.click(button(row("a"), "保存")); await settle();
+    role("b", "editor").focus();
+    answer({ restricted: false }); await settle();
+    assertLifted();
+    assert.equal(h.document.activeElement, role("b", "editor"), "the focus stays where the user moved it");
+    assert.equal(role("a", "editor").checked, true, "the saved roles stay");
+    assert.equal(role("b", "editor").checked, true, "another row's unsaved role stays");
+
+    // A list read before the answer, but delivered after it, does not undo it.
+    h.click(role("b", "editor"));
+    send(h, h.$("#member-filters")); await settle();
+    await lift();
+    const lists = []; list = () => new Promise(resolve => lists.push(resolve));
+    send(h, h.$("#member-filters")); await settle();
+    answer({ restricted: false }); await settle();
+    assert.equal(lists.length, 2, "the list is read again");
+    lists[1](listed(members().map(item => ({ ...item, restricted: false })))); await settle();
+    lists[0](listed(members())); await settle();
+    assertLifted();
+    assert.equal(h.text("#member-status"), "已解除禁言。");
+    h.assertNoErrors(); h.api.assertNoUnexpected();
+  } finally { h.close(); }
+}
+
 async function mediaDeleteRemovesTileAndReportsInUse() {
   let rows = [media(1), media(2)];
   const h = await boot({ classic: true, hash: "#/media/library", routes(api) {
@@ -624,4 +670,4 @@ async function mediaDeleteRemovesTileAndReportsInUse() {
   } finally { h.close(); }
 }
 
-run({ mediaPagingFiltersUploadAndSafeLinks, mediaDeleteRemovesTileAndReportsInUse, severalFilesUploadOneByOneWithProgressAndOneSummary, oversizeFilesAreSkippedAndServerErrorsDoNotStopTheBatch, droppedFilesUploadAtOnceAndOtherDragsAreLeftAlone, anEndedSessionStopsTheBatchAndSaysSo, friendsCRUDConflictsAndUnknownOutcomeRetry, friendExpiredSessionOffersAnAccessibleReturn, settingsCardsRetryKeepScopesAndDirtyInput, layoutValidationOrderingConflictAndPageReferences, roleValidationCASAndConflictPreservesDraft, permissionsAreRowsInCategoriesAndRolesAreColumns, aNewRoleIsEditableAndTheMatrixFollowsIt, unknownPermissionsAndArbitraryRoleIDsRoundTrip, removingRoleColumnsAndSavingAnEmptyPolicy, matrixGuardsDefaultsAndSavingState, modulePermissionsAndDormantGrantsInTheMatrix, themeFailureAndDefaultCoverSelection });
+run({ mediaPagingFiltersUploadAndSafeLinks, liftingARestrictionSlowlyKeepsLaterWork, mediaDeleteRemovesTileAndReportsInUse, severalFilesUploadOneByOneWithProgressAndOneSummary, oversizeFilesAreSkippedAndServerErrorsDoNotStopTheBatch, droppedFilesUploadAtOnceAndOtherDragsAreLeftAlone, anEndedSessionStopsTheBatchAndSaysSo, friendsCRUDConflictsAndUnknownOutcomeRetry, friendExpiredSessionOffersAnAccessibleReturn, settingsCardsRetryKeepScopesAndDirtyInput, layoutValidationOrderingConflictAndPageReferences, roleValidationCASAndConflictPreservesDraft, permissionsAreRowsInCategoriesAndRolesAreColumns, aNewRoleIsEditableAndTheMatrixFollowsIt, unknownPermissionsAndArbitraryRoleIDsRoundTrip, removingRoleColumnsAndSavingAnEmptyPolicy, matrixGuardsDefaultsAndSavingState, modulePermissionsAndDormantGrantsInTheMatrix, themeFailureAndDefaultCoverSelection });
