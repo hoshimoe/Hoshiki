@@ -217,6 +217,15 @@
           <label class="hk-field"><span class="hk-field__label">文章網址前綴</span><span class="hk-input-group"><span class="hk-input-group__prefix" aria-hidden="true">/</span><input class="hk-input hk-mono" type="text" name="post_url_prefix" list="post-url-prefix-presets" maxlength="80" placeholder="posts" autocomplete="off" spellcheck="false"><span class="hk-input-group__suffix" aria-hidden="true">/</span></span><datalist id="post-url-prefix-presets"><option value="posts">/posts/（預設）</option><option value="archives">/archives/</option><option value="articles">/articles/</option><option value="blog">/blog/</option><option value="notes">/notes/</option></datalist><span class="hk-field__hint" data-post-prefix-hint>支援自訂路徑前綴（如 posts、archives、blog 或 blog/posts），留空則使用預設 /posts/；既有連結仍可存取。</span></label>
           <label class="hk-field"><span class="hk-field__label">留空時自動產生 Slug</span><select class="hk-select" name="post_slug_mode"><option value="date_id">日期 + 短碼（如 20261206-a1b2c3）</option><option value="cid">自動編號 CID（如 1、2、3）</option><option value="short_id">隨機短碼（如 a1b2c3d4）</option><option value="date">發佈日期（如 2026-12-06）</option><option value="title">依標題產生（失敗時回退日期短碼）</option></select><span class="hk-field__hint">新增文章時不需手動填寫 slug，留空即依此規則產生唯一網址。</span></label>
         </div>
+        <label class="hk-field">
+          <span class="hk-field__label">未來發佈時間權限</span>
+          <select class="hk-select" name="future_publish_policy">
+            <option value="allow">允許所有作者設定未來發佈時間（預設）</option>
+            <option value="admins_only">僅管理者可立即發佈未來時間（一般作者須改用定時發佈）</option>
+            <option value="disallow">禁止立即發佈未來時間（所有未來時間須改用定時發佈）</option>
+          </select>
+          <span class="hk-field__hint">控制立即發佈文章時是否允許將發佈時間設為未來；「定時發佈」功能不受此限制，到點後自動公開。</span>
+        </label>
       </fieldset>
       <fieldset class="hk-fieldset"><legend class="hk-legend">頭像</legend>
         <label class="hk-check"><input type="checkbox" name="gravatar_enabled"><span>啟用本站快取的 Gravatar 頭像<small class="hk-check__hint">頭像由本站代理與快取，讀者不會直接連線 Gravatar。</small></span></label>

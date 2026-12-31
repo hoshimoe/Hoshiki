@@ -35,7 +35,7 @@
   <script defer src="/assets/admin-settings.js"></script>
   
 </head>
-<body class="hk-admin" data-admin-app data-default-route="entries/posts" data-site-title="Hoshiki" data-post-url-prefix="posts" data-post-slug-mode="date_id">
+<body class="hk-admin" data-admin-app data-default-route="entries/posts" data-site-title="Hoshiki" data-post-url-prefix="posts" data-post-slug-mode="date_id" data-future-publish-policy="allow">
   <a class="hk-skip" href="#hk-main">跳至內容</a>
   <header class="hk-topbar" data-admin-topbar>
     <div class="hk-topbar__inner">
@@ -49,7 +49,7 @@
         <a class="hk-nav__link" href="#/comments/list" data-admin-section-link="comments" title="審核留言與調整留言規則">留言</a>
         <a class="hk-nav__link" href="#/media/library" data-admin-section-link="media" title="管理上傳檔案與表情貼圖">貼圖與媒體</a>
         <details class="hk-nav-group" data-admin-nav-group="community">
-          <summary class="hk-nav__link hk-nav-group__trigger"><span class="hk-nav-group__label">友鏈與社群</span><span class="hk-nav-group__caret" aria-hidden="true">▾</span></summary>
+          <summary class="hk-nav__link hk-nav-group__trigger"><span class="hk-nav-group__label">友鏈與社群</span><svg class="hk-icon hk-icon--xs hk-nav-group__caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary>
           <div class="hk-nav-group__menu hk-menu" role="menu">
             <a class="hk-nav__link hk-menu__item" role="menuitem" href="#/links/list" data-admin-section-link="links" title="友人帳鏈接與顯示方式">友情鏈接</a>
             <a class="hk-nav__link hk-menu__item" role="menuitem" href="#/linkapply/applications" data-admin-section-link="linkapply" title="自助申請記錄、自動回鏈驗證與抓取代理">友鏈申請</a>
@@ -63,7 +63,7 @@
         
       </nav>
       <div class="hk-topbar__tools">
-        <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener">查看網站<span class="hk-external" aria-hidden="true">↗</span></a>
+        <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener"><span>查看網站</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
         
 <div class="appearance-selector" data-appearance>
   <button type="button" class="appearance-button appearance-trigger" data-color-mode aria-haspopup="menu" aria-expanded="false">
@@ -142,6 +142,7 @@
     <div class="hk-tabs" role="group" aria-label="依狀態篩選" data-entry-status-tabs>
       <button type="button" class="hk-tab" data-status="active" aria-pressed="true">全部<span class="hk-count" data-count="active"></span></button>
       <button type="button" class="hk-tab" data-status="published" aria-pressed="false">已發佈<span class="hk-count" data-count="published"></span></button>
+      <button type="button" class="hk-tab" data-status="scheduled" aria-pressed="false">定時發佈<span class="hk-count" data-count="scheduled"></span></button>
       <button type="button" class="hk-tab" data-status="draft" aria-pressed="false">草稿<span class="hk-count" data-count="draft"></span></button>
       <button type="button" class="hk-tab" data-status="trash" aria-pressed="false">垃圾桶<span class="hk-count" data-count="trash"></span></button>
     </div>
@@ -199,6 +200,7 @@
     <div class="hk-tabs" role="group" aria-label="依狀態篩選" data-entry-status-tabs>
       <button type="button" class="hk-tab" data-status="active" aria-pressed="true">全部<span class="hk-count" data-count="active"></span></button>
       <button type="button" class="hk-tab" data-status="published" aria-pressed="false">已發佈<span class="hk-count" data-count="published"></span></button>
+      <button type="button" class="hk-tab" data-status="scheduled" aria-pressed="false">定時發佈<span class="hk-count" data-count="scheduled"></span></button>
       <button type="button" class="hk-tab" data-status="draft" aria-pressed="false">草稿<span class="hk-count" data-count="draft"></span></button>
       <button type="button" class="hk-tab" data-status="trash" aria-pressed="false">垃圾桶<span class="hk-count" data-count="trash"></span></button>
     </div>
@@ -267,7 +269,7 @@
 <form id="editor" class="hk-editor" novalidate>
   <input type="hidden" name="id">
   <header id="editor-status-bar" class="hk-editor__bar" tabindex="-1">
-    <a class="hk-btn hk-btn--ghost hk-btn--sm hk-editor__back" href="#/entries/posts" data-editor-back><span aria-hidden="true">←</span> <span data-editor-back-label>文章列表</span></a>
+    <a class="hk-btn hk-btn--ghost hk-btn--sm hk-editor__back" href="#/entries/posts" data-editor-back><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5m6-6-6 6 6 6"/></svg><span data-editor-back-label>文章列表</span></a>
     <div class="hk-editor__identity">
       <strong id="editor-current-title" class="hk-editor__title">未命名文章</strong>
       <div class="hk-editor__badges">
@@ -278,19 +280,21 @@
     </div>
     <div class="hk-editor__actions">
       <div class="hk-segmented hk-editor__modes" role="group" aria-label="編輯檢視" data-editor-modes>
-        <button type="button" data-editor-mode="write" aria-pressed="true">撰寫</button>
-        <button type="button" data-editor-mode="preview" aria-pressed="false">預覽</button>
-        <button type="button" data-editor-mode="split" aria-pressed="false" class="hk-editor__split-mode">並排</button>
+        <button type="button" data-editor-mode="write" aria-pressed="true"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg><span>撰寫</span></button>
+        <button type="button" data-editor-mode="preview" aria-pressed="false"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>預覽</span></button>
+        <button type="button" data-editor-mode="split" aria-pressed="false" class="hk-editor__split-mode"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg><span>並排</span></button>
       </div>
-      <button id="editor-save" type="submit" class="hk-btn hk-btn--sm">保存草稿</button>
-      <button id="publish" type="button" class="hk-btn hk-btn--sm hk-btn--primary" data-requires="entries.publish">發佈文章</button>
+      <button id="editor-save" type="submit" class="hk-btn hk-btn--sm" title="保存草稿 (Ctrl+S)">保存草稿</button>
+      <button id="schedule" type="button" class="hk-btn hk-btn--sm" data-requires="entries.publish" hidden title="於指定的未來時間自動公開"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-schedule-label>定時發佈</span></button>
+      <button id="publish" type="button" class="hk-btn hk-btn--sm hk-btn--primary" data-requires="entries.publish" title="發佈文章 (Ctrl+Enter)">發佈文章</button>
       <button id="editor-delete-permanent" type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-requires="entries.publish" hidden>永久刪除</button>
-      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__side-toggle" data-editor-side-toggle aria-pressed="true" aria-controls="editor-side-panel" title="顯示或隱藏右側文章設定">設定</button>
-      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-editor__focus-toggle" data-editor-focus-toggle aria-pressed="false" title="切換專注寫作模式">專注</button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-btn--icon hk-editor__side-toggle" data-editor-side-toggle aria-pressed="true" aria-controls="editor-side-panel" aria-label="顯示或隱藏右側文章設定" title="隱藏右側文章設定"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+      <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-btn--icon hk-editor__focus-toggle" data-editor-focus-toggle aria-pressed="false" aria-label="切換專注寫作模式" title="展開專注寫作模式"><svg class="hk-icon hk-icon--expand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><svg class="hk-icon hk-icon--compress" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg></button>
       <details class="hk-more" data-editor-more>
-        <summary class="hk-btn hk-btn--sm hk-btn--icon" aria-label="更多操作" title="更多操作"><span aria-hidden="true">⋯</span></summary>
+        <summary class="hk-btn hk-btn--sm hk-btn--icon" aria-label="更多操作" title="更多操作"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg></summary>
         <div class="hk-menu hk-menu--end" role="menu">
-          <a id="editor-view-public" class="hk-menu__item" role="menuitem" href="/" target="_blank" rel="noopener" hidden>檢視公開頁面</a>
+          <button id="editor-preview-public" class="hk-menu__item" type="button" role="menuitem">新分頁預覽公開版</button>
+          <a id="editor-view-public" class="hk-menu__item" role="menuitem" href="/" target="_blank" rel="noopener" hidden>檢視已發佈頁面</a>
           <button id="export-draft" class="hk-menu__item" type="button" role="menuitem">下載原稿</button>
           <button id="editor-reload" class="hk-menu__item" type="button" role="menuitem" hidden>載入伺服器版本</button>
           <button id="withdraw" class="hk-menu__item" type="button" role="menuitem" data-requires="entries.publish" hidden>撤下</button>
@@ -320,8 +324,22 @@
           <label class="hk-editor__body"><span class="hk-sr">內容</span><textarea name="body" rows="24" spellcheck="false" placeholder="開始寫作…支援 Markdown 與 HTML 語法，可直接貼上或拖放圖片"></textarea></label>
           <details id="editor-plugins" class="hk-disclosure hk-editor__plugins"><summary>外掛短碼</summary><div class="hk-editor__plugins-body"><div id="editor-plugin-list" class="hk-row"></div><p id="editor-plugin-status" class="hk-status" role="status"></p></div></details>
         </div>
-        <section id="editor-preview-panel" class="hk-editor__preview" aria-labelledby="editor-preview-title" hidden>
-          <header class="hk-editor__preview-head"><h2 id="editor-preview-title">內容預覽</h2><p id="editor-preview-status" class="hk-status hk-editor__preview-status" role="status"></p><button id="preview" type="button" class="hk-btn hk-btn--sm">更新預覽</button></header>
+        <section id="editor-preview-panel" class="hk-editor__preview" aria-labelledby="editor-preview-title" data-preview-viewport="desktop" hidden>
+          <header class="hk-editor__preview-head">
+            <h2 id="editor-preview-title">公開版預覽</h2>
+            <p id="editor-preview-status" class="hk-status hk-editor__preview-status" role="status"></p>
+            <div class="hk-editor__preview-tools">
+              <div class="hk-segmented hk-preview-viewports" role="group" aria-label="預覽寬度" data-preview-viewports>
+                <button type="button" data-preview-viewport-btn="desktop" aria-pressed="true" aria-label="桌面寬度" title="桌面寬度"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+                <button type="button" data-preview-viewport-btn="mobile" aria-pressed="false" aria-label="行動寬度" title="行動寬度"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg></button>
+              </div>
+              <button id="preview" type="button" class="hk-btn hk-btn--sm hk-btn--ghost hk-btn--icon" aria-label="重新整理預覽" title="重新整理預覽"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg></button>
+              <button id="preview-open-tab" type="button" class="hk-btn hk-btn--sm" title="在新分頁以完整站前版面預覽（不需發佈）"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg><span>新分頁預覽</span></button>
+            </div>
+          </header>
+          <div class="hk-editor__preview-stage">
+            <iframe id="preview-frame" class="hk-editor__preview-frame" title="公開版預覽" hidden></iframe>
+          </div>
           <div id="preview-content" class="prose" hidden></div>
         </section>
       </div>
@@ -331,7 +349,27 @@
         <summary class="hk-card__head"><span class="hk-card__title">發佈</span><span class="hk-card__summary" data-editor-summary="publishing"></span></summary>
         <div class="hk-card__body hk-stack">
           <label class="hk-field"><span class="hk-field__label">可見性</span><select class="hk-select" name="visibility"><option value="public">公開</option><option value="private">私人（只有後臺可見）</option></select></label>
-          <label class="hk-field"><span class="hk-field__label">發佈時間</span><input class="hk-input" name="published_at" type="datetime-local"><span class="hk-field__hint">決定排序與顯示日期，可設為過去的時間。</span></label>
+          <div class="hk-field">
+            <span class="hk-field__label">發佈時間 <span class="hk-field__tz hk-muted" data-published-tz></span></span>
+            <input type="hidden" name="published_at">
+            <div class="hk-datetime-row">
+              <input class="hk-input" type="date" data-published-date aria-label="發佈日期">
+              <input class="hk-input" type="time" step="60" data-published-time aria-label="發佈時刻">
+            </div>
+            <div class="hk-datetime-presets">
+              <button type="button" class="hk-chip-btn" data-published-preset="now">設為現在</button>
+              <button type="button" class="hk-chip-btn" data-published-preset="+1h">+1 小時</button>
+              <button type="button" class="hk-chip-btn" data-published-preset="tomorrow9">明天 09:00</button>
+            </div>
+            <span class="hk-field__hint" data-published-hint>決定排序與顯示時間，可自由設定過去或未來的日期與時刻；若要到點自動公開，請使用「定時發佈」。</span>
+          </div>
+          <div class="hk-schedule-box" data-editor-schedule-box data-requires="entries.publish" hidden>
+            <p class="hk-schedule-box__text" data-editor-schedule-text></p>
+            <div class="hk-row">
+              <button type="button" class="hk-btn hk-btn--sm" data-editor-schedule-btn><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-editor-schedule-btn-label>定時發佈</span></button>
+              <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-editor-unschedule-btn hidden>取消排程</button>
+            </div>
+          </div>
           <div class="hk-checks">
             <label class="hk-check"><input type="checkbox" name="is_pinned"><span>置頂顯示</span></label>
           </div>
@@ -362,13 +400,24 @@
       <details id="editor-group-taxonomy" class="hk-card hk-card--collapsible">
         <summary class="hk-card__head"><span class="hk-card__title">分類、標籤與摘要</span><span class="hk-card__summary" data-editor-summary="taxonomy"></span></summary>
         <div class="hk-card__body hk-stack">
-          <label class="hk-field" data-categories-freeform><span class="hk-field__label">分類</span><input class="hk-input" name="categories" placeholder="以逗號分隔" list="editor-category-suggestions" autocomplete="off"></label>
+          <div class="hk-field" data-categories-freeform>
+            <div class="hk-field__head">
+              <span class="hk-field__label">分類</span>
+              <button type="button" class="hk-chip-btn" data-editor-open-new-category data-requires="entries.create"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增分類</span></button>
+            </div>
+            <input type="hidden" name="categories">
+            <div class="hk-tax-picker" data-taxonomy-picker="category"></div>
+          </div>
           <datalist id="editor-category-suggestions"></datalist>
           <div class="hk-field" data-page-category-wrap hidden>
             <label class="hk-field"><span class="hk-field__label">頁面分類／板塊</span><select class="hk-select" name="page_category" id="editor-page-category"><option value="">全部已發佈文章（不篩選分類）</option></select></label>
-            <button type="button" id="editor-new-category" class="hk-btn hk-btn--sm hk-btn--ghost" data-requires="entries.create">新增分類</button>
+            <button type="button" id="editor-new-category" class="hk-btn hk-btn--sm hk-btn--ghost" data-requires="entries.create"><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增分類</span></button>
           </div>
-          <label class="hk-field"><span class="hk-field__label">標籤</span><input class="hk-input" name="tags" placeholder="以逗號分隔" autocomplete="off"></label>
+          <div class="hk-field">
+            <span class="hk-field__label">標籤</span>
+            <input type="hidden" name="tags">
+            <div class="hk-tax-picker" data-taxonomy-picker="tag"></div>
+          </div>
           <label class="hk-field"><span class="hk-field__label">摘要</span><textarea class="hk-textarea" name="excerpt" rows="3" placeholder="留空時自動擷取正文開頭"></textarea></label>
         </div>
       </details>
@@ -391,7 +440,7 @@
     </aside>
   </div>
   <dialog id="editor-category-dialog" class="hk-dialog" aria-labelledby="editor-category-dialog-title">
-    <header class="hk-dialog__head"><h2 id="editor-category-dialog-title">新增分類</h2><button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button></header>
+    <header class="hk-dialog__head"><h2 id="editor-category-dialog-title">新增分類</h2><button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-dialog-close aria-label="關閉"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
     <div class="hk-dialog__body hk-stack">
       <label class="hk-field"><span class="hk-field__label">分類名稱</span><input class="hk-input" name="new_category_name" maxlength="200" placeholder="例如：技術筆記" autocomplete="off"></label>
       <label class="hk-field"><span class="hk-field__label">網址 slug</span><input class="hk-input hk-mono" name="new_category_slug" maxlength="240" placeholder="例如：tech-notes" autocomplete="off"></label>
@@ -428,7 +477,7 @@
     </div>
     <div class="hk-page__actions">
       <a class="hk-btn" href="#/comments/settings" data-requires="settings.manage">留言設定</a>
-      <button id="load-moderation" class="hk-btn" type="button">重新載入</button>
+      <button id="load-moderation" class="hk-btn" type="button"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button>
     </div>
   </header>
   <p class="hk-policy-strip" data-comment-policy-strip hidden></p>
@@ -447,7 +496,7 @@
     <label class="hk-field hk-field--narrow" data-filter-extra><span class="hk-field__label">每頁</span><select class="hk-select" name="limit"><option>20</option><option>50</option><option>100</option></select></label>
     <input type="hidden" name="status" value="">
     <button type="submit" class="hk-btn">篩選</button>
-    <button type="button" class="hk-btn hk-btn--ghost hk-filters__toggle" aria-expanded="false" data-filters-toggle>更多篩選</button>
+    <button type="button" class="hk-btn hk-btn--ghost hk-filters__toggle" aria-expanded="false" data-filters-toggle><span>更多篩選</span><svg class="hk-icon hk-icon--xs hk-toggle-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
   </form>
   <div class="hk-bulkbar" data-comment-bulk>
     <label class="hk-check"><input type="checkbox" data-comment-select-all><span>全選本頁</span></label>
@@ -542,7 +591,7 @@
       <h1 class="hk-page__title" tabindex="-1">媒體庫</h1>
       <p class="hk-page__desc">上傳的圖片與附件。圖片會自動產生多種尺寸並移除 EXIF 資訊。</p>
     </div>
-    <div class="hk-page__actions"><button id="admin-media-refresh" class="hk-btn" type="button">重新載入</button></div>
+    <div class="hk-page__actions"><button id="admin-media-refresh" class="hk-btn" type="button"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button></div>
   </header>
   <form id="admin-media-upload-form" class="hk-dropzone" data-dropzone>
     <label class="hk-dropzone__label">
@@ -556,7 +605,7 @@
   <div class="hk-group-bar" data-media-groups hidden>
     <div class="hk-tabs" role="group" aria-label="媒體分組" data-media-group-tabs></div>
     <div class="hk-group-bar__actions">
-      <button type="button" class="hk-btn hk-btn--sm" data-media-group-add>+ 新增分組</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-media-group-add><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增分組</span></button>
       <button type="button" class="hk-btn hk-btn--sm hk-btn--ghost" data-media-group-rename hidden>重新命名</button>
       <button type="button" class="hk-btn hk-btn--sm hk-btn--danger" data-media-group-delete hidden>刪除分組</button>
     </div>
@@ -586,7 +635,7 @@
   <div class="hk-group-bar" data-emote-packs hidden>
     <div class="hk-tabs" role="group" aria-label="貼圖分組" data-emote-pack-tabs></div>
     <div class="hk-group-bar__actions">
-      <button type="button" class="hk-btn hk-btn--sm" data-emote-pack-add>+ 新增貼圖組</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-emote-pack-add><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增貼圖組</span></button>
     </div>
   </div>
   <div class="hk-split hk-split--aside">
@@ -624,7 +673,7 @@
   <div class="hk-group-bar" data-emote-packs hidden>
     <div class="hk-tabs" role="group" aria-label="貼圖分組" data-emote-pack-tabs></div>
     <div class="hk-group-bar__actions">
-      <button type="button" class="hk-btn hk-btn--sm" data-emote-pack-add>+ 新增貼圖組</button>
+      <button type="button" class="hk-btn hk-btn--sm" data-emote-pack-add><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增貼圖組</span></button>
     </div>
   </div>
   <div class="hk-split hk-split--aside">
@@ -666,7 +715,7 @@
       <h1 class="hk-page__title" tabindex="-1">友情鏈接</h1>
       <p class="hk-page__desc">友人帳的鏈接卡片。隱藏的鏈接保留資料但不在站前顯示。</p>
     </div>
-    <div class="hk-page__actions"><button type="button" id="admin-links-refresh" class="hk-btn">重新載入</button><button type="button" id="admin-link-new" class="hk-btn hk-btn--primary">新增鏈接</button></div>
+    <div class="hk-page__actions"><button type="button" id="admin-links-refresh" class="hk-btn"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button><button type="button" id="admin-link-new" class="hk-btn hk-btn--primary">新增鏈接</button></div>
   </header>
   <div class="hk-table-wrap"><table class="hk-table hk-table--links"><thead><tr><th scope="col">鏈接</th><th scope="col">分類</th><th scope="col">狀態</th><th scope="col">排序</th><th scope="col" class="hk-col-actions"><span class="hk-sr">操作</span></th></tr></thead><tbody id="admin-links-list"></tbody></table></div>
   <div class="hk-empty" data-links-empty hidden><p class="hk-empty__text">目前沒有友情鏈接。</p></div>
@@ -677,7 +726,7 @@
   <p id="admin-links-status" class="hk-status" role="status"></p>
   <dialog id="admin-link-dialog" class="hk-dialog hk-dialog--form" aria-labelledby="admin-link-editor-title">
     <form id="admin-link-form" class="hk-dialog__form">
-      <header class="hk-dialog__head"><h2 id="admin-link-editor-title">新增鏈接</h2><button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-link-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button></header>
+      <header class="hk-dialog__head"><h2 id="admin-link-editor-title">新增鏈接</h2><button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-link-dialog-close aria-label="關閉"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
       <div class="hk-dialog__body hk-stack">
         <div class="hk-form-grid">
           <label class="hk-field"><span class="hk-field__label">名稱</span><input class="hk-input" name="name" required maxlength="400" autocomplete="off"></label>
@@ -762,8 +811,8 @@
       <p class="hk-page__desc">檢視前台自助申請紀錄、回鏈抓取報告，並可重新驗證、手動核准加入友人帳、拒絕或撤銷已通過的友鏈</p>
     </div>
     <div class="hk-page__actions">
-      <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer">開啟申請頁 ↗</a>
-      <button type="button" id="admin-linkapply-refresh" class="hk-btn">重新載入</button>
+      <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer"><span>開啟申請頁</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
+      <button type="button" id="admin-linkapply-refresh" class="hk-btn"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button>
     </div>
   </header>
 
@@ -817,7 +866,7 @@
           <h2 id="admin-linkapply-dialog-title">申請詳情</h2>
           <span id="admin-linkapply-dialog-badge" class="hk-badge"></span>
         </div>
-        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-la-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-la-dialog-close aria-label="關閉"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </header>
       <div class="hk-dialog__body hk-stack">
         <section class="hk-la-report" aria-label="回鏈檢測報告">
@@ -871,7 +920,7 @@
       <p class="hk-page__desc">設定自助友鏈申請規則、要求對方包含的本站連結、自動核准行為，以及抓取目標頁面時使用的代理伺服器</p>
     </div>
     <div class="hk-page__actions">
-      <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer">檢視前台申請頁 ↗</a>
+      <a class="hk-btn" href="/links/apply" target="_blank" rel="noopener noreferrer"><span>檢視前台申請頁</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
     </div>
   </header>
 
@@ -1005,8 +1054,8 @@
       <p class="hk-page__desc">檢視各友鏈的 Hoshiki Bot 抓取狀態（可抓取／自動猜測路徑／明確禁用／明確 RSS 來源），並可逐站管理或立即同步</p>
     </div>
     <div class="hk-page__actions">
-      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer">開啟朋友圈 ↗</a>
-      <button type="button" id="admin-circle-refresh" class="hk-btn">重新載入</button>
+      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer"><span>開啟朋友圈</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
+      <button type="button" id="admin-circle-refresh" class="hk-btn"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button>
       <button type="button" id="admin-circle-sync-all" class="hk-btn hk-btn--primary">立即全部拉取</button>
     </div>
   </header>
@@ -1061,7 +1110,7 @@
           <h2 id="admin-circle-dialog-title">管理訂閱來源</h2>
           <span id="admin-circle-dialog-badge" class="hk-badge"></span>
         </div>
-        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-ci-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-ci-dialog-close aria-label="關閉"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </header>
       <div class="hk-dialog__body hk-stack">
         <section class="hk-ci-report" id="admin-circle-source-report" aria-label="抓取診斷資訊">
@@ -1111,8 +1160,8 @@
       <p class="hk-page__desc">管理伺服器已拉取的友站最新文章，可依友站篩選、隱藏特定條目或刪除過時項目</p>
     </div>
     <div class="hk-page__actions">
-      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer">檢視前台 ↗</a>
-      <button type="button" id="admin-circle-items-refresh" class="hk-btn">重新載入</button>
+      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer"><span>檢視前台</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
+      <button type="button" id="admin-circle-items-refresh" class="hk-btn"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button>
     </div>
   </header>
 
@@ -1162,7 +1211,7 @@
       <p class="hk-page__desc">全域啟用／禁用朋友圈與背景排程、設定 Hoshiki Bot 協議與 robots.txt 遵守規則，以及出站抓取代理</p>
     </div>
     <div class="hk-page__actions">
-      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer">檢視朋友圈頁面 ↗</a>
+      <a class="hk-btn" href="/circle" target="_blank" rel="noopener noreferrer"><span>檢視朋友圈頁面</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
     </div>
   </header>
 
@@ -1267,7 +1316,7 @@
       <p class="hk-page__desc">設定橫幅通知、首屏通知與全熒幕確認通知。內文支援 Markdown 連結與網址自動渲染。</p>
     </div>
     <div class="hk-page__actions">
-      <button type="button" id="admin-notices-refresh" class="hk-btn">重新載入</button>
+      <button type="button" id="admin-notices-refresh" class="hk-btn"><svg class="hk-icon hk-icon--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg><span>重新載入</span></button>
       <button type="button" id="admin-notice-new" class="hk-btn hk-btn--primary">新增公告</button>
     </div>
   </header>
@@ -1306,7 +1355,7 @@
     <form id="admin-notice-form" class="hk-dialog__form">
       <header class="hk-dialog__head">
         <h2 id="admin-notice-editor-title">新增公告</h2>
-        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-notice-dialog-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon" data-notice-dialog-close aria-label="關閉"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </header>
       <div class="hk-dialog__body hk-stack">
         <div class="hk-form-grid">
@@ -1469,7 +1518,7 @@
     <form method="dialog" id="member-delete-form" class="hk-dialog__form">
       <header class="hk-dialog__head">
         <h2 id="member-delete-title">刪除成員帳號</h2>
-        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" data-member-delete-close aria-label="關閉"><span aria-hidden="true">×</span></button>
+        <button type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" data-member-delete-close aria-label="關閉"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </header>
       <div class="hk-dialog__body hk-stack">
         <p id="member-delete-summary"></p>
@@ -1656,6 +1705,15 @@
           <label class="hk-field"><span class="hk-field__label">文章網址前綴</span><span class="hk-input-group"><span class="hk-input-group__prefix" aria-hidden="true">/</span><input class="hk-input hk-mono" type="text" name="post_url_prefix" list="post-url-prefix-presets" maxlength="80" placeholder="posts" autocomplete="off" spellcheck="false"><span class="hk-input-group__suffix" aria-hidden="true">/</span></span><datalist id="post-url-prefix-presets"><option value="posts">/posts/（預設）</option><option value="archives">/archives/</option><option value="articles">/articles/</option><option value="blog">/blog/</option><option value="notes">/notes/</option></datalist><span class="hk-field__hint" data-post-prefix-hint>支援自訂路徑前綴（如 posts、archives、blog 或 blog/posts），留空則使用預設 /posts/；既有連結仍可存取。</span></label>
           <label class="hk-field"><span class="hk-field__label">留空時自動產生 Slug</span><select class="hk-select" name="post_slug_mode"><option value="date_id">日期 + 短碼（如 20261206-a1b2c3）</option><option value="cid">自動編號 CID（如 1、2、3）</option><option value="short_id">隨機短碼（如 a1b2c3d4）</option><option value="date">發佈日期（如 2026-12-06）</option><option value="title">依標題產生（失敗時回退日期短碼）</option></select><span class="hk-field__hint">新增文章時不需手動填寫 slug，留空即依此規則產生唯一網址。</span></label>
         </div>
+        <label class="hk-field">
+          <span class="hk-field__label">未來發佈時間權限</span>
+          <select class="hk-select" name="future_publish_policy">
+            <option value="allow">允許所有作者設定未來發佈時間（預設）</option>
+            <option value="admins_only">僅管理者可立即發佈未來時間（一般作者須改用定時發佈）</option>
+            <option value="disallow">禁止立即發佈未來時間（所有未來時間須改用定時發佈）</option>
+          </select>
+          <span class="hk-field__hint">控制立即發佈文章時是否允許將發佈時間設為未來；「定時發佈」功能不受此限制，到點後自動公開。</span>
+        </label>
       </fieldset>
       <fieldset class="hk-fieldset"><legend class="hk-legend">頭像</legend>
         <label class="hk-check"><input type="checkbox" name="gravatar_enabled"><span>啟用本站快取的 Gravatar 頭像<small class="hk-check__hint">頭像由本站代理與快取，讀者不會直接連線 Gravatar。</small></span></label>
@@ -1708,7 +1766,7 @@
   </main>
   <div class="hk-toasts" data-admin-toasts role="status" aria-live="polite" aria-atomic="false"></div>
   <dialog id="media-library" class="hk-dialog hk-dialog--wide media-library" aria-labelledby="media-library-title">
-    <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><span aria-hidden="true">×</span></button></header>
+    <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
     <div class="hk-dialog__body">
       <div class="hk-media-picker-bar hk-row">
         <input id="media-library-search" type="search" class="hk-input hk-input--sm" placeholder="搜尋檔名…" aria-label="搜尋圖片">

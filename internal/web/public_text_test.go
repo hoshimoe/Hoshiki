@@ -1,9 +1,13 @@
 package web
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/hoshimoe/hoshiki/internal/auth"
+	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
 )
 
@@ -108,5 +112,59 @@ func TestPageTemplatesShowOnlyAWrittenLede(t *testing.T) {
 	}
 	if written := request(s, "GET", "/about-lede", "").Body.String(); !strings.Contains(written, `<p class="reading-lede">手寫的導言</p>`) {
 		t.Fatal("a written excerpt is the lede")
+	}
+}
+
+func TestMarkdownLineBreaksPreviewPublicExcerptAndSearch(t *testing.T) {
+	s, db, _ := fixture(t)
+	owner, err := db.ResolveMember(t.Context(), "test", "owner", "Owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cfg.Admins = []config.Admin{{Issuer: "test", Subject: "owner"}}
+	s.auth = &testIdentityService{Identity: &auth.Identity{MemberID: owner, Issuer: "test", Subject: "owner", CSRFToken: "test-csrf"}}
+
+	body := "第一行\n第二行\n\n\n第三段"
+
+	payload, _ := json.Marshal(map[string]string{"body": body, "format": "markdown", "kind": "post", "title": "換行測試"})
+	req := httptest.NewRequest("POST", "http://localhost:26820/api/v1/admin/preview", strings.NewReader(string(payload)))
+	req.Header.Set("X-CSRF-Token", "test-csrf")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	var preview struct {
+		HTML string `json:"html"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &preview) != nil {
+		t.Fatalf("preview failed: %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(preview.HTML, "<p>第一行<br/>\n第二行</p>") || !strings.Contains(preview.HTML, `class="prose-blank"`) {
+		t.Fatalf("preview HTML missing preserved line breaks: %s", preview.HTML)
+	}
+
+	entry, err := db.CreateEntry(t.Context(), owner, store.EntryInput{
+		Kind: "post", Slug: "line-breaks", Title: "換行測試", Body: body, Format: "markdown", Visibility: "public",
+	}, store.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry, err = db.PublishEntry(t.Context(), owner, entry.ID, entry.Revision, store.ID()); err != nil {
+		t.Fatal(err)
+	}
+
+	pub := request(s, "GET", store.Path(entry), "")
+	if pub.Code != 200 {
+		t.Fatalf("GET public post = %d", pub.Code)
+	}
+	pubHTML := pub.Body.String()
+	if !strings.Contains(pubHTML, "<p>第一行<br/>\n第二行</p>") || !strings.Contains(pubHTML, `class="prose-blank"`) {
+		t.Fatalf("public page missing preserved line breaks: %s", pubHTML)
+	}
+
+	rendered := string(s.renderer.HTML(body, "markdown"))
+	if got := contentExcerpt(rendered, 140); got != "第一行 第二行 第三段" {
+		t.Fatalf("contentExcerpt = %q, want %q", got, "第一行 第二行 第三段")
+	}
+	if got := searchPlainText(rendered); got != "第一行 第二行 第三段" {
+		t.Fatalf("searchPlainText = %q, want %q", got, "第一行 第二行 第三段")
 	}
 }

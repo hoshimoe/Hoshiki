@@ -148,6 +148,8 @@ type page struct {
 	PageLinks                                                                  []pageLink
 	ShowMasthead                                                               bool
 	CommentsEnabled                                                            bool
+	IsPreview                                                                  bool
+	IsPreviewEmbed                                                             bool
 	PreviewURL                                                                 string
 	Friends                                                                    *store.FriendList
 	FriendsVisible                                                             map[string]bool

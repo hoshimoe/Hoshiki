@@ -25,7 +25,7 @@
   {{range .Scripts}}<script defer src="{{.}}"></script>
   {{end}}
 </head>
-<body class="hk-admin" data-admin-app data-default-route="{{.DefaultRoute}}" data-site-title="{{.SiteTitle}}" data-post-url-prefix="{{.PostURLPrefix}}" data-post-slug-mode="{{.PostSlugMode}}">
+<body class="hk-admin" data-admin-app data-default-route="{{.DefaultRoute}}" data-site-title="{{.SiteTitle}}" data-post-url-prefix="{{.PostURLPrefix}}" data-post-slug-mode="{{.PostSlugMode}}" data-future-publish-policy="{{.FuturePublishPolicy}}">
   <a class="hk-skip" href="#hk-main">跳至內容</a>
   <header class="hk-topbar" data-admin-topbar>
     <div class="hk-topbar__inner">
@@ -36,7 +36,7 @@
       </a>
       <nav class="hk-nav" aria-label="後臺功能" data-admin-nav>
         {{range .NavItems}}{{if .IsGroup}}<details class="hk-nav-group" data-admin-nav-group="{{.GroupID}}">
-          <summary class="hk-nav__link hk-nav-group__trigger"><span class="hk-nav-group__label">{{.GroupLabel}}</span><span class="hk-nav-group__caret" aria-hidden="true">▾</span></summary>
+          <summary class="hk-nav__link hk-nav-group__trigger"><span class="hk-nav-group__label">{{.GroupLabel}}</span><svg class="hk-icon hk-icon--xs hk-nav-group__caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary>
           <div class="hk-nav-group__menu hk-menu" role="menu">
             {{range .Children}}<a class="hk-nav__link hk-menu__item" role="menuitem" href="{{printf "#/%s" .DefaultRoute}}" data-admin-section-link="{{.ID}}" title="{{.Description}}">{{.Label}}</a>
             {{end}}
@@ -46,7 +46,7 @@
         {{end}}{{end}}
       </nav>
       <div class="hk-topbar__tools">
-        <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener">查看網站<span class="hk-external" aria-hidden="true">↗</span></a>
+        <a class="hk-btn hk-btn--ghost hk-btn--sm hk-topbar__site" href="/" target="_blank" rel="noopener"><span>查看網站</span><svg class="hk-icon hk-icon--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M10 14 20 4M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
         {{template "appearance" .}}
         <details class="hk-account" data-admin-account>
           <summary class="hk-account__trigger" aria-label="帳號選單：{{.DisplayName}}">
@@ -84,7 +84,7 @@
   </main>
   <div class="hk-toasts" data-admin-toasts role="status" aria-live="polite" aria-atomic="false"></div>
   <dialog id="media-library" class="hk-dialog hk-dialog--wide media-library" aria-labelledby="media-library-title">
-    <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><span aria-hidden="true">×</span></button></header>
+    <header class="hk-dialog__head"><h2 id="media-library-title">圖片庫</h2><button id="media-library-close" type="button" class="hk-btn hk-btn--ghost hk-btn--icon dialog-dismiss" aria-label="關閉圖片庫"><svg class="hk-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
     <div class="hk-dialog__body">
       <div class="hk-media-picker-bar hk-row">
         <input id="media-library-search" type="search" class="hk-input hk-input--sm" placeholder="搜尋檔名…" aria-label="搜尋圖片">

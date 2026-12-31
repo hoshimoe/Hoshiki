@@ -1251,6 +1251,7 @@
         { name: "archive_direction", type: "select" },
         { name: "post_url_prefix", type: "text" },
         { name: "post_slug_mode", type: "select" },
+        { name: "future_publish_policy", type: "select" },
       ],
       source: readingPolicy,
       validate(patch) {

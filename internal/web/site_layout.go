@@ -453,6 +453,56 @@ func (s *Server) categories(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, 200, map[string]any{"items": categories})
 }
 
+func (s *Server) adminTaxonomies(w http.ResponseWriter, r *http.Request) {
+	i := s.identity(w, r, false, false)
+	if i == nil || !backendAllowed(i, "entries") {
+		if i != nil {
+			s.fail(w, r, http.StatusForbidden, "forbidden")
+		}
+		return
+	}
+	allItems, err := s.db.AllTaxonomies(r.Context())
+	if err != nil {
+		s.failure(w, r, err)
+		return
+	}
+	categories := make([]store.Taxonomy, 0)
+	tags := make([]store.Taxonomy, 0)
+	if permitted(i, store.PermissionEntriesEditAll) {
+		for _, item := range allItems {
+			if item.Kind == "category" {
+				categories = append(categories, item)
+			} else if item.Kind == "tag" {
+				tags = append(tags, item)
+			}
+		}
+	} else {
+		for _, item := range allItems {
+			if item.Kind == "category" {
+				categories = append(categories, item)
+			}
+		}
+		pubItems, pubErr := s.db.Taxonomies(r.Context())
+		if pubErr != nil {
+			s.failure(w, r, pubErr)
+			return
+		}
+		for _, item := range pubItems {
+			if item.Kind == "tag" {
+				tags = append(tags, item)
+			}
+		}
+	}
+	items := make([]store.Taxonomy, 0, len(categories)+len(tags))
+	items = append(items, categories...)
+	items = append(items, tags...)
+	jsonResponse(w, http.StatusOK, map[string]any{
+		"items":      items,
+		"categories": categories,
+		"tags":       tags,
+	})
+}
+
 func (s *Server) categoryItem(w http.ResponseWriter, r *http.Request) {
 	i := s.identity(w, r, true, true)
 	if i == nil {

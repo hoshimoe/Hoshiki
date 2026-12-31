@@ -487,6 +487,13 @@ func (r *Runtime) RunBackground(ctx context.Context) error {
 			runner.RunCircleScheduler(bgCtx)
 		}()
 	}
+	if runner, ok := r.handler.(interface{ RunEntryScheduler(context.Context) }); ok {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runner.RunEntryScheduler(bgCtx)
+		}()
+	}
 	err := r.worker.Run(bgCtx)
 	cancel()
 	wg.Wait()

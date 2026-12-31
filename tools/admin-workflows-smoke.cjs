@@ -276,7 +276,7 @@ async function settingsCardsRetryKeepScopesAndDirtyInput() {
     assert.equal(h.api.calls("PUT", "/api/v1/admin/reading-settings").length, 0, "reserved prefix rejected client-side");
     h.type(field("post_url_prefix"), "/Blog/Posts/");
     send(h, form); await settle();
-    assert.deepEqual(Object.keys(h.api.last("PUT", "/api/v1/admin/reading-settings").body).sort(), ["allow_external_target_override", "archive_direction", "archive_sort", "gravatar_enabled", "open_external_new_tab", "post_slug_mode", "post_url_prefix"]);
+    assert.deepEqual(Object.keys(h.api.last("PUT", "/api/v1/admin/reading-settings").body).sort(), ["allow_external_target_override", "archive_direction", "archive_sort", "future_publish_policy", "gravatar_enabled", "open_external_new_tab", "post_slug_mode", "post_url_prefix"]);
     assert.equal(reading.post_url_prefix, "blog/posts");
     assert.equal(h.document.body.dataset.postUrlPrefix, "blog/posts");
     assert.equal(reading.home_page_size, 7); assert.equal(reading.comment_page_size, 20);

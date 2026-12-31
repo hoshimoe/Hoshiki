@@ -342,12 +342,15 @@ func TestBackendPermissionDecisions(t *testing.T) {
 		"/api/v1/admin/themes":                  store.PermissionSettingsManage,
 		"/api/v1/admin/theme":                   store.PermissionSettingsManage,
 		"/api/v1/admin/categories":              "entries",
+		"/api/v1/admin/taxonomies":              "entries",
 		"/api/v1/admin/page-templates":          "entries",
 		"/api/v1/admin/entries":                 "entries",
 		"/api/v1/admin/entries/abc":             "entries",
 		"/api/v1/admin/entries/abc/revisions":   "entries",
 		"/api/v1/admin/entries/abc/publish":     "entries",
+		"/api/v1/admin/entries/abc/schedule":    "entries",
 		"/api/v1/admin/preview":                 "entries",
+		"/api/v1/admin/preview/session":         "entries",
 		"/api/v1/admin/plugins":                 "entries",
 		"/api/v1/admin/links":                   store.PermissionLinksManage,
 		"/api/v1/admin/links/abc":               store.PermissionLinksManage,
@@ -372,7 +375,7 @@ func TestBackendPermissionDecisions(t *testing.T) {
 // coreAdminSegments are the first path segments of the core admin API.
 var coreAdminSegments = []string{
 	"roles", "members", "comments", "media", "export", "site-layout", "page-options", "reading-settings",
-	"security-policy", "comment-policy", "themes", "theme", "categories", "page-templates", "entries", "preview", "plugins",
+	"security-policy", "comment-policy", "themes", "theme", "categories", "taxonomies", "page-templates", "entries", "preview", "plugins",
 }
 
 func TestEveryCoreAdminAPISegmentHasAnAuthorizationDecision(t *testing.T) {
@@ -692,10 +695,10 @@ func TestAdminEntriesListKeepsItsResponseShape(t *testing.T) {
 		}
 		if raw, ok := body["counts"]; ok {
 			var counts map[string]int
-			if err := json.Unmarshal(raw, &counts); err != nil || len(counts) != 4 {
+			if err := json.Unmarshal(raw, &counts); err != nil || len(counts) != 5 {
 				t.Errorf("counts %s: %v", raw, err)
 			}
-			for _, status := range []string{"active", "published", "draft", "trash"} {
+			for _, status := range []string{"active", "published", "scheduled", "draft", "trash"} {
 				if _, ok := counts[status]; !ok {
 					t.Errorf("counts lack %q: %s", status, raw)
 				}
@@ -714,7 +717,7 @@ func TestAdminEntriesCountsFollowKindAndScope(t *testing.T) {
 	site := newAdminSite(t)
 	site.seedEntryMatrix(t)
 	counts := func(active, published, draft, trash int) map[string]int {
-		return map[string]int{"active": active, "published": published, "draft": draft, "trash": trash}
+		return map[string]int{"active": active, "published": published, "scheduled": 0, "draft": draft, "trash": trash}
 	}
 	for _, test := range []struct {
 		name, session, query string
@@ -782,7 +785,7 @@ func TestAdminEntriesRejectsUnknownFilterValues(t *testing.T) {
 	site.seedEntryMatrix(t)
 	for _, session := range []string{"owner", "editor", "writer"} {
 		for _, query := range []string{
-			"?status=bogus", "?status=ACTIVE", "?status=Active", "?status=active,draft", "?status=scheduled", "?status=%20",
+			"?status=bogus", "?status=ACTIVE", "?status=Active", "?status=active,draft", "?status=archived", "?status=%20",
 			"?scope=everyone", "?scope=ALL", "?scope=Mine", "?scope=all,mine", "?scope=%20", "?scope=mine&scope=all",
 			"?kind=bogus", "?counts=1&status=bogus", "?counts=1&scope=bogus",
 		} {
@@ -793,7 +796,7 @@ func TestAdminEntriesRejectsUnknownFilterValues(t *testing.T) {
 		}
 	}
 	// Valid spellings of the same parameters keep working, including empty ones.
-	for _, query := range []string{"?status=", "?scope=", "?status=&scope=&kind=&counts=", "?status=active&scope=all&kind=post&counts=1"} {
+	for _, query := range []string{"?status=", "?scope=", "?status=&scope=&kind=&counts=", "?status=active&scope=all&kind=post&counts=1", "?status=scheduled&counts=1"} {
 		if w := site.get("owner", "/api/v1/admin/entries"+query); w.Code != http.StatusOK {
 			t.Errorf("%s = %d %s", query, w.Code, w.Body.String())
 		}

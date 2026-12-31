@@ -149,7 +149,7 @@ func (s *Server) prepareEntryPage(r *http.Request, e store.Entry) (page, error) 
 		return p, err
 	}
 	p.Reading = reading
-	if security.GlobalCommentsEnabled {
+	if security.GlobalCommentsEnabled && e.ID != "" {
 		requested := r.URL.Query().Get("comment_page")
 		if requested == "" && !p.IndependentCommentPage {
 			requested = r.URL.Query().Get("page")

@@ -32,6 +32,7 @@ type ReadingPolicy struct {
 	ArchiveDirection            string   `json:"archive_direction"`
 	PostURLPrefix               string   `json:"post_url_prefix,omitempty"`
 	PostSlugMode                string   `json:"post_slug_mode,omitempty"`
+	FuturePublishPolicy         string   `json:"future_publish_policy,omitempty"`
 }
 
 type ReadingPolicyPatch struct {
@@ -57,6 +58,7 @@ type ReadingPolicyPatch struct {
 	ArchiveDirection            *string   `json:"archive_direction,omitempty"`
 	PostURLPrefix               *string   `json:"post_url_prefix,omitempty"`
 	PostSlugMode                *string   `json:"post_slug_mode,omitempty"`
+	FuturePublishPolicy         *string   `json:"future_publish_policy,omitempty"`
 }
 
 var postURLPrefixSegment = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
@@ -124,11 +126,20 @@ func NormalizePostSlugMode(v string) string {
 	}
 }
 
+func NormalizeFuturePublishPolicy(v string) string {
+	switch v {
+	case "allow", "admins_only", "disallow":
+		return v
+	default:
+		return "allow"
+	}
+}
+
 func DefaultReadingPolicy(homeSize int) ReadingPolicy {
 	if homeSize < 1 || homeSize > 30 {
 		homeSize = 7
 	}
-	return ReadingPolicy{GravatarEnabled: true, HomePageSize: homeSize, AllowExternalTargetOverride: true, CommentOrder: "newest", CommentPageSize: 8, ShowExactCommentTime: true, CommentExternalLinkHint: true, AllowedCommentOrders: []string{"oldest", "newest"}, LinksSort: "created", LinksDirection: "asc", AllowedLinksSorts: []string{"name", "created", "category", "random"}, AllowLinksDirectionOverride: true, AllowLinksCategoryFilter: true, LinksPageSize: 24, ArchiveSort: "date", ArchiveDirection: "desc", PostURLPrefix: "posts", PostSlugMode: "date_id"}
+	return ReadingPolicy{GravatarEnabled: true, HomePageSize: homeSize, AllowExternalTargetOverride: true, CommentOrder: "newest", CommentPageSize: 8, ShowExactCommentTime: true, CommentExternalLinkHint: true, AllowedCommentOrders: []string{"oldest", "newest"}, LinksSort: "created", LinksDirection: "asc", AllowedLinksSorts: []string{"name", "created", "category", "random"}, AllowLinksDirectionOverride: true, AllowLinksCategoryFilter: true, LinksPageSize: 24, ArchiveSort: "date", ArchiveDirection: "desc", PostURLPrefix: "posts", PostSlugMode: "date_id", FuturePublishPolicy: "allow"}
 }
 
 func validChoices(values, allowed []string, chosen string) bool {
@@ -159,6 +170,9 @@ func (p ReadingPolicy) Validate() error {
 		return ErrInvalid
 	}
 	if p.PostSlugMode != "" && !contains([]string{"date_id", "cid", "short_id", "date", "title"}, p.PostSlugMode) {
+		return ErrInvalid
+	}
+	if p.FuturePublishPolicy != "" && !contains([]string{"allow", "admins_only", "disallow"}, p.FuturePublishPolicy) {
 		return ErrInvalid
 	}
 	return nil

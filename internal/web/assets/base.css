@@ -1136,6 +1136,7 @@ legend {
   color: var(--ink-2);
   font-size: 16px;
   line-height: 1.9;
+  white-space: pre-line;
   text-wrap: pretty;
 }
 
@@ -1829,6 +1830,7 @@ a.page-number:hover {
   color: var(--ink-2);
   font-size: 16px;
   line-height: 1.9;
+  white-space: pre-line;
 }
 
 .reading > .reading-cover {
@@ -1947,6 +1949,12 @@ a.page-number:hover {
 
 .prose p {
   text-wrap: pretty;
+}
+
+.prose p.prose-blank {
+  margin: 0;
+  line-height: 1.35;
+  user-select: none;
 }
 
 .prose :is(h1, h2, h3, h4, h5, h6) {
@@ -5049,6 +5057,39 @@ dialog::backdrop {
   background: rgb(var(--accent-rgb) / 0.12);
   color: var(--accent);
   font-weight: 600;
+}
+
+/* ----- Admin Public Preview -------------------------------------------- */
+
+.preview-ribbon {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-bottom: 1px solid rgb(var(--accent-rgb) / 0.28);
+  background: color-mix(in srgb, var(--surface-solid) 92%, var(--accent) 8%);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.preview-ribbon__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.2);
+}
+
+body.is-preview-embed .site-main {
+  padding-top: clamp(24px, 4vw, 44px);
+  padding-bottom: clamp(32px, 5vw, 56px);
 }
 
 /* ----- Print ------------------------------------------------------------ */

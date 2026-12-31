@@ -45,7 +45,7 @@ async function testListStatusScopeCountsAndFilters() {
     assert.equal(h.route().route, "entries/posts", "the admin opens on the post list");
     assert.deepEqual(listCalls(h).map(query), [{ kind: "post", status: "active", limit: "20", counts: "1" }], "first load asks for active entries with counts");
     assert.deepEqual(titles(h), ["Alpha", "Beta", "Delta"], "active hides the trash");
-    assert.deepEqual(counts(h), { active: "3", published: "2", draft: "1", trash: "1" });
+    assert.deepEqual(counts(h), { active: "3", published: "2", scheduled: "0", draft: "1", trash: "1" });
     assert.deepEqual(pressed(list, "data-status"), ["active"]);
     assert.deepEqual(pressed(list, "data-scope"), ["all"]);
     assert.equal(list.querySelector("[data-entry-scope]").hidden, false, "editors of every entry get the scope switch");
@@ -64,7 +64,7 @@ async function testListStatusScopeCountsAndFilters() {
     assert.deepEqual(links(alpha), [["編輯", "#/entries/edit/a"], ["檢視", "/posts/alpha"]], "public published entries link to the site");
     assert.equal(beta.querySelector(".hk-badge[data-status]").textContent, "草稿");
     assert.match(beta.querySelector(".hk-cell-sub").textContent, /私人/, "private entries are marked");
-    assert.deepEqual(links(beta), [["編輯", "#/entries/edit/b"]], "drafts have no public link");
+    assert.deepEqual(links(beta), [["編輯", "#/entries/edit/b"], ["預覽", "/admin/preview/entry/b"]], "drafts link to admin preview rather than a public post URL");
     assert.equal(beta.querySelector(".hk-col-meta").textContent, "—");
     assert.equal(beta.querySelector('td[data-col="author"]').textContent, "Writer");
     assert.deepEqual(links(delta)[1], ["檢視", "/posts/delta"]);
@@ -87,7 +87,7 @@ async function testListStatusScopeCountsAndFilters() {
     await settle();
     assert.deepEqual(query(listCalls(h).at(-1)), { kind: "post", status: "trash", scope: "mine", limit: "20", counts: "1" });
     assert.deepEqual(titles(h), ["Gamma"]);
-    assert.deepEqual(counts(h), { active: "1", published: "1", draft: "0", trash: "1" });
+    assert.deepEqual(counts(h), { active: "1", published: "1", scheduled: "0", draft: "0", trash: "1" });
     assert.deepEqual(pressed(list, "data-scope"), ["mine"]);
     assert.equal(list.querySelector('th[data-col="author"]').hidden, true, "my own list has no author column");
     assert.equal(h.rows()[0].querySelector('td[data-col="author"]').hidden, true);
@@ -98,7 +98,7 @@ async function testListStatusScopeCountsAndFilters() {
     h.click(list.querySelector('[data-scope="all"]'));
     await settle();
     assert.deepEqual(query(listCalls(h).at(-1)), { kind: "post", status: "trash", limit: "20", counts: "1" });
-    assert.deepEqual(counts(h), { active: "3", published: "2", draft: "1", trash: "1" });
+    assert.deepEqual(counts(h), { active: "3", published: "2", scheduled: "0", draft: "1", trash: "1" });
     assert.equal(list.querySelector('th[data-col="author"]').hidden, false);
     h.click(list.querySelector('[data-status="active"]'));
     await settle();
@@ -194,7 +194,7 @@ async function testListPagingStaleResponsesAndErrors() {
     assert.equal(status.textContent, "");
     assert.equal(status.dataset.state, undefined);
     assert.equal(h.rows().length, 20);
-    assert.deepEqual(counts(h), { active: "25", published: "13", draft: "12", trash: "0" });
+    assert.deepEqual(counts(h), { active: "25", published: "13", scheduled: "0", draft: "12", trash: "0" });
 
     const pager = list.querySelector("[data-entry-pager]");
     const [previous, next] = pager.querySelectorAll(".hk-pager__buttons button");
@@ -327,7 +327,7 @@ async function testAuthorSeesOnlyOwnEntries() {
     assert.equal(list.querySelector("[data-entry-scope-note]").textContent, "只列出你撰寫的文章。");
     assert.deepEqual(listCalls(h).map(query), [{ kind: "post", status: "active", limit: "20", counts: "1" }], "the server narrows an author's list; the page sends no scope");
     assert.deepEqual(titles(h), ["My draft", "My post"]);
-    assert.deepEqual(counts(h), { active: "2", published: "1", draft: "1", trash: "1" });
+    assert.deepEqual(counts(h), { active: "2", published: "1", scheduled: "0", draft: "1", trash: "1" });
     assert.equal(list.querySelector('th[data-col="author"]').hidden, true, "no author column for an author's own list");
     assert.ok(h.rows().every((row) => row.querySelector('td[data-col="author"]').hidden));
     assert.equal(list.querySelector("[data-entry-new]").hidden, false, "authors can start entries");
