@@ -227,8 +227,8 @@ func textMedia(body string, translations []EntryTranslation) []string {
 }
 
 // shownMedia lists the files that readers of the text or its translations see.
-// The store does not know the site's own address, so files that the text names
-// by their full address are left to the caller.
+// The store knows neither the site's own address nor its plugins, so files that
+// the text names by their full address or through a plugin are left to the caller.
 func shownMedia(entry Entry) []string {
 	var r render.Renderer
 	ids := r.Media(entry.Body, entry.Format, "")

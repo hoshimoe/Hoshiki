@@ -249,7 +249,7 @@ func TestEntryLifecycle(t *testing.T) {
 		return e
 	}
 	input := fmt.Sprintf(`{"kind":"post","slug":"welcome","language":"zh-Hant","title":"說明","author_name":"Editor",
- "body":"主文","translations":[{"lang":"zh","title":"说明"},{"lang":"en","title":"Help"},{"lang":"ja","title":"案内","body":"/media/%s/file.png"}],
+ "body":"主文","translations":[{"lang":"zh","title":"说明"},{"lang":"en","title":"Help"},{"lang":"ja","title":"案内","body":"![file](/media/%s/file.png)"}],
  "taxonomies":[{"kind":"category","slug":"faq"},{"kind":"tag","slug":"help"}]}`, m.ID)
 	file := filepath.Join(dir, "post.json")
 	if err = os.WriteFile(file, []byte(input), 0600); err != nil {
@@ -294,14 +294,15 @@ func TestEntryLifecycle(t *testing.T) {
 	if err = run("", "--mode", "publish", "--id", first.ID, "--revision", "1"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("stale publish: %v", err)
 	}
-	if err = run("", "--mode", "publish", "--slug", "welcome"); !errors.Is(err, media.ErrNotFound) {
+	var missing *store.MediaMissingError
+	if err = run("", "--mode", "publish", "--slug", "welcome"); !errors.As(err, &missing) {
 		t.Fatalf("missing blob: %v", err)
 	}
 	for _, bad := range []string{"size!", "oops"} {
 		if err = os.WriteFile(filepath.Join(dir, m.StorageKey), []byte(bad), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err = run("", "--mode", "publish", "--id", first.ID); err == nil || !strings.Contains(err.Error(), "referenced media") {
+		if err = run("", "--mode", "publish", "--id", first.ID); !errors.As(err, &missing) {
 			t.Fatalf("bad blob: %v", err)
 		}
 	}
@@ -344,7 +345,7 @@ func TestEntryLifecycle(t *testing.T) {
 		cfg.MediaDir = t.TempDir()
 		return cfg, nil
 	}
-	payload := fmt.Sprintf(`{"id":%q,"revision":9,"publish":true,"title":"Final","body":"/media/%s/file.png"}`, first.ID, m.ID)
+	payload := fmt.Sprintf(`{"id":%q,"revision":9,"publish":true,"title":"Final","body":"![file](/media/%s/file.png)"}`, first.ID, m.ID)
 	final := entry(payload, "--mode", "upsert", "--input", "-")
 	if final.ID != first.ID || final.Status != "published" || final.Revision != 11 || final.Slug != "welcome" {
 		t.Fatalf("JSON publish: %+v", final)
@@ -491,9 +492,10 @@ func TestEntryReplay(t *testing.T) {
 	if err = db.AddMedia(ctx, "operator", m); err != nil {
 		t.Fatal(err)
 	}
-	payload := fmt.Sprintf(`{"title":"Auto slug","body":"/media/%s/image.png","taxonomies":[{"slug":"new-term"}]}`, m.ID)
+	payload := fmt.Sprintf(`{"title":"Auto slug","body":"![file](/media/%s/image.png)","taxonomies":[{"slug":"new-term"}]}`, m.ID)
 	args := []string{"--mode", "upsert", "--input", "-", "--publish", "--idempotency-key", "repair-key"}
-	if _, err = runEntryCLI(t, opts, payload, args...); !errors.Is(err, media.ErrNotFound) {
+	var missing *store.MediaMissingError
+	if _, err = runEntryCLI(t, opts, payload, args...); !errors.As(err, &missing) {
 		t.Fatalf("missing media: %v", err)
 	}
 	check(2, 5, 11)

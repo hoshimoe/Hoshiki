@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,14 +55,6 @@ func (s *Server) verifyEntryMedia(ctx context.Context, entry store.Entry) error 
 	}
 	if entry.CoverMediaID != "" {
 		ids = append(ids, entry.CoverMediaID)
-	}
-	// The entry also refers to files that its text only mentions, such as in a
-	// code sample. Readers do not need those.
-	mentioned := mediaReferences(entry.Body, entry.Translations...)
-	for _, id := range entry.MediaIDs {
-		if !slices.Contains(mentioned, id) {
-			ids = append(ids, id)
-		}
 	}
 	checked := map[string]bool{}
 	var missing []string
