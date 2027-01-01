@@ -599,6 +599,163 @@ async function themeFailureAndDefaultCoverSelection() {
   } finally { h.close(); }
 }
 
+async function memberRoleEditDuring(phase) {
+  const saving = deferred(), reloading = deferred(), lifting = deferred();
+  const waitingForList = phase === "reload" || phase === "lift";
+  const members = ["a", "b"].map(id => ({
+    member: { id, display_name: id.toUpperCase() }, role_ids: ["member"],
+    revision: 1, policy_revision: 3, restricted: id === "a" && phase === "lift",
+  }));
+  let reads = 0;
+  const h = await boot({ classic: true, hash: "#/roles/members", routes(api) {
+    api.on("GET", "/api/v1/admin/roles", () => ({ policy: matrixPolicy(), permissions: ALL_PERMISSIONS }));
+    api.on("GET", "/api/v1/admin/members", async () => {
+      const list = members.map(item => ({ ...item }));
+      if (++reads === 2 && waitingForList) await reloading.promise;
+      return { items: list, total: list.length, page: 1, page_size: 20 };
+    });
+    api.on("PUT", "/api/v1/admin/members/:id/roles", async (request, params) => {
+      if (params.id === "a") {
+        await saving.promise;
+        if (phase === "failure") return failure(409, "Revision changed");
+      }
+      const item = members.find(item => item.member.id === params.id);
+      item.role_ids = request.body.role_ids;
+      item.revision++;
+      return { ...item };
+    });
+    api.on("DELETE", "/api/v1/admin/members/a/restriction", async () => {
+      await lifting.promise;
+      members[0].restricted = false;
+      return { restricted: false };
+    });
+  } });
+  const row = id => h.$(`tr[data-member-id="${id}"]`);
+  const editor = id => h.$('input[value="editor"]', row(id));
+  const save = id => button(row(id), "保存");
+  try {
+    if (phase === "lift") {
+      h.click(button(row("a"), "解除禁言")); await settle();
+      assert.equal(h.api.calls("DELETE", "/api/v1/admin/members/a/restriction").length, 1);
+    }
+    h.click(editor("a"));
+    if (phase === "before") h.click(editor("b"));
+    h.click(save("a")); await settle();
+    assert.equal(h.api.calls("PUT", "/api/v1/admin/members/a/roles").length, 1);
+    if (waitingForList) {
+      saving.resolve(); await settle();
+      assert.equal(reads, 2, "the refresh is pending");
+    }
+    const edited = editor("b");
+    edited.focus();
+    if (phase !== "before") h.click(edited);
+    if (phase === "lift") { lifting.resolve(); await settle(); }
+    saving.resolve(); reloading.resolve(); await settle();
+
+    assert.equal(editor("b").checked, true, "the other member's new selection survives");
+    assert.equal(h.document.activeElement, editor("b"), "focus stays on the edited role");
+    assert.equal(row("b").dataset.dirty, "true");
+    assert.equal(save("b").disabled, false, "the outstanding edit can now be saved");
+    assert.equal(save("a").disabled, phase !== "failure", "a failed save remains retryable");
+    if (phase === "lift") assert.equal(button(row("a"), "解除禁言"), undefined);
+
+    h.click(save("b")); await settle();
+    const written = h.api.calls("PUT", "/api/v1/admin/members/b/roles");
+    assert.equal(written.length, 1);
+    assert.equal(written[0].body.revision, 1);
+    assert.deepEqual([...written[0].body.role_ids].sort(), ["editor", "member"]);
+    assert.equal(editor("b").checked, true);
+    assert.equal(save("b").disabled, true);
+    h.assertNoErrors(); h.api.assertNoUnexpected();
+  } finally { h.close(); }
+}
+
+async function earlierMemberList(phase) {
+  const reading = deferred(), writing = deferred();
+  const retry = phase.startsWith("retry");
+  const paging = phase === "page" || phase === "retry-page";
+  let failed = false;
+  const a = { member: { id: "a", display_name: "A" }, role_ids: ["member"], revision: 1, policy_revision: 3 };
+  const b = { ...a, member: { id: "b", display_name: "B" } };
+  const h = await boot({ classic: true, hash: "#/roles/members", routes(api) {
+    api.on("GET", "/api/v1/admin/roles", () => ({ policy: matrixPolicy(), permissions: ALL_PERMISSIONS }));
+    api.on("GET", "/api/v1/admin/members", async request => {
+      const page = Number(request.query.get("page"));
+      if (page === 2 || request.query.get("q")) {
+        if (retry && !failed) { failed = true; return failure(503, "List unavailable"); }
+        const items = page === 2 ? [{ ...a, member: { id: "c", display_name: "C" } }] : [a];
+        await reading.promise;
+        return { items, page, page_size: 2, total: page === 2 ? 3 : 1 };
+      }
+      return { items: [a, b], page: 1, page_size: 2, total: 3 };
+    });
+    api.on("PUT", "/api/v1/admin/members/a/roles", async request => {
+      await writing.promise;
+      return { ...a, role_ids: request.body.role_ids, revision: request.body.revision + 1 };
+    });
+  } });
+  const editor = id => h.$(`tr[data-member-id="${id}"] input[value="editor"]`);
+  const save = id => button(h.$(`tr[data-member-id="${id}"]`), "保存");
+  try {
+    const query = h.$('#member-filters [name="q"]');
+    const initial = h.text("#member-page");
+    if (phase === "discard" || phase === "later" || phase === "retry-dirty") h.click(editor("b"));
+    if (paging) h.click("#member-next");
+    else { query.value = "A"; send(h, h.$("#member-filters")); }
+    await settle();
+    assert.equal(h.api.calls("GET", "/api/v1/admin/members").length, 2);
+    if (retry) {
+      const again = h.$("#member-status + [data-people-retry]");
+      assert.equal(again.hidden, false, "list failure offers a retry");
+      h.click(again); await settle();
+      const calls = h.api.calls("GET", "/api/v1/admin/members");
+      assert.equal(calls.length, 3, "a confirmed discard can be retried");
+      assert.equal(calls[2].url, calls[1].url, "retry the requested page and filter");
+    }
+    if (phase === "discard" || (retry && phase !== "retry-edit")) {
+      reading.resolve(); await settle();
+      assert.ok(!editor("b"), "the filter applies after an explicit discard");
+      assert.equal(query.value, paging ? "" : "A");
+      assert.ok(editor(paging ? "c" : "a"));
+      assert.equal(h.w.HoshikiAdmin.hasUnsaved(), false);
+      h.assertNoErrors(); h.api.assertNoUnexpected();
+      return;
+    }
+    h.click(editor("a")); h.click(save("a")); await settle();
+    if (phase !== "later") h.click(editor("b"));
+    editor("b").focus();
+    if (phase === "early") { reading.resolve(); await settle(); }
+    writing.resolve(); await settle();
+    reading.resolve(); await settle();
+
+    assert.equal(query.value, "", "the old filter still describes the visible list");
+    assert.equal(h.text("#member-page"), initial, "the old page is still visible");
+    assert.equal(editor("a")?.checked, true, "the older read did not undo A's save");
+    assert.equal(editor("b")?.checked, true, "B's selection remains visible");
+    assert.equal(h.document.activeElement, editor("b"));
+    assert.equal(save("b").disabled, false);
+    h.click(editor("a")); h.click(save("a")); await settle();
+    assert.equal(h.api.last("PUT", "/api/v1/admin/members/a/roles").body.revision, 2);
+    h.assertNoErrors(); h.api.assertNoUnexpected();
+  } finally { h.close(); }
+}
+
+const memberRoleEdits = {
+  retryFailedMemberFilter: () => earlierMemberList("retry"),
+  retryFailedMemberPage: () => earlierMemberList("retry-page"),
+  retryAfterConfirmedDiscard: () => earlierMemberList("retry-dirty"),
+  keepMemberChangesMadeAfterRetry: () => earlierMemberList("retry-edit"),
+  memberFilterReturnsBeforeSave: () => earlierMemberList("early"),
+  memberPageReturnsAfterSave: () => earlierMemberList("page"),
+  confirmedFilterDiscardsPendingRoles: () => earlierMemberList("discard"),
+  editsAfterConfirmingAFilterSurvive: () => earlierMemberList("later"),
+  editBeforeSavingAnotherMember: () => memberRoleEditDuring("before"),
+  editWhileSavingAnotherMember: () => memberRoleEditDuring("save"),
+  editWhileReloadingAfterSaving: () => memberRoleEditDuring("reload"),
+  editDuringSaveAndRestrictionRemoval: () => memberRoleEditDuring("lift"),
+  editWhileAnotherSaveFails: () => memberRoleEditDuring("failure"),
+};
+
 async function liftingARestrictionSlowlyKeepsLaterWork() {
   const members = () => ["a", "b"].map(id => ({ member: { id, display_name: id.toUpperCase() }, role_ids: ["member"], revision: 1, policy_revision: 3, restricted: id === "a" }));
   const listed = items => ({ items, total: items.length, page: 1, page_size: 20 });
@@ -670,4 +827,4 @@ async function mediaDeleteRemovesTileAndReportsInUse() {
   } finally { h.close(); }
 }
 
-run({ mediaPagingFiltersUploadAndSafeLinks, liftingARestrictionSlowlyKeepsLaterWork, mediaDeleteRemovesTileAndReportsInUse, severalFilesUploadOneByOneWithProgressAndOneSummary, oversizeFilesAreSkippedAndServerErrorsDoNotStopTheBatch, droppedFilesUploadAtOnceAndOtherDragsAreLeftAlone, anEndedSessionStopsTheBatchAndSaysSo, friendsCRUDConflictsAndUnknownOutcomeRetry, friendExpiredSessionOffersAnAccessibleReturn, settingsCardsRetryKeepScopesAndDirtyInput, layoutValidationOrderingConflictAndPageReferences, roleValidationCASAndConflictPreservesDraft, permissionsAreRowsInCategoriesAndRolesAreColumns, aNewRoleIsEditableAndTheMatrixFollowsIt, unknownPermissionsAndArbitraryRoleIDsRoundTrip, removingRoleColumnsAndSavingAnEmptyPolicy, matrixGuardsDefaultsAndSavingState, modulePermissionsAndDormantGrantsInTheMatrix, themeFailureAndDefaultCoverSelection });
+run({ mediaPagingFiltersUploadAndSafeLinks, ...memberRoleEdits, liftingARestrictionSlowlyKeepsLaterWork, mediaDeleteRemovesTileAndReportsInUse, severalFilesUploadOneByOneWithProgressAndOneSummary, oversizeFilesAreSkippedAndServerErrorsDoNotStopTheBatch, droppedFilesUploadAtOnceAndOtherDragsAreLeftAlone, anEndedSessionStopsTheBatchAndSaysSo, friendsCRUDConflictsAndUnknownOutcomeRetry, friendExpiredSessionOffersAnAccessibleReturn, settingsCardsRetryKeepScopesAndDirtyInput, layoutValidationOrderingConflictAndPageReferences, roleValidationCASAndConflictPreservesDraft, permissionsAreRowsInCategoriesAndRolesAreColumns, aNewRoleIsEditableAndTheMatrixFollowsIt, unknownPermissionsAndArbitraryRoleIDsRoundTrip, removingRoleColumnsAndSavingAnEmptyPolicy, matrixGuardsDefaultsAndSavingState, modulePermissionsAndDormantGrantsInTheMatrix, themeFailureAndDefaultCoverSelection });
