@@ -18,6 +18,11 @@ func (s *Server) PublishDueScheduledEntries(ctx context.Context) (int, error) {
 	if !ok {
 		return 0, nil
 	}
+	if tallyRepo, ok := s.db.(store.AdminEntryTallyRepository); ok {
+		if tally, err := tallyRepo.AdminEntryTally(ctx, "", ""); err == nil && tally.Scheduled == 0 {
+			return 0, nil
+		}
+	}
 	published, err := repo.PublishDueScheduledEntries(ctx, time.Now().UTC(), 20)
 	if len(published) > 0 {
 		if s.clientSearch() {

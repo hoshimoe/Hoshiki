@@ -270,7 +270,7 @@ func (s *Server) memberProfile(w http.ResponseWriter, r *http.Request) {
 	location, _ := time.LoadLocation(s.cfg.Timezone)
 	basePath := "/people/" + url.PathEscape(profile.PublicKey)
 	avatar := s.avatars.localURL(profile.AvatarURL)
-	if avatar != "" && !strings.HasPrefix(avatar, "/avatars/") && !visitorConsent(r).ThirdPartyAvatars {
+	if avatar != "" && !strings.HasPrefix(avatar, "/avatars/") && !s.visitorConsent(r).ThirdPartyAvatars {
 		avatar = ""
 	}
 	displayName := strings.TrimSpace(profile.DisplayName)
@@ -342,7 +342,7 @@ func (s *Server) memberProfile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		view.PostsPage = postPage
-		desiredLang, _ := preferredLanguage(r)
+		desiredLang, _ := s.preferredLanguage(r)
 		for _, entry := range entries {
 			ev := s.entryViewForLang(entry, desiredLang)
 			if !ev.ExplicitCover && reading.DefaultCoverMediaID != "" {

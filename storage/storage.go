@@ -83,6 +83,7 @@ type Restriction = store.Restriction
 type Revision = store.Revision
 type RevisionRepository = store.RevisionRepository
 type RevisionSummary = store.RevisionSummary
+type ScheduledEntryRepository = store.ScheduledEntryRepository
 type SecurityPolicy = store.SecurityPolicy
 type SecurityPolicyPatch = store.SecurityPolicyPatch
 type SiteLayout = store.SiteLayout

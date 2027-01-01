@@ -75,7 +75,7 @@ func (s *Server) publicLinks(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, err)
 		return
 	}
-	allowAvatars := visitorConsent(r).ThirdPartyAvatars
+	allowAvatars := s.visitorConsent(r).ThirdPartyAvatars
 	items := make([]publicFriend, 0, len(result.Items))
 	for _, item := range result.Items {
 		avatarURL := item.AvatarURL

@@ -80,7 +80,7 @@ func (s *Server) publicUIMessages(r *http.Request) map[string]string {
 	if err != nil {
 		return buildUIMessages(defaultUILanguage, nil)
 	}
-	lang := resolveUILanguage(r, layout, "", false)
+	lang := s.resolveUILanguage(r, layout, "", false)
 	return buildUIMessages(lang, layout.UILabels)
 }
 

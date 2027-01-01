@@ -61,13 +61,13 @@ func (s *Server) comments(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("snapshot") == "1" {
 		limit = 0
 	}
-	result, err := s.resolveCommentPage(r.Context(), r.PathValue("id"), member, commentPageNumber(r.URL.Query().Get("page")), limit, commentOrder(r, policy), r.URL.Query().Get("anchor"))
+	result, err := s.resolveCommentPage(r.Context(), r.PathValue("id"), member, commentPageNumber(r.URL.Query().Get("page")), limit, s.commentOrder(r, policy), r.URL.Query().Get("anchor"))
 	if err != nil {
 		s.failure(w, r, err)
 		return
 	}
 	s.localizeCommentAvatars(result.Items)
-	filterCommentAvatars(result.Items, visitorConsent(r).ThirdPartyAvatars)
+	filterCommentAvatars(result.Items, s.visitorConsent(r).ThirdPartyAvatars)
 	ui := s.publicUIMessages(r)
 	preparePublicComments(result.Items, s.cfg.PublicURL, policy, ui)
 	items := make([]publicComment, 0, len(result.Items))
@@ -183,7 +183,7 @@ func (s *Server) adminComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.localizeCommentAvatars(rows)
-	filterCommentAvatars(rows, visitorConsent(r).ThirdPartyAvatars)
+	filterCommentAvatars(rows, s.visitorConsent(r).ThirdPartyAvatars)
 	jsonResponse(w, 200, map[string]any{"items": rows, "total": total, "page": page, "page_size": limit, "entries": entries, "members": members})
 }
 

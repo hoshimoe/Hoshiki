@@ -331,7 +331,7 @@ func (s *Server) circlePage(w http.ResponseWriter, r *http.Request) {
 	if location == nil {
 		location = time.UTC
 	}
-	allowAvatars := visitorConsent(r).ThirdPartyAvatars
+	allowAvatars := s.visitorConsent(r).ThirdPartyAvatars
 	views := make([]circleItemView, 0, len(res.Items))
 	for _, it := range res.Items {
 		if !allowAvatars {
@@ -448,7 +448,7 @@ func (s *Server) publicCircleItems(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, circleError(err))
 		return
 	}
-	if !visitorConsent(r).ThirdPartyAvatars {
+	if !s.visitorConsent(r).ThirdPartyAvatars {
 		for idx := range res.Items {
 			if !strings.HasPrefix(res.Items[idx].FriendAvatar, "/avatars/") {
 				res.Items[idx].FriendAvatar = ""

@@ -34,7 +34,7 @@ func NormalizeLanguageTag(tag string) string {
 	}
 	lower := strings.ToLower(raw)
 	switch {
-	case lower == "zh" || lower == "zh-cn" || lower == "zh-sg" || lower == "zh-hans" || strings.HasPrefix(lower, "zh-hans-"):
+	case lower == "zh" || lower == "zh-cn" || lower == "zh-sg" || lower == "zh-my" || lower == "zh-hans" || strings.HasPrefix(lower, "zh-hans-"):
 		return "zh"
 	case lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo" || lower == "zh-hant" || strings.HasPrefix(lower, "zh-hant-"):
 		return "zh-Hant"

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
 )
 
@@ -46,7 +47,15 @@ func htmlLangTag(lang string) string {
 // configured layout translations in that language, avoiding mixed-language
 // surprises on single-language sites.
 func resolveUILanguage(r *http.Request, layout store.SiteLayout, authoredLang string, authoredMatch bool) string {
-	desired, explicit := preferredLanguage(r)
+	return resolveUILanguageWith(r, layout, authoredLang, authoredMatch, config.SharedPreferences{})
+}
+
+func (s *Server) resolveUILanguage(r *http.Request, layout store.SiteLayout, authoredLang string, authoredMatch bool) string {
+	return resolveUILanguageWith(r, layout, authoredLang, authoredMatch, s.cfg.SharedPreferences)
+}
+
+func resolveUILanguageWith(r *http.Request, layout store.SiteLayout, authoredLang string, authoredMatch bool, sp config.SharedPreferences) string {
+	desired, explicit := preferredLanguageWith(r, sp)
 	if explicit {
 		if desired == "original" || desired == "" {
 			return defaultUILanguage
@@ -317,6 +326,10 @@ var defaultUIStrings = map[string]map[string]string{
 		"floating_lang_aria":   "切換顯示語言",
 		"floating_lang_menu":   "全站顯示語言",
 		"floating_lang_orig":   "原文（預設）",
+		"lang_prompt_label":    "語言建議",
+		"lang_prompt_message":  "要切換為繁體中文嗎？",
+		"lang_prompt_switch":   "切換",
+		"lang_prompt_dismiss":  "保持目前語言",
 		"floating_settings":    "設定",
 		"floating_set_aria":    "開啟設定",
 		"floating_set_close":   "關閉設定",
@@ -654,6 +667,10 @@ var defaultUIStrings = map[string]map[string]string{
 		"floating_lang_aria":            "切换显示语言",
 		"floating_lang_menu":            "全站显示语言",
 		"floating_lang_orig":            "原文（默认）",
+		"lang_prompt_label":             "语言建议",
+		"lang_prompt_message":           "要切换为简体中文吗？",
+		"lang_prompt_switch":            "切换",
+		"lang_prompt_dismiss":           "保持当前语言",
 		"floating_settings":             "设置",
 		"floating_set_aria":             "打开设置",
 		"floating_set_close":            "关闭设置",
@@ -989,6 +1006,10 @@ var defaultUIStrings = map[string]map[string]string{
 		"floating_lang_aria":            "Switch language",
 		"floating_lang_menu":            "Display language",
 		"floating_lang_orig":            "Original (Default)",
+		"lang_prompt_label":             "Language suggestion",
+		"lang_prompt_message":           "Switch to English?",
+		"lang_prompt_switch":            "Switch",
+		"lang_prompt_dismiss":           "Stay in current language",
 		"floating_settings":             "Settings",
 		"floating_set_aria":             "Open settings",
 		"floating_set_close":            "Close settings",
@@ -1324,6 +1345,10 @@ var defaultUIStrings = map[string]map[string]string{
 		"floating_lang_aria":            "表示言語を切替",
 		"floating_lang_menu":            "サイト表示言語",
 		"floating_lang_orig":            "原文（既定）",
+		"lang_prompt_label":             "言語の切り替え",
+		"lang_prompt_message":           "日本語に切り替えますか？",
+		"lang_prompt_switch":            "切り替える",
+		"lang_prompt_dismiss":           "このままにする",
 		"floating_settings":             "設定",
 		"floating_set_aria":             "設定を開く",
 		"floating_set_close":            "設定を閉じる",
@@ -1659,6 +1684,10 @@ var defaultUIStrings = map[string]map[string]string{
 		"floating_lang_aria":            "표시 언어 변경",
 		"floating_lang_menu":            "사이트 표시 언어",
 		"floating_lang_orig":            "원문 (기본)",
+		"lang_prompt_label":             "언어 제안",
+		"lang_prompt_message":           "한국어로 전환할까요?",
+		"lang_prompt_switch":            "전환",
+		"lang_prompt_dismiss":           "현재 언어 유지",
 		"floating_settings":             "설정",
 		"floating_set_aria":             "설정 열기",
 		"floating_set_close":            "설정 닫기",
@@ -1914,6 +1943,33 @@ func buildUIMessages(lang string, overrides map[string]map[string]string) map[st
 		}
 	}
 	return out
+}
+
+type langPromptEntry struct {
+	HTMLLang     string `json:"htmlLang"`
+	Label        string `json:"label"`
+	Message      string `json:"message"`
+	SwitchLabel  string `json:"switchLabel"`
+	DismissLabel string `json:"dismissLabel"`
+}
+
+func buildLangPromptJSON(overrides map[string]map[string]string) string {
+	entries := make(map[string]langPromptEntry, len(supportedUILanguages))
+	for _, lang := range supportedUILanguages {
+		msgs := buildUIMessages(lang, overrides)
+		entries[lang] = langPromptEntry{
+			HTMLLang:     htmlLangTag(lang),
+			Label:        msgs["lang_prompt_label"],
+			Message:      msgs["lang_prompt_message"],
+			SwitchLabel:  msgs["lang_prompt_switch"],
+			DismissLabel: msgs["lang_prompt_dismiss"],
+		}
+	}
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 func buildClientI18nJSON(lang string, ui map[string]string) string {

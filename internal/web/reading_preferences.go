@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
 )
 
@@ -35,6 +36,33 @@ func readCookieJSON[T any](r *http.Request, name string) T {
 }
 
 func visitorConsent(r *http.Request) cookieConsent {
+	return visitorConsentWith(r, config.SharedPreferences{})
+}
+
+func visitorConsentWith(r *http.Request, sp config.SharedPreferences) cookieConsent {
+	if sp.ConsentCookie != "" {
+		if cookie, err := r.Cookie(sp.ConsentCookie); err == nil {
+			val, err := url.QueryUnescape(cookie.Value)
+			if err != nil {
+				val = cookie.Value
+			}
+			if val == sp.ConsentEssential {
+				return cookieConsent{Preferences: false, ThirdPartyAvatars: false}
+			}
+			if val == sp.ConsentAllowed {
+				result := cookieConsent{Preferences: true, ThirdPartyAvatars: true}
+				if local, err := r.Cookie("hoshiki.consent"); err == nil && len(local.Value) <= 4096 {
+					if raw, err := url.PathUnescape(local.Value); err == nil {
+						var parsed cookieConsent
+						if json.Unmarshal([]byte(raw), &parsed) == nil {
+							result.ThirdPartyAvatars = parsed.ThirdPartyAvatars
+						}
+					}
+				}
+				return result
+			}
+		}
+	}
 	result := cookieConsent{Preferences: true, ThirdPartyAvatars: true}
 	cookie, err := r.Cookie("hoshiki.consent")
 	if err != nil || len(cookie.Value) > 4096 {
@@ -51,9 +79,17 @@ func visitorConsent(r *http.Request) cookieConsent {
 	return parsed
 }
 
+func (s *Server) visitorConsent(r *http.Request) cookieConsent {
+	return visitorConsentWith(r, s.cfg.SharedPreferences)
+}
+
 func visitorPreferences(r *http.Request, policy store.ReadingPolicy) readerPreferences {
+	return visitorPreferencesWith(r, policy, config.SharedPreferences{})
+}
+
+func visitorPreferencesWith(r *http.Request, policy store.ReadingPolicy, sp config.SharedPreferences) readerPreferences {
 	var prefs readerPreferences
-	if visitorConsent(r).Preferences {
+	if visitorConsentWith(r, sp).Preferences {
 		prefs = readCookieJSON[readerPreferences](r, "hoshiki.preferences")
 	}
 	if !policy.AllowExternalTargetOverride {
@@ -78,12 +114,16 @@ func visitorPreferences(r *http.Request, policy store.ReadingPolicy) readerPrefe
 	return prefs
 }
 
+func (s *Server) visitorPreferences(r *http.Request, policy store.ReadingPolicy) readerPreferences {
+	return visitorPreferencesWith(r, policy, s.cfg.SharedPreferences)
+}
+
 func (s *Server) resolveLinkOptions(r *http.Request) (store.FriendListOptions, error) {
 	policy, err := s.db.ReadingPolicy(r.Context(), s.cfg.HomePageSize)
 	if err != nil {
 		return store.FriendListOptions{}, err
 	}
-	prefs := visitorPreferences(r, policy)
+	prefs := s.visitorPreferences(r, policy)
 	options := store.FriendListOptions{Sort: prefs.LinksSort, Direction: prefs.LinksDirection, Category: prefs.LinksCategory, Page: pageNumber(r), Seed: r.URL.Query().Get("seed")}
 	if value := r.URL.Query().Get("sort"); value != "" {
 		options.Sort = value
@@ -98,9 +138,17 @@ func (s *Server) resolveLinkOptions(r *http.Request) (store.FriendListOptions, e
 }
 
 func commentOrder(r *http.Request, policy store.ReadingPolicy) string {
-	order := visitorPreferences(r, policy).CommentOrder
+	return commentOrderWith(r, policy, config.SharedPreferences{})
+}
+
+func commentOrderWith(r *http.Request, policy store.ReadingPolicy, sp config.SharedPreferences) string {
+	order := visitorPreferencesWith(r, policy, sp).CommentOrder
 	if r.URL.Query().Has("order") {
 		order = r.URL.Query().Get("order")
 	}
 	return policy.ResolveCommentOrder(order)
+}
+
+func (s *Server) commentOrder(r *http.Request, policy store.ReadingPolicy) string {
+	return commentOrderWith(r, policy, s.cfg.SharedPreferences)
 }

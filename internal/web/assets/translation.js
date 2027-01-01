@@ -15,6 +15,7 @@
   };
   const cookieName = "hoshiki.translation";
   const preferenceKey = "hoshiki.translationLanguage";
+  const langPromptDismissedKey = "hoshiki.langPromptDismissed";
   const serverI18n = (() => {
     try {
       const raw = document.documentElement?.dataset?.i18n;
@@ -36,7 +37,7 @@
   const globalExcluded =
     "pre,code,kbd,samp,script,style,noscript,template,svg,input,select,option,textarea," +
     ".heading-permalink,.label-en,.seal,.wordmark-name,.bloom-swatches,.code-copy-block," +
-    "[data-translation-controls],[data-global-translation-status],[data-floating-translation-menu],[translate='no'],[hidden],[aria-hidden='true']";
+    "[data-translation-controls],[data-global-translation-status],[data-floating-translation-menu],[data-lang-prompt],[translate='no'],[hidden],[aria-hidden='true']";
 
   const chineseConverters = new Map();
 
@@ -73,14 +74,36 @@
     return document.querySelector(`[data-entry-lang-link="${CSS.escape(lang)}"]`);
   }
 
+  const sharedPrefs = window.HoshikiConsent?.sharedPrefs?.() || null;
+  const sharedLangCookie = sharedPrefs?.language_cookie || "";
+
+  function toSharedLangValue(lang) {
+    if (lang === "zh-Hant") return "zh-TW";
+    if (lang === "zh") return "zh-CN";
+    return lang;
+  }
+
+  function fromSharedLangValue(value) {
+    const lower = String(value || "").trim().toLowerCase().replace(/_/g, "-");
+    if (lower === "zh-tw" || lower === "zh-hant") return "zh-Hant";
+    if (lower === "zh-cn" || lower === "zh-hans" || lower === "zh") return "zh";
+    return supportedLanguages.has(lower) ? lower : "";
+  }
+
   function readCookieLanguage() {
+    if (sharedLangCookie) {
+      const consented = window.HoshikiConsent?.hasSharedConsent?.() ?? false;
+      if (!consented) return "";
+      const sharedVal = fromSharedLangValue(window.HoshikiConsent?.readSharedCookie?.(sharedLangCookie) || "");
+      if (sharedVal) return sharedVal;
+    }
     const entry = document.cookie
       .split(";")
       .map((value) => value.trim())
       .find((value) => value.startsWith(cookieName + "="));
     if (!entry) return "";
     try {
-      const value = decodeURIComponent(entry.slice(cookieName.length + 1));
+      const value = fromSharedLangValue(decodeURIComponent(entry.slice(cookieName.length + 1)));
       return supportedLanguages.has(value) ? value : "";
     } catch {
       return "";
@@ -93,6 +116,7 @@
       try {
         document.cookie = `${cookieName}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
       } catch {}
+      if (sharedLangCookie) window.HoshikiConsent?.removeSharedCookie?.(sharedLangCookie);
       try {
         localStorage.removeItem(preferenceKey);
       } catch {}
@@ -100,10 +124,20 @@
     }
     if (!preferencesAllowed()) return false;
     let stored = false;
-    try {
-      document.cookie = `${cookieName}=${encodeURIComponent(lang)}; Path=/; SameSite=Lax; Max-Age=31536000${secure}`;
-      stored = true;
-    } catch {}
+    if (sharedLangCookie) {
+      window.HoshikiConsent?.ensureSharedConsent?.();
+      if (window.HoshikiConsent?.writeSharedCookie?.(sharedLangCookie, toSharedLangValue(lang))) {
+        stored = true;
+      }
+      try {
+        document.cookie = `${cookieName}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
+      } catch {}
+    } else {
+      try {
+        document.cookie = `${cookieName}=${encodeURIComponent(lang)}; Path=/; SameSite=Lax; Max-Age=31536000${secure}`;
+        stored = true;
+      } catch {}
+    }
     try {
       localStorage.setItem(preferenceKey, lang);
       stored = true;
@@ -131,11 +165,85 @@
   }
 
   function languageCode(tag = "") {
-    const lower = tag.toLowerCase();
-    if (/^zh(?:-hans|-cn|-sg)?$/.test(lower)) return "zh";
-    if (lower.startsWith("zh-")) return "zh-Hant";
+    const lower = String(tag || "").trim().toLowerCase().replace(/_/g, "-");
+    if (!lower) return "";
+    if (lower === "zh" || lower.startsWith("zh-")) {
+      return classifyChineseTag(lower) || "zh";
+    }
     const base = lower.split("-")[0];
     return ["en", "ja", "ko"].includes(base) ? base : "";
+  }
+
+  function classifyChineseTag(tag) {
+    const parts = tag.split("-");
+    if (parts[0] !== "zh") return "";
+    const subtags = [];
+    for (let i = 1; i < parts.length; i += 1) {
+      if (parts[i].length === 1) break;
+      subtags.push(parts[i]);
+    }
+    // BCP-47 script subtags override region subtags (e.g. zh-Hans-TW -> zh).
+    if (subtags.includes("hans")) return "zh";
+    if (subtags.includes("hant")) return "zh-Hant";
+    if (subtags.includes("tw") || subtags.includes("hk") || subtags.includes("mo")) {
+      return "zh-Hant";
+    }
+    if (subtags.includes("cn") || subtags.includes("sg") || subtags.includes("my")) {
+      return "zh";
+    }
+    return "";
+  }
+
+  function matchBrowserLanguage(candidates) {
+    if (!candidates) return "";
+    const normalized = [];
+    for (const raw of candidates) {
+      const tag = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+      if (tag) normalized.push(tag);
+    }
+    for (let i = 0; i < normalized.length; i += 1) {
+      const tag = normalized[i];
+      if (tag === "zh" || tag.startsWith("zh-")) {
+        const exact = classifyChineseTag(tag);
+        if (exact) return exact;
+        // Bare "zh" carries no script hint; look ahead for a specific zh-* tag
+        // before defaulting to Simplified Chinese ("zh").
+        for (let j = i + 1; j < normalized.length; j += 1) {
+          if (normalized[j].startsWith("zh-")) {
+            const specific = classifyChineseTag(normalized[j]);
+            if (specific) return specific;
+          }
+        }
+        return "zh";
+      }
+      const base = tag.split("-")[0];
+      if (base === "en" || base === "ja" || base === "ko") return base;
+    }
+    return "";
+  }
+
+  function detectBrowserLanguage() {
+    const list =
+      navigator.languages && navigator.languages.length > 0
+        ? navigator.languages
+        : navigator.language
+          ? [navigator.language]
+          : [];
+    return matchBrowserLanguage(list);
+  }
+
+  function isLangPromptDismissed() {
+    try {
+      return typeof sessionStorage !== "undefined" && sessionStorage.getItem(langPromptDismissedKey) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function dismissLangPrompt() {
+    try {
+      if (typeof sessionStorage !== "undefined") sessionStorage.setItem(langPromptDismissedKey, "1");
+    } catch {}
   }
 
   function collectBlocks(targetRoots, excludeSelector, trackedMap = null) {
@@ -267,6 +375,7 @@
   const floatingOptions = floatingMenu
     ? [...floatingMenu.querySelectorAll("[data-floating-translation-option]")]
     : [];
+  const langPrompt = document.querySelector("[data-lang-prompt]");
   let globalLanguage = "";
   let globalActive = null;
   let globalDynamicActive = null;
@@ -621,7 +730,24 @@
     }
   }
 
+  function hideLangPrompt({ dismiss = false, restoreFocus = false } = {}) {
+    if (dismiss) dismissLangPrompt();
+    if (!langPrompt || langPrompt.hidden) return;
+    const hadFocus = langPrompt.contains(document.activeElement);
+    langPrompt.hidden = true;
+    langPrompt.classList.remove("is-floating");
+    langPrompt.replaceChildren();
+    if (restoreFocus && hadFocus) {
+      const main = document.querySelector("main#main") || document.querySelector("main");
+      if (main) {
+        if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+        main.focus({ preventScroll: true });
+      }
+    }
+  }
+
   async function setGlobalLanguage(targetLanguage, { persist = true, fromInit = false } = {}) {
+    if (!fromInit) hideLangPrompt({ dismiss: true });
     if (!targetLanguage) {
       globalLanguage = "";
       restoreGlobalTranslations();
@@ -818,6 +944,7 @@
   document.addEventListener("click", (event) => {
     const link = event.target.closest?.("[data-entry-lang-link]");
     if (!link) return;
+    hideLangPrompt({ dismiss: true });
     const lang = link.dataset.entryLangLink || "";
     if (lang === "original") writeCookieLanguage("");
     else if (supportedLanguages.has(lang)) writeCookieLanguage(lang);
@@ -1092,6 +1219,139 @@
   if (activeInitLang && isSupportedLanguage(activeInitLang)) {
     setGlobalLanguage(activeInitLang, { persist: false, fromInit: true });
   }
+
+  function hasScrolledHashTarget() {
+    if (!location.hash || location.hash.length <= 1) return false;
+    const raw = location.hash.slice(1);
+    let id = raw;
+    try {
+      id = decodeURIComponent(raw);
+    } catch {
+      id = raw;
+    }
+    if (!id || id === "main" || id === "page-top") return false;
+    const target = document.getElementById(id);
+    if (!target) return false;
+    return target.getBoundingClientRect().top + (window.scrollY || 0) > 120;
+  }
+
+  function currentSiteHeaderHeight() {
+    const header = document.querySelector(".site-header");
+    if (!header) return 64;
+    const rect = header.getBoundingClientRect();
+    return rect.height > 0 ? Math.ceil(rect.height) : 64;
+  }
+
+  function initLanguagePrompt() {
+    if (!langPrompt) return;
+    try {
+      if (new URLSearchParams(location.search).has("lang")) return;
+    } catch {}
+    if (readCookieLanguage() || isLangPromptDismissed()) return;
+
+    let copyMap;
+    try {
+      const parsed = JSON.parse(langPrompt.dataset.copy || "{}");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      copyMap = parsed;
+    } catch {
+      return;
+    }
+
+    const current =
+      langPrompt.dataset.current ||
+      serverI18n?._lang ||
+      languageCode(document.documentElement.lang) ||
+      "zh-Hant";
+    const target = detectBrowserLanguage();
+    if (!target || target === current || !Object.prototype.hasOwnProperty.call(copyMap, target)) {
+      return;
+    }
+    const copy = copyMap[target];
+    if (!copy || !copy.message || !copy.switchLabel) return;
+
+    langPrompt.lang = copy.htmlLang || (target === "zh" ? "zh-Hans" : target);
+    langPrompt.setAttribute("aria-label", copy.label || copy.message);
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const globe = document.createElementNS(svgNS, "svg");
+    globe.setAttribute("class", "lang-prompt__icon");
+    globe.setAttribute("viewBox", "0 0 24 24");
+    globe.setAttribute("fill", "none");
+    globe.setAttribute("stroke", "currentColor");
+    globe.setAttribute("stroke-width", "1.7");
+    globe.setAttribute("stroke-linecap", "round");
+    globe.setAttribute("stroke-linejoin", "round");
+    globe.setAttribute("aria-hidden", "true");
+    globe.setAttribute("focusable", "false");
+    const circle = document.createElementNS(svgNS, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "9");
+    const lines = document.createElementNS(svgNS, "path");
+    lines.setAttribute(
+      "d",
+      "M3 12h18M12 3c2.3 2.5 3.5 5.5 3.5 9s-1.2 6.5-3.5 9M12 3c-2.3 2.5-3.5 5.5-3.5 9s1.2 6.5 3.5 9",
+    );
+    globe.append(circle, lines);
+
+    const text = document.createElement("p");
+    text.className = "lang-prompt__text";
+    text.textContent = copy.message;
+
+    const actions = document.createElement("div");
+    actions.className = "lang-prompt__actions";
+
+    const switchBtn = document.createElement("button");
+    switchBtn.type = "button";
+    switchBtn.className = "lang-prompt__switch";
+    switchBtn.dataset.langPromptSwitch = target;
+    switchBtn.textContent = copy.switchLabel;
+    switchBtn.addEventListener("click", () => {
+      hideLangPrompt({ dismiss: true });
+      setGlobalLanguage(target, { persist: true });
+    });
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "lang-prompt__dismiss";
+    dismissBtn.dataset.langPromptDismiss = "";
+    dismissBtn.textContent = copy.dismissLabel || "Dismiss";
+    dismissBtn.addEventListener("click", () => {
+      hideLangPrompt({ dismiss: true, restoreFocus: true });
+    });
+
+    langPrompt.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        hideLangPrompt({ dismiss: true, restoreFocus: true });
+      }
+    });
+
+    const headerHeight = currentSiteHeaderHeight();
+    langPrompt.style.setProperty("--hk-lang-header-h", `${headerHeight}px`);
+    const shouldFloat = (window.scrollY || 0) > 40 || hasScrolledHashTarget();
+    if (shouldFloat) langPrompt.classList.add("is-floating");
+
+    actions.append(switchBtn, dismissBtn);
+    langPrompt.replaceChildren(globe, text, actions);
+    langPrompt.hidden = false;
+
+    if (!shouldFloat && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (
+          !langPrompt.hidden &&
+          (hasScrolledHashTarget() || (window.scrollY || 0) > 40) &&
+          langPrompt.getBoundingClientRect().bottom <= currentSiteHeaderHeight()
+        ) {
+          langPrompt.style.setProperty("--hk-lang-header-h", `${currentSiteHeaderHeight()}px`);
+          langPrompt.classList.add("is-floating");
+        }
+      });
+    }
+  }
+
+  initLanguagePrompt();
 
   window.HoshikiTranslation = Object.freeze({
     getLanguage: () => globalLanguage,

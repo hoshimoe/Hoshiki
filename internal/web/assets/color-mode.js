@@ -47,10 +47,33 @@
   let rememberAllowed =
     !window.HoshikiConsent || window.HoshikiConsent.state().preferences;
 
+  const sharedPrefs = window.HoshikiConsent?.sharedPrefs?.() || null;
+  const sharedThemeCookie = sharedPrefs?.theme_cookie || "";
+
+  function readSharedTheme() {
+    if (!sharedThemeCookie || !window.HoshikiConsent?.hasSharedConsent?.()) return "";
+    const val = window.HoshikiConsent.readSharedCookie?.(sharedThemeCookie) || "";
+    return val === "light" || val === "dark" ? val : "";
+  }
+
+  function writeSharedTheme(nextMode) {
+    if (!sharedThemeCookie || !rememberAllowed) return;
+    if (!window.HoshikiConsent?.ensureSharedConsent?.()) return;
+    if (nextMode === "light" || nextMode === "dark") {
+      window.HoshikiConsent.writeSharedCookie?.(sharedThemeCookie, nextMode);
+    } else {
+      window.HoshikiConsent.removeSharedCookie?.(sharedThemeCookie);
+    }
+  }
+
   function sharedCookieDomain() {
+    if (sharedPrefs?.cookie_domain) {
+      const host = (location.hostname || "").toLowerCase().replace(/\.$/, "");
+      const target = String(sharedPrefs.cookie_domain).toLowerCase().replace(/^\./, "").replace(/\.$/, "");
+      if (target && (host === target || host.endsWith("." + target))) return "." + target;
+    }
     const host = location.hostname || "";
     if (host === "hoshiki.moe" || host.endsWith(".hoshiki.moe")) return ".hoshiki.moe";
-    if (host === "hoshivel.com" || host.endsWith(".hoshivel.com")) return ".hoshivel.com";
     return "";
   }
 
@@ -86,8 +109,10 @@
   }
 
   try {
+    const sharedTheme = rememberAllowed ? readSharedTheme() : "";
     const saved = localStorage.getItem(storageKey);
-    if (rememberAllowed && modes.includes(saved)) mode = saved;
+    if (rememberAllowed && sharedTheme) mode = sharedTheme;
+    else if (rememberAllowed && modes.includes(saved)) mode = saved;
     const savedBloom = localStorage.getItem(bloomStorageKey);
     const randomState = rememberAllowed ? readRandomBloomCookie() : "";
     if (
@@ -222,6 +247,7 @@
       try {
         localStorage.setItem(storageKey, mode);
       } catch {}
+      writeSharedTheme(mode);
     }
     apply(true);
   }
@@ -233,7 +259,8 @@
       saved = localStorage.getItem(storageKey);
       savedBloom = localStorage.getItem(bloomStorageKey);
     } catch { return; }
-    const nextMode = modes.includes(saved) ? saved : "auto";
+    const sharedTheme = readSharedTheme();
+    const nextMode = sharedTheme || (modes.includes(saved) ? saved : "auto");
     const modeChanged = nextMode !== mode;
     mode = nextMode;
     if (modeChanged || root.dataset.colorScheme !== resolvedMode()) apply(true);
