@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{or .HTMLLang "zh-Hant"}}"{{if .ClientI18nJSON}} data-i18n="{{.ClientI18nJSON}}"{{end}}{{if .SharedPrefsJSON}} data-shared-prefs="{{.SharedPrefsJSON}}"{{end}}>
+<html lang="{{or .HTMLLang "zh-Hant"}}"{{if .ClientI18nJSON}} data-i18n="{{.ClientI18nJSON}}"{{end}}{{if .SharedPrefsJSON}} data-shared-prefs="{{.SharedPrefsJSON}}"{{end}}{{if .PublicOnly}} data-public-only="1"{{end}}>
 <head>
   <meta charset="utf-8">
   <meta name="darkreader-lock">

@@ -161,3 +161,81 @@ func TestReadingPolicyFuturePublishPolicy(t *testing.T) {
 		t.Fatalf("SetReadingPolicy(invalid_mode) = %v, want ErrInvalid", err)
 	}
 }
+
+func TestPublishDueScheduledEntriesSkipsUnpublishableHead(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "scheduled-skip.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	authorID, err := st.ResolveMember(ctx, "https://issuer.example", "owner", "Author")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	firstDue := time.Now().UTC().Add(10 * time.Minute).Truncate(time.Second)
+	secondDue := firstDue.Add(time.Minute)
+
+	// Schedule the earliest entry with valid content, then introduce a missing media
+	// reference (simulating a media deletion or broken edit after scheduling).
+	blocked, err := st.CreateEntry(ctx, authorID, EntryInput{
+		Kind:        "post",
+		Slug:        "blocked-head",
+		Title:       "Blocked Head",
+		Body:        "Will become unpublishable",
+		Visibility:  "public",
+		PublishedAt: firstDue,
+	}, "create-blocked-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked, err = st.ScheduleEntry(ctx, authorID, blocked.ID, blocked.Revision, "sched-blocked-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingID := "0123456789abcdef0123456789abcdef"
+	if _, err := st.SaveEntry(ctx, authorID, blocked.ID, blocked.Revision, EntryInput{
+		Kind:        "post",
+		Slug:        "blocked-head",
+		Title:       "Blocked Head",
+		Body:        "![missing](/media/" + missingID + "/gone.png)",
+		Visibility:  "public",
+		PublishedAt: firstDue,
+	}, "save-blocked-02"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Schedule a later valid entry.
+	validEntry, err := st.CreateEntry(ctx, authorID, EntryInput{
+		Kind:        "post",
+		Slug:        "valid-tail",
+		Title:       "Valid Tail",
+		Body:        "Ready to publish",
+		Visibility:  "public",
+		PublishedAt: secondDue,
+	}, "create-valid-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validEntry, err = st.ScheduleEntry(ctx, authorID, validEntry.ID, validEntry.Revision, "sched-valid-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// With limit=1, the unpublishable head must NOT starve the valid later entry.
+	promoted, err := st.PublishDueScheduledEntries(ctx, secondDue, 1)
+	if err != nil {
+		t.Fatalf("PublishDueScheduledEntries returned error: %v", err)
+	}
+	if len(promoted) != 1 || promoted[0].ID != validEntry.ID || promoted[0].Status != "published" {
+		t.Fatalf("expected valid tail %q to be published despite blocked head, got %+v", validEntry.ID, promoted)
+	}
+	stillBlocked, err := st.Entry(ctx, blocked.ID, false)
+	if err != nil || stillBlocked.Status != "scheduled" {
+		t.Fatalf("blocked head should remain scheduled, got %+v err=%v", stillBlocked, err)
+	}
+}
