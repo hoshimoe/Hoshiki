@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,21 +34,65 @@ func (s *Server) publishEntry(ctx context.Context, actor, id string, revision in
 		return store.Entry{}, err
 	}
 	if entry.Revision == revision {
-		for _, id := range entry.MediaIDs {
-			if err = ctx.Err(); err != nil {
-				return store.Entry{}, err
-			}
-			media, err := s.db.Media(ctx, id)
-			if err != nil {
-				return store.Entry{}, err
-			}
-			if err = s.verifyMedia(ctx, media); err != nil {
-				return store.Entry{}, err
-			}
+		if err = s.verifyEntryMedia(ctx, entry); err != nil {
+			return store.Entry{}, err
 		}
 	}
 	return s.db.PublishEntry(ctx, actor, id, revision, key)
 }
+
+// verifyEntryMedia makes sure that readers get every file of the entry. Files
+// that are certainly gone or damaged are named in a store.MediaMissingError,
+// which only a change of the entry or the file resolves. Any other error says
+// that the storage could not answer, and the same request may succeed later.
+func (s *Server) verifyEntryMedia(ctx context.Context, entry store.Entry) error {
+	site, err := url.Parse(s.cfg.PublicURL)
+	if err != nil {
+		return err
+	}
+	ids := s.renderer.Media(entry.Body, entry.Format, site.Host)
+	for _, translation := range entry.Translations {
+		ids = append(ids, s.renderer.Media(translation.Body, translation.Format, site.Host)...)
+	}
+	if entry.CoverMediaID != "" {
+		ids = append(ids, entry.CoverMediaID)
+	}
+	// The entry also refers to files that its text only mentions, such as in a
+	// code sample. Readers do not need those.
+	mentioned := mediaReferences(entry.Body, entry.Translations...)
+	for _, id := range entry.MediaIDs {
+		if !slices.Contains(mentioned, id) {
+			ids = append(ids, id)
+		}
+	}
+	checked := map[string]bool{}
+	var missing []string
+	for _, id := range ids {
+		if checked[id] {
+			continue
+		}
+		checked[id] = true
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		media, err := s.db.Media(ctx, id)
+		if err == nil {
+			err = s.verifyMedia(ctx, media)
+		}
+		switch {
+		case errors.Is(err, store.ErrNotFound), errors.Is(err, hmedia.ErrNotFound), errors.Is(err, errMediaDamaged):
+			missing = append(missing, id)
+		case err != nil:
+			return err
+		}
+	}
+	if len(missing) > 0 {
+		return &store.MediaMissingError{IDs: missing}
+	}
+	return nil
+}
+
+var errMediaDamaged = errors.New("media file does not match its record")
 
 func (s *Server) verifyMedia(ctx context.Context, media store.Media) error {
 	if err := hmedia.ValidateKey(media.StorageKey); err != nil {
@@ -58,7 +103,7 @@ func (s *Server) verifyMedia(ctx context.Context, media store.Media) error {
 		return err
 	}
 	if info.Size != media.Size {
-		return errors.New("referenced media file is not intact")
+		return errMediaDamaged
 	}
 	file, _, err := s.blobs.Open(ctx, media.StorageKey)
 	if err != nil {
@@ -70,7 +115,7 @@ func (s *Server) verifyMedia(ctx context.Context, media store.Media) error {
 		return err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != media.Checksum {
-		return errors.New("referenced media checksum does not match")
+		return errMediaDamaged
 	}
 	return nil
 }
