@@ -170,6 +170,8 @@ type page struct {
 	HTMLLang                                                                   string
 	UI                                                                         map[string]string
 	ClientI18nJSON                                                             string
+	LangPromptJSON                                                             string
+	SharedPrefsJSON                                                            string
 	Now                                                                        time.Time
 }
 

@@ -876,7 +876,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 			s.failure(w, r, err)
 			return
 		}
-		desiredLang, _ := preferredLanguage(r)
+		desiredLang, explicitLang := s.preferredLanguage(r)
 		authoredLang := p.ActiveLanguage
 		authoredMatch := p.AuthoredLanguage
 		if !authoredMatch && desiredLang != "" && desiredLang != "original" {
@@ -893,12 +893,20 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 				}
 			}
 		}
-		uiLang := resolveUILanguage(r, rawLayout, authoredLang, authoredMatch)
+		uiLang := s.resolveUILanguage(r, rawLayout, authoredLang, authoredMatch)
 		p.UILanguage = uiLang
 		p.HTMLLang = htmlLangTag(uiLang)
 		if err := s.applySiteLayoutWith(r.Context(), r.URL.Path, rawLayout, &p); err != nil {
 			s.failure(w, r, err)
 			return
+		}
+		if s.cfg.SharedPreferences.Enabled() {
+			if raw, mErr := json.Marshal(s.cfg.SharedPreferences); mErr == nil {
+				p.SharedPrefsJSON = string(raw)
+			}
+		}
+		if !p.IsPreview && !p.IsPreviewEmbed && !explicitLang {
+			p.LangPromptJSON = buildLangPromptJSON(rawLayout.UILabels)
 		}
 	} else {
 		p.UILanguage = defaultUILanguage
@@ -907,7 +915,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		p.ClientI18nJSON = buildClientI18nJSON(defaultUILanguage, p.UI)
 	}
 	p.ExternalNewTab = reading.OpenExternalNewTab
-	if selected := visitorPreferences(r, reading).OpenExternalNewTab; selected != nil {
+	if selected := s.visitorPreferences(r, reading).OpenExternalNewTab; selected != nil {
 		p.ExternalNewTab = *selected
 	}
 	if err := s.applySiteNotices(r.Context(), r.URL.Path, &p); err != nil {
@@ -952,15 +960,25 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		p.PreviewURL = s.cfg.PublicURL + "/media/" + reading.DefaultCoverMediaID + "/cover"
 	}
 	s.localizeCommentAvatars(p.Comments)
-	filterCommentAvatars(p.Comments, visitorConsent(r).ThirdPartyAvatars)
+	filterCommentAvatars(p.Comments, s.visitorConsent(r).ThirdPartyAvatars)
 	_, hasPrefsCookie := r.Cookie("hoshiki.preferences")
 	_, hasConsentCookie := r.Cookie("hoshiki.consent")
 	_, hasLangCookie := r.Cookie("hoshiki.translation")
+	hasSharedCookie := false
+	sp := s.cfg.SharedPreferences
+	for _, name := range []string{sp.LanguageCookie, sp.ConsentCookie, sp.ThemeCookie} {
+		if name != "" {
+			if _, err := r.Cookie(name); err == nil {
+				hasSharedCookie = true
+				break
+			}
+		}
+	}
 	if p.IsPreview {
 		p.CanEditEntry = false
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
-	if hasPrefsCookie == nil || hasConsentCookie == nil || hasLangCookie == nil || r.URL.Query().Has("lang") {
+	if hasPrefsCookie == nil || hasConsentCookie == nil || hasLangCookie == nil || hasSharedCookie || r.URL.Query().Has("lang") {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Add("Vary", "Cookie")
 	}
@@ -1277,7 +1295,7 @@ func (s *Server) public(w http.ResponseWriter, r *http.Request) {
 	if p.PageNumber > 1 {
 		p.Canonical = s.cfg.PublicURL + queryPageURL(r.URL.Path, baseQuery, p.PageNumber)
 	}
-	desiredLang, _ := preferredLanguage(r)
+	desiredLang, _ := s.preferredLanguage(r)
 	for _, e := range entries {
 		p.Entries = append(p.Entries, s.entryViewForLang(e, desiredLang))
 	}
@@ -1361,7 +1379,7 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request, title string, f
 		}
 	}
 	location, _ := time.LoadLocation(s.cfg.Timezone)
-	desiredLang, _ := preferredLanguage(r)
+	desiredLang, _ := s.preferredLanguage(r)
 	for _, entry := range entries {
 		localized, _, _, _ := localizeEntry(entry, entryURLWithPrefix(entry, policy.PostURLPrefix), desiredLang)
 		p.Entries = append(p.Entries, entryView{Entry: localized, URL: entryURLWithPrefix(localized, policy.PostURLPrefix), Date: localized.PublishedAt.In(location).Format("2006.01.02")})

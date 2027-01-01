@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{or .HTMLLang "zh-Hant"}}"{{if .ClientI18nJSON}} data-i18n="{{.ClientI18nJSON}}"{{end}}>
+<html lang="{{or .HTMLLang "zh-Hant"}}"{{if .ClientI18nJSON}} data-i18n="{{.ClientI18nJSON}}"{{end}}{{if .SharedPrefsJSON}} data-shared-prefs="{{.SharedPrefsJSON}}"{{end}}>
 <head>
   <meta charset="utf-8">
   <meta name="darkreader-lock">
@@ -77,7 +77,7 @@
         {{template "appearance" .}}
       </div>
     </div>
-  </header>{{end}}{{end}}
+  </header>{{end}}{{if and (not .IsPreview) .LangPromptJSON}}<aside class="lang-prompt" data-lang-prompt data-current="{{.UILanguage}}" data-copy="{{.LangPromptJSON}}" hidden translate="no"></aside>{{end}}{{end}}
 
   <main id="main" class="site-main">
     {{template "site-notices-hero" .}}

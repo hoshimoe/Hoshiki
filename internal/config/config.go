@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -40,6 +41,81 @@ type PublicCSP struct {
 	ConnectSrc []string `yaml:"connect_src"`
 }
 
+// SharedPreferences configures optional cross-subdomain preference cookies and
+// consent banner behavior using caller-chosen cookie names and consent tokens.
+type SharedPreferences struct {
+	CookieDomain         string `yaml:"cookie_domain" json:"cookie_domain,omitempty"`
+	LanguageCookie       string `yaml:"language_cookie" json:"language_cookie,omitempty"`
+	ThemeCookie          string `yaml:"theme_cookie" json:"theme_cookie,omitempty"`
+	ConsentCookie        string `yaml:"consent_cookie" json:"consent_cookie,omitempty"`
+	ConsentAllowed       string `yaml:"consent_allowed" json:"consent_allowed,omitempty"`
+	ConsentEssential     string `yaml:"consent_essential" json:"consent_essential,omitempty"`
+	DisableConsentBanner bool   `yaml:"disable_consent_banner" json:"disable_consent_banner,omitempty"`
+}
+
+func (p SharedPreferences) Enabled() bool {
+	return p.CookieDomain != "" ||
+		p.LanguageCookie != "" ||
+		p.ThemeCookie != "" ||
+		p.ConsentCookie != "" ||
+		p.ConsentAllowed != "" ||
+		p.ConsentEssential != "" ||
+		p.DisableConsentBanner
+}
+
+var (
+	sharedCookieTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	sharedCookieDomainRegex  = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+)
+
+func (p *SharedPreferences) normalize() {
+	p.CookieDomain = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(p.CookieDomain)), ".")
+	p.LanguageCookie = strings.TrimSpace(p.LanguageCookie)
+	p.ThemeCookie = strings.TrimSpace(p.ThemeCookie)
+	p.ConsentCookie = strings.TrimSpace(p.ConsentCookie)
+	p.ConsentAllowed = strings.TrimSpace(p.ConsentAllowed)
+	p.ConsentEssential = strings.TrimSpace(p.ConsentEssential)
+}
+
+func (p SharedPreferences) Validate() error {
+	if !p.Enabled() {
+		return nil
+	}
+	for _, item := range []struct {
+		field, val string
+	}{
+		{"shared_preferences.language_cookie", p.LanguageCookie},
+		{"shared_preferences.theme_cookie", p.ThemeCookie},
+		{"shared_preferences.consent_cookie", p.ConsentCookie},
+	} {
+		if item.val != "" && !sharedCookieTokenPattern.MatchString(item.val) {
+			return fmt.Errorf("%s must contain 1 to 64 ASCII letters, digits, dots, underscores or hyphens", item.field)
+		}
+	}
+	if p.ConsentCookie != "" {
+		if p.ConsentAllowed == "" || p.ConsentEssential == "" {
+			return errors.New("shared_preferences.consent_allowed and consent_essential are required when consent_cookie is set")
+		}
+		if !sharedCookieTokenPattern.MatchString(p.ConsentAllowed) || !sharedCookieTokenPattern.MatchString(p.ConsentEssential) {
+			return errors.New("shared_preferences consent values must contain 1 to 64 ASCII letters, digits, dots, underscores or hyphens")
+		}
+		if p.ConsentAllowed == p.ConsentEssential {
+			return errors.New("shared_preferences.consent_allowed and consent_essential must be distinct")
+		}
+	}
+	if p.CookieDomain != "" {
+		if len(p.CookieDomain) > 253 || !sharedCookieDomainRegex.MatchString(p.CookieDomain) {
+			return errors.New("shared_preferences.cookie_domain must be a multi-label DNS domain")
+		}
+		for _, label := range strings.Split(p.CookieDomain, ".") {
+			if len(label) == 0 || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+				return errors.New("shared_preferences.cookie_domain contains an invalid DNS label")
+			}
+		}
+	}
+	return nil
+}
+
 type Secrets struct {
 	DatabaseDSN       string            `yaml:"database_dsn" json:"-"`
 	SMTPPassword      string            `yaml:"smtp_password" json:"-"`
@@ -51,33 +127,34 @@ type Secrets struct {
 }
 
 type Config struct {
-	Notify               Notify    `yaml:"notify"`
-	Listen               string    `yaml:"listen"`
-	PublicURL            string    `yaml:"public_url"`
-	Title                string    `yaml:"title"`
-	Tagline              string    `yaml:"tagline"`
-	Author               string    `yaml:"author"`
-	Description          string    `yaml:"description"`
-	Timezone             string    `yaml:"timezone"`
-	DatabasePath         string    `yaml:"database_path"`
-	DatabaseDriver       string    `yaml:"database_driver"`
-	MediaDir             string    `yaml:"media_dir"`
-	Theme                string    `yaml:"theme"`
-	ThemesDir            string    `yaml:"themes_dir"`
-	PluginsDir           string    `yaml:"plugins_dir"`
-	DisabledModules      []string  `yaml:"disabled_modules"`
-	HomePageSize         int       `yaml:"home_page_size"`
-	SearchMode           string    `yaml:"search_mode"`
-	TrustedProxies       []string  `yaml:"trusted_proxies"`
-	PublicCSP            PublicCSP `yaml:"public_csp"`
-	Admins               []Admin   `yaml:"admins"`
-	OIDC                 OIDC      `yaml:"oidc"`
-	Setup                Setup     `yaml:"setup"`
-	SingleNode           bool      `yaml:"single_node"`
-	Development          bool      `yaml:"development"`
-	SessionIdleMinutes   int       `yaml:"session_idle_minutes"`
-	SessionAbsoluteHours int       `yaml:"session_absolute_hours"`
-	Secrets              Secrets   `yaml:"-" json:"-"`
+	Notify               Notify            `yaml:"notify"`
+	Listen               string            `yaml:"listen"`
+	PublicURL            string            `yaml:"public_url"`
+	Title                string            `yaml:"title"`
+	Tagline              string            `yaml:"tagline"`
+	Author               string            `yaml:"author"`
+	Description          string            `yaml:"description"`
+	Timezone             string            `yaml:"timezone"`
+	DatabasePath         string            `yaml:"database_path"`
+	DatabaseDriver       string            `yaml:"database_driver"`
+	MediaDir             string            `yaml:"media_dir"`
+	Theme                string            `yaml:"theme"`
+	ThemesDir            string            `yaml:"themes_dir"`
+	PluginsDir           string            `yaml:"plugins_dir"`
+	DisabledModules      []string          `yaml:"disabled_modules"`
+	HomePageSize         int               `yaml:"home_page_size"`
+	SearchMode           string            `yaml:"search_mode"`
+	TrustedProxies       []string          `yaml:"trusted_proxies"`
+	PublicCSP            PublicCSP         `yaml:"public_csp"`
+	SharedPreferences    SharedPreferences `yaml:"shared_preferences"`
+	Admins               []Admin           `yaml:"admins"`
+	OIDC                 OIDC              `yaml:"oidc"`
+	Setup                Setup             `yaml:"setup"`
+	SingleNode           bool              `yaml:"single_node"`
+	Development          bool              `yaml:"development"`
+	SessionIdleMinutes   int               `yaml:"session_idle_minutes"`
+	SessionAbsoluteHours int               `yaml:"session_absolute_hours"`
+	Secrets              Secrets           `yaml:"-" json:"-"`
 }
 
 // Sign-in lifetime. A session ends after the idle period without requests or
@@ -138,6 +215,7 @@ func Load(path, secretsPath string) (Config, error) {
 	}
 	c.PublicURL = strings.TrimSuffix(c.PublicURL, "/")
 	c.Setup.AdminEmail = strings.ToLower(strings.TrimSpace(c.Setup.AdminEmail))
+	c.SharedPreferences.normalize()
 	for i := range c.DisabledModules {
 		c.DisabledModules[i] = strings.TrimSpace(c.DisabledModules[i])
 	}
@@ -164,6 +242,11 @@ func (c Config) Validate() error {
 		return errors.New("home_page_size must be between 1 and 30")
 	}
 	if err := c.Notify.Validate(c.Secrets); err != nil {
+		return err
+	}
+	sp := c.SharedPreferences
+	sp.normalize()
+	if err := sp.Validate(); err != nil {
 		return err
 	}
 	u, err := url.Parse(c.PublicURL)

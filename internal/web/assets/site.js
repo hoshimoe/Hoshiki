@@ -533,6 +533,7 @@ function initializeConsentUI() {
   const formStatus = $("#cookie-preferences-status");
   let card = null;
   if (
+    !consent.sharedPrefs?.()?.disable_consent_banner &&
     !consent.state().decided &&
     (!form || form.closest("[data-settings-dialog]")) &&
     !$("#admin-gate") &&

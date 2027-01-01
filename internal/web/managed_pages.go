@@ -114,7 +114,7 @@ func (s *Server) serveEntry(w http.ResponseWriter, r *http.Request, e store.Entr
 // prepareEntryPage supplies content only. Presentation is shared by the UI
 // renderer, including previews, rather than tied to a particular page slug.
 func (s *Server) prepareEntryPage(r *http.Request, e store.Entry) (page, error) {
-	desiredLang, _ := preferredLanguage(r)
+	desiredLang, _ := s.preferredLanguage(r)
 	prefix := s.postURLPrefix(r.Context())
 	localized, activeLang, authoredMatch, langOptions := localizeEntry(e, entryURLWithPrefix(e, prefix), desiredLang)
 	v := s.entryViewForLang(e, desiredLang)
@@ -154,7 +154,7 @@ func (s *Server) prepareEntryPage(r *http.Request, e store.Entry) (page, error) 
 		if requested == "" && !p.IndependentCommentPage {
 			requested = r.URL.Query().Get("page")
 		}
-		order := commentOrder(r, reading)
+		order := s.commentOrder(r, reading)
 		result, err := s.resolveCommentPage(r.Context(), e.ID, "", commentPageNumber(requested), reading.CommentPageSize, order, r.URL.Query().Get("anchor"))
 		if err != nil {
 			return p, err
@@ -188,7 +188,7 @@ func (s *Server) populatePageCollections(r *http.Request, p *page) error {
 		if err != nil {
 			return err
 		}
-		if !visitorConsent(r).ThirdPartyAvatars {
+		if !s.visitorConsent(r).ThirdPartyAvatars {
 			for idx := range links.Items {
 				if links.Items[idx].AvatarURL != "" && !strings.HasPrefix(links.Items[idx].AvatarURL, "/avatars/") {
 					links.Items[idx].AvatarURL = ""
@@ -282,7 +282,7 @@ func (s *Server) populatePageCollections(r *http.Request, p *page) error {
 			return err
 		}
 		zone, _ := time.LoadLocation(s.cfg.Timezone)
-		desiredLang, _ := preferredLanguage(r)
+		desiredLang, _ := s.preferredLanguage(r)
 		for _, entry := range entries {
 			if p.PageKind == "archive" {
 				localized, _, _, _ := localizeEntry(entry, entryURLWithPrefix(entry, reading.PostURLPrefix), desiredLang)

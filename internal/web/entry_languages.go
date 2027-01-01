@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
 )
 
@@ -21,6 +22,14 @@ type entryLanguageOption struct {
 // 2. Site-wide hoshiki.translation cookie
 // 3. Accept-Language request header (used only when an entry actually provides an authored version)
 func preferredLanguage(r *http.Request) (lang string, explicit bool) {
+	return preferredLanguageWith(r, config.SharedPreferences{})
+}
+
+func (s *Server) preferredLanguage(r *http.Request) (lang string, explicit bool) {
+	return preferredLanguageWith(r, s.cfg.SharedPreferences)
+}
+
+func preferredLanguageWith(r *http.Request, sp config.SharedPreferences) (lang string, explicit bool) {
 	if r == nil {
 		return "", false
 	}
@@ -32,16 +41,92 @@ func preferredLanguage(r *http.Request) (lang string, explicit bool) {
 			return norm, true
 		}
 	}
-	if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {
+	if sp.LanguageCookie != "" {
+		consentOK := true
+		essential := false
+		if sp.ConsentCookie != "" {
+			consentOK = false
+			if c, err := r.Cookie(sp.ConsentCookie); err == nil {
+				val, err := url.QueryUnescape(c.Value)
+				if err != nil {
+					val = c.Value
+				}
+				if val == sp.ConsentAllowed {
+					consentOK = true
+				} else if val == sp.ConsentEssential {
+					essential = true
+				}
+			}
+		}
+		if consentOK {
+			if cookie, err := r.Cookie(sp.LanguageCookie); err == nil && cookie.Value != "" {
+				if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
+					if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
+						return norm, true
+					}
+				}
+			}
+		}
+		if !essential {
+			if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {
+				if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
+					if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
+						return norm, true
+					}
+				}
+			}
+		}
+	} else if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {
 		if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
 			if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
 				return norm, true
 			}
 		}
 	}
-	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
-		tag, _, _ := strings.Cut(part, ";")
-		if norm := store.NormalizeLanguageTag(tag); norm != "" {
+	parts := strings.Split(r.Header.Get("Accept-Language"), ",")
+	normalized := make([]string, 0, len(parts))
+	for _, part := range parts {
+		tag, params, hasParams := strings.Cut(part, ";")
+		if hasParams {
+			qVal := strings.ToLower(strings.TrimSpace(params))
+			if strings.HasPrefix(qVal, "q=") {
+				qNum := strings.TrimSpace(strings.TrimPrefix(qVal, "q="))
+				if qNum == "0" || qNum == "0.0" || qNum == "0.00" || qNum == "0.000" {
+					continue
+				}
+			}
+		}
+		raw := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(tag, "_", "-")))
+		if raw == "" || raw == "*" {
+			continue
+		}
+		normalized = append(normalized, raw)
+	}
+	for i, raw := range normalized {
+		if raw == "zh" || strings.HasPrefix(raw, "zh-") {
+			norm := store.NormalizeLanguageTag(raw)
+			if raw == "zh" || (norm == "zh" && !strings.Contains(raw, "hans") && !strings.Contains(raw, "cn") && !strings.Contains(raw, "sg") && !strings.Contains(raw, "my")) {
+				// Bare "zh" carries no script hint; look ahead for a specific zh-* tag
+				// before defaulting to Simplified Chinese ("zh").
+				for j := i + 1; j < len(normalized); j++ {
+					cand := normalized[j]
+					if !strings.HasPrefix(cand, "zh-") {
+						continue
+					}
+					if cand == "zh-tw" || cand == "zh-hk" || cand == "zh-mo" || cand == "zh-hant" || strings.HasPrefix(cand, "zh-hant-") {
+						return "zh-Hant", false
+					}
+					if cand == "zh-cn" || cand == "zh-sg" || cand == "zh-my" || cand == "zh-hans" || strings.HasPrefix(cand, "zh-hans-") {
+						return "zh", false
+					}
+				}
+			}
+			if norm != "" {
+				return norm, false
+			}
+			continue
+		}
+		if norm := store.NormalizeLanguageTag(raw); norm != "" {
 			return norm, false
 		}
 	}

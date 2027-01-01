@@ -8,33 +8,129 @@
     "hoshiki.translationLanguage",
     "hoshiki.notices.ack",
   ];
-  let current = readCookie();
-
-  function readCookie() {
-    const entry = document.cookie
-      .split(";")
-      .map((value) => value.trim())
-      .find((value) => value.startsWith(cookieName + "="));
-    if (entry) {
-      try {
-        const value = JSON.parse(
-          decodeURIComponent(entry.slice(cookieName.length + 1)),
-        );
-        if (
-          typeof value.preferences === "boolean" &&
-          typeof value.third_party_avatars === "boolean"
-        )
-          return { ...value, decided: true };
-      } catch {}
+  const sharedConfig = (() => {
+    try {
+      const raw = document.documentElement?.dataset?.sharedPrefs;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : null;
+    } catch {
+      return null;
     }
-    return { preferences: true, third_party_avatars: true, decided: false };
+  })();
+
+  function matchesDomain(domain) {
+    if (!domain) return false;
+    const host = (location.hostname || "").toLowerCase().replace(/\.$/, "");
+    const target = String(domain).toLowerCase().replace(/^\./, "").replace(/\.$/, "");
+    return Boolean(target && (host === target || host.endsWith("." + target)));
   }
 
   function sharedCookieDomain() {
-    const host = location.hostname || "";
-    if (host === "hoshiki.moe" || host.endsWith(".hoshiki.moe")) return ".hoshiki.moe";
-    if (host === "hoshivel.com" || host.endsWith(".hoshivel.com")) return ".hoshivel.com";
+    if (sharedConfig?.cookie_domain && matchesDomain(sharedConfig.cookie_domain)) {
+      return String(sharedConfig.cookie_domain).toLowerCase().replace(/^\./, "").replace(/\.$/, "");
+    }
     return "";
+  }
+
+  function readSharedCookie(name) {
+    if (!name) return "";
+    const prefix = name + "=";
+    for (const part of document.cookie.split(";")) {
+      const trimmed = part.trim();
+      if (!trimmed.startsWith(prefix)) continue;
+      try {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      } catch {
+        return trimmed.slice(prefix.length);
+      }
+    }
+    return "";
+  }
+
+  function writeSharedCookie(name, value, maxAge = 31536000) {
+    if (!name) return false;
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    const domain = sharedCookieDomain();
+    try {
+      if (domain) {
+        // Expire any legacy host-only copy before setting the shared domain cookie.
+        document.cookie = `${name}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
+      }
+      document.cookie =
+        `${name}=${encodeURIComponent(value)}; Path=/; SameSite=Lax; Max-Age=${maxAge}` +
+        (domain ? `; Domain=${domain}` : "") +
+        secure;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function removeSharedCookie(name) {
+    if (!name) return;
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    const domain = sharedCookieDomain();
+    try {
+      document.cookie = `${name}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
+      if (domain) {
+        document.cookie = `${name}=; Path=/; SameSite=Lax; Max-Age=0; Domain=${domain}${secure}`;
+      }
+    } catch {}
+  }
+
+  function hasSharedConsent() {
+    if (!sharedConfig?.consent_cookie) return true;
+    return readSharedCookie(sharedConfig.consent_cookie) === sharedConfig.consent_allowed;
+  }
+
+  function ensureSharedConsent() {
+    if (!current.preferences) return false;
+    if (sharedConfig?.consent_cookie && !hasSharedConsent()) {
+      current = { ...current, decided: true };
+      writeSharedCookie(sharedConfig.consent_cookie, sharedConfig.consent_allowed);
+    }
+    return true;
+  }
+
+  function readLocalConsent() {
+    const raw = readSharedCookie(cookieName);
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw);
+      if (
+        typeof value.preferences === "boolean" &&
+        typeof value.third_party_avatars === "boolean"
+      ) {
+        return { ...value, decided: true };
+      }
+    } catch {}
+    return null;
+  }
+
+  let current = readCookie();
+
+  function readCookie() {
+    const local = readLocalConsent();
+    if (sharedConfig?.consent_cookie) {
+      const token = readSharedCookie(sharedConfig.consent_cookie);
+      if (token === sharedConfig.consent_essential) {
+        return { preferences: false, third_party_avatars: false, decided: true };
+      }
+      if (token === sharedConfig.consent_allowed) {
+        return {
+          preferences: true,
+          third_party_avatars: local ? local.third_party_avatars : true,
+          decided: true,
+        };
+      }
+      if (local) return local;
+      return { preferences: true, third_party_avatars: true, decided: false };
+    }
+    if (local) return local;
+    return { preferences: true, third_party_avatars: true, decided: false };
   }
 
   function clearRandomBloomCookie() {
@@ -58,6 +154,8 @@
     document.cookie =
       "hoshiki.translation=; Path=/; SameSite=Lax; Max-Age=0" +
       (location.protocol === "https:" ? "; Secure" : "");
+    if (sharedConfig?.language_cookie) removeSharedCookie(sharedConfig.language_cookie);
+    if (sharedConfig?.theme_cookie) removeSharedCookie(sharedConfig.theme_cookie);
     clearRandomBloomCookie();
   }
 
@@ -72,6 +170,12 @@
       encodeURIComponent(value) +
       "; Path=/; SameSite=Lax; Max-Age=31536000" +
       (location.protocol === "https:" ? "; Secure" : "");
+    if (sharedConfig?.consent_cookie) {
+      writeSharedCookie(
+        sharedConfig.consent_cookie,
+        current.preferences ? sharedConfig.consent_allowed : sharedConfig.consent_essential,
+      );
+    }
   }
 
   function state() {
@@ -115,14 +219,8 @@
         localStorage.getItem("hoshiki.readingPreferences"),
       );
       if (!reading) {
-        const previous = document.cookie
-          .split(";")
-          .map((value) => value.trim())
-          .find((value) => value.startsWith("hoshiki.preferences="));
-        if (previous)
-          reading = JSON.parse(
-            decodeURIComponent(previous.slice("hoshiki.preferences=".length)),
-          );
+        const previous = readSharedCookie("hoshiki.preferences");
+        if (previous) reading = JSON.parse(previous);
       }
       if (reading && typeof reading === "object") {
         existingChoice ||=
@@ -135,11 +233,7 @@
           (typeof reading.links_category === "string" &&
             reading.links_category.length > 0);
       }
-      const savedTranslation = document.cookie
-        .split(";")
-        .map((value) => value.trim())
-        .find((value) => value.startsWith("hoshiki.translation="));
-      if (savedTranslation && savedTranslation.slice("hoshiki.translation=".length)) {
+      if (readSharedCookie("hoshiki.translation")) {
         existingChoice = true;
       }
     } catch {}
@@ -153,7 +247,17 @@
     }
   } else if (!current.preferences) clearPreferences();
 
-  window.HoshikiConsent = Object.freeze({ state, update, refresh });
+  window.HoshikiConsent = Object.freeze({
+    state,
+    update,
+    refresh,
+    sharedPrefs: () => (sharedConfig ? { ...sharedConfig } : null),
+    hasSharedConsent,
+    ensureSharedConsent,
+    readSharedCookie,
+    writeSharedCookie,
+    removeSharedCookie,
+  });
   function refresh() {
     const latest = readCookie();
     if (JSON.stringify(latest) === JSON.stringify(current)) return;

@@ -433,12 +433,243 @@ async function testGlobalTranslationCookieAndNonArticlePages() {
   efw.close();
 }
 
+async function testFirstVisitLanguagePrompt() {
+  const copyMap = {
+    "zh-Hant": { htmlLang: "zh-Hant", label: "語言建議", message: "要切換為繁體中文嗎？", switchLabel: "切換", dismissLabel: "保持目前語言" },
+    zh: { htmlLang: "zh-Hans", label: "语言建议", message: "要切换为简体中文吗？", switchLabel: "切换", dismissLabel: "保持当前语言" },
+    en: { htmlLang: "en", label: "Language suggestion", message: "Switch to English?", switchLabel: "Switch", dismissLabel: "Stay in current language" },
+    ja: { htmlLang: "ja", label: "言語の切り替え", message: "日本語に切り替えますか？", switchLabel: "切り替える", dismissLabel: "このままにする" },
+    ko: { htmlLang: "ko", label: "언어 제안", message: "한국어로 전환할까요?", switchLabel: "전환", dismissLabel: "현재 언어 유지" },
+  };
+  const copyAttr = JSON.stringify(copyMap).replace(/"/g, "&quot;");
+  const floatingBlock = common
+    .split('{{define "floating-controls"}}')[1]
+    .split("{{if ne .View")[0]
+    .replace(/\{\{if ne \.View "settings"\}\}(.*?)\{\{end\}\}/g, "$1");
+  const makeHTML = (current = "zh-Hant", extraBody = "") =>
+    `<!doctype html><html lang="${current === "zh" ? "zh-Hans" : current}" data-i18n="{&quot;_lang&quot;:&quot;${current}&quot;}"><head><title>Test</title></head><body>
+      <header class="site-header"><a href="/">Home</a></header>
+      <aside class="lang-prompt" data-lang-prompt data-current="${current}" data-copy="${copyAttr}" hidden translate="no"></aside>
+      <main id="main"><h1>Title</h1>${extraBody}</main>
+      ${floatingBlock}
+    </body></html>`;
+
+  const mount = ({ url = "https://blog.example/", current = "zh-Hant", langs = ["en-US"], cookie = "", dismissed = false, preferences = true, scrollY = 0, extraBody = "" } = {}) => {
+    let navCount = 0;
+    const vc = new VirtualConsole();
+    vc.on("jsdomError", (err) => {
+      if (/Not implemented: navigation/i.test(err?.message || "")) navCount++;
+    });
+    const dom = new JSDOM(makeHTML(current, extraBody), { url, runScripts: "outside-only", virtualConsole: vc });
+    const w = dom.window;
+    Object.defineProperty(w.navigator, "languages", { value: langs, configurable: true });
+    Object.defineProperty(w.navigator, "language", { value: langs[0] || "", configurable: true });
+    Object.defineProperty(w, "scrollY", { value: scrollY, configurable: true });
+    if (cookie) w.document.cookie = cookie;
+    if (dismissed) w.sessionStorage.setItem("hoshiki.langPromptDismissed", "1");
+    w.eval(assets("consent.js"));
+    if (!preferences) w.HoshikiConsent.update({ preferences: false });
+    w.eval(assets("translation.js"));
+    return { w, prompt: w.document.querySelector("[data-lang-prompt]"), getNavCount: () => navCount };
+  };
+
+  // Detection cases: all 5 languages, BCP-47 look-ahead, script-over-region, unsupported, same-language.
+  for (const [langs, current, want] of [
+    [["en-US", "en"], "zh-Hant", "en"],
+    [["ja-JP"], "zh-Hant", "ja"],
+    [["ko-KR"], "zh-Hant", "ko"],
+    [["zh-CN"], "zh-Hant", "zh"],
+    [["zh-MY"], "zh-Hant", "zh"],
+    [["zh-TW"], "en", "zh-Hant"],
+    [["zh", "zh-TW"], "en", "zh-Hant"],
+    [["zh", "zh-CN"], "zh-Hant", "zh"],
+    [["zh-Hans-TW"], "zh-Hant", "zh"],
+    [["zh-Hant-CN"], "zh", "zh-Hant"],
+    [["zh-Hant-u-nu-latn"], "en", "zh-Hant"],
+    [["fr-FR", "de-DE"], "zh-Hant", null],
+    [["zh-TW"], "zh-Hant", null],
+  ]) {
+    const { w, prompt } = mount({ langs, current });
+    if (want === null) {
+      assert.equal(prompt.hidden, true, `expected hidden for ${JSON.stringify(langs)} on ${current}`);
+    } else {
+      assert.equal(prompt.hidden, false, `expected visible for ${JSON.stringify(langs)} on ${current}`);
+      assert.equal(prompt.querySelector("[data-lang-prompt-switch]").dataset.langPromptSwitch, want);
+      assert.equal(prompt.querySelector(".lang-prompt__text").textContent, copyMap[want].message);
+      assert.equal(prompt.lang, copyMap[want].htmlLang);
+      assert.equal(prompt.getAttribute("translate"), "no");
+      assert.equal(prompt.querySelector(".lang-prompt__icon").getAttribute("aria-hidden"), "true");
+    }
+    w.close();
+  }
+
+  // Clicking Switch sets cookie, marks dismissed, hides prompt, and triggers navigation/reload.
+  {
+    const { w, prompt, getNavCount } = mount({ langs: ["ja-JP"] });
+    assert.equal(prompt.hidden, false);
+    prompt.querySelector("[data-lang-prompt-switch]").click();
+    await tick();
+    assert.match(w.document.cookie, /hoshiki\.translation=ja/);
+    assert.equal(w.sessionStorage.getItem("hoshiki.langPromptDismissed"), "1");
+    assert.equal(prompt.hidden, true);
+    assert.equal(getNavCount(), 1, "switching language must reload page");
+    w.close();
+  }
+
+  // With preferences consent disabled, clicking Switch does not write cookie and still navigates.
+  {
+    const { w, prompt, getNavCount } = mount({ langs: ["en-US"], preferences: false });
+    assert.equal(prompt.hidden, false);
+    prompt.querySelector("[data-lang-prompt-switch]").click();
+    await tick();
+    assert.equal(w.document.cookie.includes("hoshiki.translation="), false);
+    assert.equal(w.sessionStorage.getItem("hoshiki.langPromptDismissed"), "1");
+    assert.equal(getNavCount(), 1, "switching language without consent must still navigate via ?lang=");
+    w.close();
+  }
+
+  // Dismiss button hides, clears content, stores session dismissal, and restores focus to <main>.
+  {
+    const { w, prompt } = mount({ langs: ["en-US"] });
+    const dismissBtn = prompt.querySelector("[data-lang-prompt-dismiss]");
+    dismissBtn.focus();
+    dismissBtn.click();
+    assert.equal(prompt.hidden, true);
+    assert.equal(prompt.childElementCount, 0);
+    assert.equal(w.sessionStorage.getItem("hoshiki.langPromptDismissed"), "1");
+    assert.equal(w.document.activeElement, w.document.querySelector("main#main"));
+    w.close();
+  }
+
+  // Escape key dismisses and restores focus to <main>.
+  {
+    const { w, prompt } = mount({ langs: ["ko-KR"] });
+    const switchBtn = prompt.querySelector("[data-lang-prompt-switch]");
+    switchBtn.focus();
+    prompt.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(prompt.hidden, true);
+    assert.equal(w.sessionStorage.getItem("hoshiki.langPromptDismissed"), "1");
+    assert.equal(w.document.activeElement, w.document.querySelector("main#main"));
+    w.close();
+  }
+
+  // Cookie, ?lang=original, or session dismissal suppress the prompt.
+  for (const opts of [
+    { langs: ["en-US"], cookie: "hoshiki.translation=ja; Path=/; SameSite=Lax" },
+    { langs: ["en-US"], url: "https://blog.example/?lang=original" },
+    { langs: ["en-US"], dismissed: true },
+  ]) {
+    const { w, prompt } = mount(opts);
+    assert.equal(prompt.hidden, true);
+    w.close();
+  }
+
+  // Manual switch via floating menu hides and dismisses the prompt.
+  {
+    const { w, prompt } = mount({ langs: ["en-US"] });
+    assert.equal(prompt.hidden, false);
+    w.document.querySelector("[data-floating-translation-toggle]").click();
+    w.document.querySelector('[data-floating-translation-option="ja"]').click();
+    await tick();
+    assert.equal(prompt.hidden, true);
+    assert.equal(w.sessionStorage.getItem("hoshiki.langPromptDismissed"), "1");
+    w.close();
+  }
+
+  // Scrolled landing adds .is-floating before unhiding, and dismiss clears it.
+  {
+    const { w, prompt } = mount({ langs: ["en-US"], scrollY: 200 });
+    assert.equal(prompt.hidden, false);
+    assert.equal(prompt.classList.contains("is-floating"), true);
+    prompt.querySelector("[data-lang-prompt-dismiss]").click();
+    assert.equal(prompt.classList.contains("is-floating"), false);
+    w.close();
+  }
+}
+
+async function testSharedPreferenceCookies() {
+  const shared = {
+    cookie_domain: "example.test",
+    language_cookie: "site_lang",
+    theme_cookie: "site_theme",
+    consent_cookie: "site_consent",
+    consent_allowed: "pref-v1",
+    consent_essential: "ess-v1",
+    disable_consent_banner: true,
+  };
+  const copyMap = {
+    "zh-Hant": { htmlLang: "zh-Hant", label: "語言建議", message: "要切換為繁體中文嗎？", switchLabel: "切換", dismissLabel: "保持目前語言" },
+    zh: { htmlLang: "zh-Hans", label: "语言建议", message: "要切换为简体中文吗？", switchLabel: "切换", dismissLabel: "保持当前语言" },
+    en: { htmlLang: "en", label: "Language suggestion", message: "Switch to English?", switchLabel: "Switch", dismissLabel: "Stay in current language" },
+    ja: { htmlLang: "ja", label: "言語の切り替え", message: "日本語に切り替えますか？", switchLabel: "切り替える", dismissLabel: "このままにする" },
+    ko: { htmlLang: "ko", label: "언어 제안", message: "한국어로 전환할까요?", switchLabel: "전환", dismissLabel: "현재 언어 유지" },
+  };
+  const sharedAttr = JSON.stringify(shared).replace(/"/g, "&quot;");
+  const copyAttr = JSON.stringify(copyMap).replace(/"/g, "&quot;");
+  const html = `<!doctype html><html lang="zh-Hant" data-i18n="{&quot;_lang&quot;:&quot;zh-Hant&quot;}" data-shared-prefs="${sharedAttr}"><head><title>Shared</title></head><body>
+    <header class="site-header"><button type="button" data-color-mode>外觀</button></header>
+    <aside class="lang-prompt" data-lang-prompt data-current="zh-Hant" data-copy="${copyAttr}" hidden translate="no"></aside>
+    <main id="main"><h1>Shared</h1></main>
+  </body></html>`;
+
+  // Unconsented site_lang is ignored, so prompt still appears; clicking Switch writes consent + shared language cookie.
+  const vc = new VirtualConsole();
+  vc.on("jsdomError", () => {});
+  const dom = new JSDOM(html, { url: "https://help.example.test/", runScripts: "outside-only", virtualConsole: vc });
+  const w = dom.window;
+  Object.defineProperty(w.navigator, "languages", { value: ["en-US"], configurable: true });
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.document.cookie = "site_lang=ja; Path=/; SameSite=Lax";
+  w.eval(assets("consent.js"));
+  assert.equal(w.HoshikiConsent.state().decided, false, "unconsented site_lang must not mark decided");
+  assert.equal(w.HoshikiConsent.hasSharedConsent(), false);
+  w.eval(assets("color-mode.js"));
+  w.eval(assets("translation.js"));
+  const prompt = w.document.querySelector("[data-lang-prompt]");
+  assert.equal(prompt.hidden, false, "unconsented site_lang must not suppress first-visit prompt");
+  prompt.querySelector('[data-lang-prompt-switch="en"]').click();
+  await tick();
+  assert.match(w.document.cookie, /site_consent=pref-v1/);
+  assert.match(w.document.cookie, /site_lang=en/);
+  assert.equal(w.HoshikiConsent.sharedPrefs().disable_consent_banner, true);
+
+  // Switching to zh-Hant writes zh-TW to the shared language cookie.
+  await w.HoshikiTranslation.setLanguage("zh-Hant");
+  assert.match(w.document.cookie, /site_lang=zh-TW/);
+
+  // Switching to zh writes zh-CN to the shared language cookie.
+  await w.HoshikiTranslation.setLanguage("zh");
+  assert.match(w.document.cookie, /site_lang=zh-CN/);
+
+  // Essential-only consent clears shared language & theme cookies.
+  w.document.cookie = "site_theme=dark; Path=/; SameSite=Lax";
+  w.HoshikiConsent.update({ preferences: false, third_party_avatars: false });
+  assert.match(w.document.cookie, /site_consent=ess-v1/);
+  assert.equal(w.document.cookie.includes("site_lang="), false);
+  assert.equal(w.document.cookie.includes("site_theme="), false);
+  w.close();
+
+  // Consented shared theme cookie initializes color mode.
+  const dom2 = new JSDOM(html, { url: "https://help.example.test/", runScripts: "outside-only" });
+  const w2 = dom2.window;
+  w2.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w2.document.cookie = "site_consent=pref-v1; Path=/; SameSite=Lax";
+  w2.document.cookie = "site_theme=dark; Path=/; SameSite=Lax";
+  w2.eval(assets("consent.js"));
+  w2.eval(assets("color-mode.js"));
+  assert.equal(w2.document.documentElement.dataset.colorMode, "dark");
+  assert.equal(w2.document.documentElement.dataset.colorScheme, "dark");
+  w2.close();
+}
+
 (async () => {
   await testInPlaceReading();
   await testCancellationAndFailure();
   await testAutomaticSource();
   await testGlobalTranslationCookieAndNonArticlePages();
-  console.log("PASS article translation menu, global translation cookie, non-article pages, automatic source, markup, cancellation, and consent");
+  await testFirstVisitLanguagePrompt();
+  await testSharedPreferenceCookies();
+  console.log("PASS article translation menu, global translation cookie, non-article pages, first-visit language prompt, shared preference cookies, automatic source, markup, cancellation, and consent");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
