@@ -859,6 +859,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, p page, status int
 		return
 	}
 	p.Reading = reading
+	p.PublicOnly = s.publicOnly
 	p.FriendsEnabled = s.links != nil
 	p.ClientSearch = s.clientSearch()
 	p.SearchPageSize = reading.HomePageSize

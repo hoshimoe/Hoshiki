@@ -43,7 +43,6 @@ func preferredLanguageWith(r *http.Request, sp config.SharedPreferences) (lang s
 	}
 	if sp.LanguageCookie != "" {
 		consentOK := true
-		essential := false
 		if sp.ConsentCookie != "" {
 			consentOK = false
 			if c, err := r.Cookie(sp.ConsentCookie); err == nil {
@@ -53,12 +52,27 @@ func preferredLanguageWith(r *http.Request, sp config.SharedPreferences) (lang s
 				}
 				if val == sp.ConsentAllowed {
 					consentOK = true
-				} else if val == sp.ConsentEssential {
-					essential = true
 				}
 			}
 		}
 		if consentOK {
+			readHostLang := func() string {
+				if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {
+					if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
+						if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
+							return norm
+						}
+					}
+				}
+				return ""
+			}
+			hostLang := ""
+			if len(sp.SharedLanguages) > 0 {
+				hostLang = readHostLang()
+				if hostLang != "" && !sp.AllowsSharedLanguage(hostLang) {
+					return hostLang, true
+				}
+			}
 			if cookie, err := r.Cookie(sp.LanguageCookie); err == nil && cookie.Value != "" {
 				if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
 					if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
@@ -66,14 +80,11 @@ func preferredLanguageWith(r *http.Request, sp config.SharedPreferences) (lang s
 					}
 				}
 			}
-		}
-		if !essential {
-			if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {
-				if unescaped, uerr := url.QueryUnescape(cookie.Value); uerr == nil {
-					if norm := store.NormalizeLanguageTag(unescaped); norm != "" {
-						return norm, true
-					}
-				}
+			if hostLang == "" {
+				hostLang = readHostLang()
+			}
+			if hostLang != "" {
+				return hostLang, true
 			}
 		}
 	} else if cookie, err := r.Cookie("hoshiki.translation"); err == nil && cookie.Value != "" {

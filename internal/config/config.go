@@ -44,18 +44,20 @@ type PublicCSP struct {
 // SharedPreferences configures optional cross-subdomain preference cookies and
 // consent banner behavior using caller-chosen cookie names and consent tokens.
 type SharedPreferences struct {
-	CookieDomain         string `yaml:"cookie_domain" json:"cookie_domain,omitempty"`
-	LanguageCookie       string `yaml:"language_cookie" json:"language_cookie,omitempty"`
-	ThemeCookie          string `yaml:"theme_cookie" json:"theme_cookie,omitempty"`
-	ConsentCookie        string `yaml:"consent_cookie" json:"consent_cookie,omitempty"`
-	ConsentAllowed       string `yaml:"consent_allowed" json:"consent_allowed,omitempty"`
-	ConsentEssential     string `yaml:"consent_essential" json:"consent_essential,omitempty"`
-	DisableConsentBanner bool   `yaml:"disable_consent_banner" json:"disable_consent_banner,omitempty"`
+	CookieDomain         string   `yaml:"cookie_domain" json:"cookie_domain,omitempty"`
+	LanguageCookie       string   `yaml:"language_cookie" json:"language_cookie,omitempty"`
+	SharedLanguages      []string `yaml:"shared_languages,omitempty" json:"shared_languages,omitempty"`
+	ThemeCookie          string   `yaml:"theme_cookie" json:"theme_cookie,omitempty"`
+	ConsentCookie        string   `yaml:"consent_cookie" json:"consent_cookie,omitempty"`
+	ConsentAllowed       string   `yaml:"consent_allowed" json:"consent_allowed,omitempty"`
+	ConsentEssential     string   `yaml:"consent_essential" json:"consent_essential,omitempty"`
+	DisableConsentBanner bool     `yaml:"disable_consent_banner" json:"disable_consent_banner,omitempty"`
 }
 
 func (p SharedPreferences) Enabled() bool {
 	return p.CookieDomain != "" ||
 		p.LanguageCookie != "" ||
+		len(p.SharedLanguages) > 0 ||
 		p.ThemeCookie != "" ||
 		p.ConsentCookie != "" ||
 		p.ConsentAllowed != "" ||
@@ -68,9 +70,56 @@ var (
 	sharedCookieDomainRegex  = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 )
 
+func normalizeSharedLanguage(tag string) string {
+	raw := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(tag, "_", "-")))
+	switch raw {
+	case "zh-hant", "zh-tw", "zh-hk", "zh-mo":
+		return "zh-Hant"
+	case "zh", "zh-hans", "zh-cn", "zh-sg", "zh-my":
+		return "zh"
+	case "en", "ja", "ko":
+		return raw
+	default:
+		return ""
+	}
+}
+
+func (p SharedPreferences) AllowsSharedLanguage(lang string) bool {
+	if len(p.SharedLanguages) == 0 {
+		return true
+	}
+	norm := normalizeSharedLanguage(lang)
+	if norm == "" {
+		return false
+	}
+	for _, item := range p.SharedLanguages {
+		if normalizeSharedLanguage(item) == norm {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *SharedPreferences) normalize() {
 	p.CookieDomain = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(p.CookieDomain)), ".")
 	p.LanguageCookie = strings.TrimSpace(p.LanguageCookie)
+	if len(p.SharedLanguages) > 0 {
+		seen := make(map[string]bool, len(p.SharedLanguages))
+		out := make([]string, 0, len(p.SharedLanguages))
+		for _, item := range p.SharedLanguages {
+			trimmed := strings.TrimSpace(item)
+			norm := normalizeSharedLanguage(trimmed)
+			if norm == "" {
+				out = append(out, trimmed)
+				continue
+			}
+			if !seen[norm] {
+				seen[norm] = true
+				out = append(out, norm)
+			}
+		}
+		p.SharedLanguages = out
+	}
 	p.ThemeCookie = strings.TrimSpace(p.ThemeCookie)
 	p.ConsentCookie = strings.TrimSpace(p.ConsentCookie)
 	p.ConsentAllowed = strings.TrimSpace(p.ConsentAllowed)
@@ -80,6 +129,11 @@ func (p *SharedPreferences) normalize() {
 func (p SharedPreferences) Validate() error {
 	if !p.Enabled() {
 		return nil
+	}
+	for _, item := range p.SharedLanguages {
+		if normalizeSharedLanguage(item) == "" {
+			return fmt.Errorf("shared_preferences.shared_languages contains unsupported language %q", item)
+		}
 	}
 	for _, item := range []struct {
 		field, val string

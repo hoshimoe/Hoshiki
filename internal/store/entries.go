@@ -782,90 +782,134 @@ func (s *Store) PublishDueScheduledEntries(ctx context.Context, cutoff time.Time
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
+	batchSize := limit
+	if batchSize < 50 {
+		batchSize = 50
+	}
+	if batchSize > 100 {
+		batchSize = 100
+	}
+	const maxScanned = 1000
 	type dueItem struct {
 		id       string
 		revision int64
+		pubUnix  int64
+		pubNano  int64
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.revision
-		FROM entries e
-		JOIN entry_revisions r ON r.id = e.working_revision_id
-		WHERE e.status = 'scheduled'
-		  AND (r.query_published_unix < ? OR (r.query_published_unix = ? AND r.query_published_nano <= ?))
-		ORDER BY r.query_published_unix ASC, r.query_published_nano ASC, e.id ASC
-		LIMIT ?`, cutoff.Unix(), cutoff.Unix(), cutoff.Nanosecond(), limit)
-	if err != nil {
-		return nil, err
-	}
-	due := []dueItem{}
-	for rows.Next() {
-		var item dueItem
-		if scanErr := rows.Scan(&item.id, &item.revision); scanErr != nil {
-			rows.Close()
-			return nil, scanErr
-		}
-		due = append(due, item)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
+	published := make([]Entry, 0, limit)
+	hasCursor := false
+	var cursorUnix, cursorNano int64
+	var cursorID string
+	scanned := 0
 
-	published := make([]Entry, 0, len(due))
-	for _, item := range due {
-		tx, txErr := s.db.BeginTx(ctx, nil)
-		if txErr != nil {
-			return published, txErr
+	for len(published) < limit && scanned < maxScanned {
+		var (
+			rows *sql.Rows
+			err  error
+		)
+		if !hasCursor {
+			rows, err = s.db.QueryContext(ctx, `SELECT e.id, e.revision, r.query_published_unix, r.query_published_nano
+				FROM entries e
+				JOIN entry_revisions r ON r.id = e.working_revision_id
+				WHERE e.status = 'scheduled'
+				  AND (r.query_published_unix < ? OR (r.query_published_unix = ? AND r.query_published_nano <= ?))
+				ORDER BY r.query_published_unix ASC, r.query_published_nano ASC, e.id ASC
+				LIMIT ?`, cutoff.Unix(), cutoff.Unix(), cutoff.Nanosecond(), batchSize)
+		} else {
+			rows, err = s.db.QueryContext(ctx, `SELECT e.id, e.revision, r.query_published_unix, r.query_published_nano
+				FROM entries e
+				JOIN entry_revisions r ON r.id = e.working_revision_id
+				WHERE e.status = 'scheduled'
+				  AND (r.query_published_unix < ? OR (r.query_published_unix = ? AND r.query_published_nano <= ?))
+				  AND (r.query_published_unix > ? OR (r.query_published_unix = ? AND (r.query_published_nano > ? OR (r.query_published_nano = ? AND e.id > ?))))
+				ORDER BY r.query_published_unix ASC, r.query_published_nano ASC, e.id ASC
+				LIMIT ?`, cutoff.Unix(), cutoff.Unix(), cutoff.Nanosecond(), cursorUnix, cursorUnix, cursorNano, cursorNano, cursorID, batchSize)
 		}
-		current, qErr := entryQuery(ctx, tx, item.id, false)
-		if qErr != nil {
-			_ = tx.Rollback()
-			if errors.Is(qErr, ErrNotFound) {
+		if err != nil {
+			return published, err
+		}
+		due := make([]dueItem, 0, batchSize)
+		for rows.Next() {
+			var item dueItem
+			if scanErr := rows.Scan(&item.id, &item.revision, &item.pubUnix, &item.pubNano); scanErr != nil {
+				rows.Close()
+				return published, scanErr
+			}
+			due = append(due, item)
+		}
+		if err = rows.Err(); err != nil {
+			rows.Close()
+			return published, err
+		}
+		rows.Close()
+		if len(due) == 0 {
+			break
+		}
+		scanned += len(due)
+		last := due[len(due)-1]
+		hasCursor, cursorUnix, cursorNano, cursorID = true, last.pubUnix, last.pubNano, last.id
+
+		for _, item := range due {
+			if len(published) >= limit {
+				break
+			}
+			tx, txErr := s.db.BeginTx(ctx, nil)
+			if txErr != nil {
+				return published, txErr
+			}
+			current, qErr := entryQuery(ctx, tx, item.id, false)
+			if qErr != nil {
+				_ = tx.Rollback()
+				if errors.Is(qErr, ErrNotFound) {
+					continue
+				}
+				return published, qErr
+			}
+			if current.Status != "scheduled" || current.Revision != item.revision || current.PublishedAt.After(cutoff) {
+				_ = tx.Rollback()
 				continue
 			}
-			return published, qErr
-		}
-		if current.Status != "scheduled" || current.Revision != item.revision || current.PublishedAt.After(cutoff) {
-			_ = tx.Rollback()
-			continue
-		}
-		if mediaErr := requireTextMedia(ctx, tx, current); mediaErr != nil {
-			_ = tx.Rollback()
-			var missing *MediaMissingError
-			if errors.As(mediaErr, &missing) || errors.Is(mediaErr, ErrInvalid) {
+			if mediaErr := requireTextMedia(ctx, tx, current); mediaErr != nil {
+				_ = tx.Rollback()
+				var missing *MediaMissingError
+				if errors.As(mediaErr, &missing) || errors.Is(mediaErr, ErrInvalid) {
+					continue
+				}
+				return published, mediaErr
+			}
+			if routeErr := checkRoute(ctx, tx, Path(current), item.id); routeErr != nil {
+				_ = tx.Rollback()
+				if errors.Is(routeErr, ErrConflict) {
+					continue
+				}
+				return published, routeErr
+			}
+			res, updErr := tx.ExecContext(ctx, "UPDATE entries SET published_revision_id=working_revision_id,status='published',revision=revision+1,updated_at=? WHERE id=? AND status='scheduled' AND revision=?", now(), item.id, item.revision)
+			if updErr != nil {
+				_ = tx.Rollback()
+				return published, updErr
+			}
+			if affected, _ := res.RowsAffected(); affected == 0 {
+				_ = tx.Rollback()
 				continue
 			}
-			return published, mediaErr
-		}
-		if routeErr := checkRoute(ctx, tx, Path(current), item.id); routeErr != nil {
-			_ = tx.Rollback()
-			if errors.Is(routeErr, ErrConflict) {
-				continue
+			if auditErr := audit(ctx, tx, "scheduler", "entry.publish.scheduled", item.id, ""); auditErr != nil {
+				_ = tx.Rollback()
+				return published, auditErr
 			}
-			return published, routeErr
+			entry, readErr := entryQuery(ctx, tx, item.id, false)
+			if readErr != nil {
+				_ = tx.Rollback()
+				return published, readErr
+			}
+			if commitErr := tx.Commit(); commitErr != nil {
+				return published, commitErr
+			}
+			published = append(published, entry)
 		}
-		res, updErr := tx.ExecContext(ctx, "UPDATE entries SET published_revision_id=working_revision_id,status='published',revision=revision+1,updated_at=? WHERE id=? AND status='scheduled' AND revision=?", now(), item.id, item.revision)
-		if updErr != nil {
-			_ = tx.Rollback()
-			return published, updErr
+		if len(due) < batchSize {
+			break
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
-			_ = tx.Rollback()
-			continue
-		}
-		if auditErr := audit(ctx, tx, "scheduler", "entry.publish.scheduled", item.id, ""); auditErr != nil {
-			_ = tx.Rollback()
-			return published, auditErr
-		}
-		entry, readErr := entryQuery(ctx, tx, item.id, false)
-		if readErr != nil {
-			_ = tx.Rollback()
-			return published, readErr
-		}
-		if commitErr := tx.Commit(); commitErr != nil {
-			return published, commitErr
-		}
-		published = append(published, entry)
 	}
 	return published, nil
 }

@@ -66,12 +66,16 @@
     }
   }
 
+  function bloomPersistAllowed() {
+    return (
+      rememberAllowed &&
+      (!sharedPrefs?.consent_cookie ||
+        Boolean(window.HoshikiConsent?.hasSharedConsent?.()))
+    );
+  }
+
   function sharedCookieDomain() {
-    if (sharedPrefs?.cookie_domain) {
-      const host = (location.hostname || "").toLowerCase().replace(/\.$/, "");
-      const target = String(sharedPrefs.cookie_domain).toLowerCase().replace(/^\./, "").replace(/\.$/, "");
-      if (target && (host === target || host.endsWith("." + target))) return "." + target;
-    }
+    if (sharedPrefs?.cookie_domain) return "";
     const host = location.hostname || "";
     if (host === "hoshiki.moe" || host.endsWith(".hoshiki.moe")) return ".hoshiki.moe";
     return "";
@@ -121,7 +125,7 @@
     ) {
       bloomRandom = true;
       bloom = pickRandomBloom("");
-      if (randomState === "") writeRandomBloomCookie(true);
+      if (randomState === "" && bloomPersistAllowed()) writeRandomBloomCookie(true);
     } else if (rememberAllowed && blooms.includes(savedBloom)) {
       bloom = savedBloom;
     }
@@ -173,12 +177,13 @@
 
   function selectBloom(value, persist) {
     if (persist) refreshAppearance();
+    const canPersist = persist && bloomPersistAllowed();
     if (persist) {
       bloomRandom = false;
-      if (rememberAllowed) writeRandomBloomCookie(false);
+      if (canPersist) writeRandomBloomCookie(false);
     }
     bloom = blooms.includes(value) ? value : "";
-    if (persist && rememberAllowed) {
+    if (canPersist) {
       try {
         if (bloom) localStorage.setItem(bloomStorageKey, bloom);
         else localStorage.removeItem(bloomStorageKey);
@@ -189,12 +194,13 @@
 
   function toggleRandomBloom(next) {
     refreshAppearance();
+    const canPersist = bloomPersistAllowed();
     bloomRandom = Boolean(next);
     if (bloomRandom) {
       bloom = pickRandomBloom(bloom || defaultBloomForTheme());
-      if (rememberAllowed) writeRandomBloomCookie(true);
+      if (canPersist) writeRandomBloomCookie(true);
     } else {
-      if (rememberAllowed) {
+      if (canPersist) {
         writeRandomBloomCookie(false);
         if (bloom) {
           try {

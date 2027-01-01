@@ -76,6 +76,15 @@
 
   const sharedPrefs = window.HoshikiConsent?.sharedPrefs?.() || null;
   const sharedLangCookie = sharedPrefs?.language_cookie || "";
+  const sharedLangAllowlist =
+    Array.isArray(sharedPrefs?.shared_languages) && sharedPrefs.shared_languages.length
+      ? new Set(sharedPrefs.shared_languages)
+      : null;
+  const isPublicOnly = document.documentElement?.dataset?.publicOnly === "1";
+
+  function isSharedLanguage(lang) {
+    return !sharedLangAllowlist || sharedLangAllowlist.has(lang);
+  }
 
   function toSharedLangValue(lang) {
     if (lang === "zh-Hant") return "zh-TW";
@@ -90,13 +99,7 @@
     return supportedLanguages.has(lower) ? lower : "";
   }
 
-  function readCookieLanguage() {
-    if (sharedLangCookie) {
-      const consented = window.HoshikiConsent?.hasSharedConsent?.() ?? false;
-      if (!consented) return "";
-      const sharedVal = fromSharedLangValue(window.HoshikiConsent?.readSharedCookie?.(sharedLangCookie) || "");
-      if (sharedVal) return sharedVal;
-    }
+  function readHostLanguageCookie() {
     const entry = document.cookie
       .split(";")
       .map((value) => value.trim())
@@ -108,6 +111,21 @@
     } catch {
       return "";
     }
+  }
+
+  function readCookieLanguage() {
+    if (sharedLangCookie) {
+      const consented = window.HoshikiConsent?.hasSharedConsent?.() ?? false;
+      if (!consented) return "";
+      const hostVal = readHostLanguageCookie();
+      if (sharedLangAllowlist && hostVal && !sharedLangAllowlist.has(hostVal)) {
+        return hostVal;
+      }
+      const sharedVal = fromSharedLangValue(window.HoshikiConsent?.readSharedCookie?.(sharedLangCookie) || "");
+      if (sharedVal) return sharedVal;
+      return hostVal;
+    }
+    return readHostLanguageCookie();
   }
 
   function writeCookieLanguage(lang) {
@@ -126,12 +144,19 @@
     let stored = false;
     if (sharedLangCookie) {
       window.HoshikiConsent?.ensureSharedConsent?.();
-      if (window.HoshikiConsent?.writeSharedCookie?.(sharedLangCookie, toSharedLangValue(lang))) {
-        stored = true;
+      if (isSharedLanguage(lang)) {
+        if (window.HoshikiConsent?.writeSharedCookie?.(sharedLangCookie, toSharedLangValue(lang))) {
+          stored = true;
+        }
+        try {
+          document.cookie = `${cookieName}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
+        } catch {}
+      } else {
+        try {
+          document.cookie = `${cookieName}=${encodeURIComponent(lang)}; Path=/; SameSite=Lax; Max-Age=31536000${secure}`;
+          stored = true;
+        } catch {}
       }
-      try {
-        document.cookie = `${cookieName}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
-      } catch {}
     } else {
       try {
         document.cookie = `${cookieName}=${encodeURIComponent(lang)}; Path=/; SameSite=Lax; Max-Age=31536000${secure}`;
@@ -730,6 +755,20 @@
     }
   }
 
+  function navigateForLanguage(targetLanguage, persisted) {
+    if (persisted && !isPublicOnly) {
+      reloadWithoutLangParam();
+      return;
+    }
+    const nextURL = new URL(location.href);
+    if (targetLanguage) {
+      nextURL.searchParams.set("lang", targetLanguage);
+    } else {
+      nextURL.searchParams.delete("lang");
+    }
+    location.assign(nextURL.toString());
+  }
+
   function hideLangPrompt({ dismiss = false, restoreFocus = false } = {}) {
     if (dismiss) dismissLangPrompt();
     if (!langPrompt || langPrompt.hidden) return;
@@ -807,17 +846,26 @@
     // Server-rendered UI i18n (all 5 built-in languages): reload cleanly on explicit selection
     // so navigation, hero buttons, filters, sort controls, TOC, and native multilingual entries update immediately.
     if (hasServerUI && !fromInit) {
-      if (serverI18n._lang !== targetLanguage || new URLSearchParams(location.search).has("lang")) {
+      const currentQueryLang = new URLSearchParams(location.search).get("lang") || "";
+      const needsCleanURL = !isPublicOnly && currentQueryLang !== "";
+      const needsQueryLang = isPublicOnly && currentQueryLang !== targetLanguage;
+      if (serverI18n._lang !== targetLanguage || needsCleanURL || needsQueryLang) {
         setGlobalStatus(label);
-        if (persisted) {
-          reloadWithoutLangParam();
-        } else {
-          const nextURL = new URL(location.href);
-          nextURL.searchParams.set("lang", targetLanguage);
-          location.assign(nextURL.toString());
-        }
+        navigateForLanguage(targetLanguage, persisted);
         return;
       }
+    }
+    if (
+      hasServerUI &&
+      fromInit &&
+      isPublicOnly &&
+      serverI18n._lang !== targetLanguage &&
+      !new URLSearchParams(location.search).has("lang")
+    ) {
+      const nextURL = new URL(location.href);
+      nextURL.searchParams.set("lang", targetLanguage);
+      location.replace(nextURL.toString());
+      return;
     }
     if (hasServerUI && fromInit && !local && serverI18n._lang === targetLanguage) {
       const uiNotice =
@@ -839,7 +887,7 @@
       !chineseLocales.has(initialCookieLanguage) &&
       hasServerMultilingualContent()
     ) {
-      reloadWithoutLangParam();
+      navigateForLanguage(targetLanguage, persisted);
       return;
     }
     // Prefer server-rendered native multilingual entries on listing/feed/archive pages
@@ -852,7 +900,7 @@
       hasServerListingContent()
     ) {
       setGlobalStatus(`正在切換至「${label}」…`);
-      reloadWithoutLangParam();
+      navigateForLanguage(targetLanguage, persisted);
       return;
     }
     if (!local && !nativeTranslation) {

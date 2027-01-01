@@ -310,4 +310,59 @@ func TestSharedPreferencesValidationAndConsentGating(t *testing.T) {
 	if c := visitorConsentWith(reqEssential, valid); c.Preferences || c.ThirdPartyAvatars {
 		t.Fatalf("essential consent returned %+v", c)
 	}
+
+	// SharedLanguages validation, unconsented host fallback suppression, and non-shared host precedence (ko).
+	withAllowlist := valid
+	withAllowlist.SharedLanguages = []string{"zh-TW", "zh-CN", "en", "ja", "ja"}
+	if err := withAllowlist.Validate(); err != nil {
+		t.Fatalf("valid SharedLanguages rejected: %v", err)
+	}
+	if !withAllowlist.AllowsSharedLanguage("zh-Hant") || withAllowlist.AllowsSharedLanguage("ko") {
+		t.Fatalf("unexpected AllowsSharedLanguage results for %+v", withAllowlist.SharedLanguages)
+	}
+	invalidAllowlist := valid
+	invalidAllowlist.SharedLanguages = []string{"xx"}
+	if err := invalidAllowlist.Validate(); err == nil {
+		t.Fatalf("expected invalid SharedLanguages entry to be rejected")
+	}
+
+	// Unconsented hoshiki.translation must be ignored when ConsentCookie is configured.
+	reqUnconsentedHost := httptest.NewRequest(http.MethodGet, s.cfg.PublicURL+"/", nil)
+	reqUnconsentedHost.AddCookie(&http.Cookie{Name: "hoshiki.translation", Value: "ko"})
+	if lang, explicit := preferredLanguageWith(reqUnconsentedHost, withAllowlist); explicit || lang != "" {
+		t.Fatalf("unconsented host language cookie must be ignored, got (%q, %v)", lang, explicit)
+	}
+
+	// Consented host-only non-shared language (ko) takes precedence over shared cookie (en).
+	reqLocalKO := httptest.NewRequest(http.MethodGet, s.cfg.PublicURL+"/", nil)
+	reqLocalKO.AddCookie(&http.Cookie{Name: "site_consent", Value: "pref-v1"})
+	reqLocalKO.AddCookie(&http.Cookie{Name: "site_lang", Value: "en"})
+	reqLocalKO.AddCookie(&http.Cookie{Name: "hoshiki.translation", Value: "ko"})
+	if lang, explicit := preferredLanguageWith(reqLocalKO, withAllowlist); !explicit || lang != "ko" {
+		t.Fatalf("expected host-only ko to win over shared en, got (%q, %v)", lang, explicit)
+	}
+
+	// Consented host-only shared language (ja) defers to shared cookie (en).
+	reqSharedWins := httptest.NewRequest(http.MethodGet, s.cfg.PublicURL+"/", nil)
+	reqSharedWins.AddCookie(&http.Cookie{Name: "site_consent", Value: "pref-v1"})
+	reqSharedWins.AddCookie(&http.Cookie{Name: "site_lang", Value: "en"})
+	reqSharedWins.AddCookie(&http.Cookie{Name: "hoshiki.translation", Value: "ja"})
+	if lang, explicit := preferredLanguageWith(reqSharedWins, withAllowlist); !explicit || lang != "en" {
+		t.Fatalf("expected shared en to win over host-only ja, got (%q, %v)", lang, explicit)
+	}
+
+	// PublicOnly mode emits data-public-only="1" and honors ?lang=en even when Cookie is stripped.
+	pubSrv, err := NewPublicReadOnly(s.cfg, s.db, s.auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubReq := httptest.NewRequest(http.MethodGet, s.cfg.PublicURL+"/?lang=en", nil)
+	pubReq.AddCookie(&http.Cookie{Name: "site_consent", Value: "pref-v1"})
+	pubReq.AddCookie(&http.Cookie{Name: "site_lang", Value: "ja"})
+	pw := httptest.NewRecorder()
+	pubSrv.ServeHTTP(pw, pubReq)
+	pbody := pw.Body.String()
+	if !strings.Contains(pbody, `data-public-only="1"`) || !strings.Contains(pbody, `lang="en"`) {
+		t.Fatalf("publicOnly page missing data-public-only=\"1\" or failed to honor ?lang=en")
+	}
 }

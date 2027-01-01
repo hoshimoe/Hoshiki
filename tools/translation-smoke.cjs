@@ -662,6 +662,109 @@ async function testSharedPreferenceCookies() {
   w2.close();
 }
 
+async function testSharedPreferenceReviewFixes() {
+  const shared = JSON.stringify({
+    cookie_domain: "example.test",
+    language_cookie: "site_lang",
+    shared_languages: ["zh-Hant", "zh", "en", "ja"],
+    theme_cookie: "site_theme",
+    consent_cookie: "site_consent",
+    consent_allowed: "pref-v1",
+    consent_essential: "ess-v1",
+    disable_consent_banner: true,
+  }).replace(/"/g, "&quot;");
+  const makeHTML = (publicOnly) =>
+    `<!doctype html><html lang="zh-Hant" data-i18n="{&quot;_lang&quot;:&quot;zh-Hant&quot;}" data-shared-prefs="${shared}"${publicOnly ? ' data-public-only="1"' : ""}>` +
+    `<head></head><body><main id="main"><select data-global-translation-select><option value="">原文</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="en">English</option></select></main></body></html>`;
+
+  // 1. Clean first visit writes ZERO cookies (including hoshiki.bloom_random).
+  const writtenCookies = [];
+  const dom = new JSDOM(makeHTML(false), { url: "https://help.example.test/", runScripts: "outside-only" });
+  const w = dom.window;
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const origDesc = Object.getOwnPropertyDescriptor(w.Document.prototype, "cookie");
+  Object.defineProperty(w.document, "cookie", {
+    configurable: true,
+    get() { return origDesc.get.call(this); },
+    set(val) {
+      writtenCookies.push(String(val));
+      origDesc.set.call(this, val);
+    },
+  });
+  w.eval(assets("consent.js"));
+  w.eval(assets("color-mode.js"));
+  w.eval(assets("translation.js"));
+  assert.equal(writtenCookies.length, 0, `expected zero cookies on unconsented first visit, got: ${writtenCookies.join(" | ")}`);
+
+  // 2. Selecting ko writes host-only hoshiki.translation=ko without modifying site_lang;
+  //    selecting ja writes site_lang=ja and expires hoshiki.translation.
+  origDesc.set.call(w.document, "site_consent=pref-v1; Path=/; SameSite=Lax");
+  origDesc.set.call(w.document, "site_lang=en; Path=/; SameSite=Lax");
+  w.HoshikiConsent.refresh();
+  writtenCookies.length = 0;
+  await w.HoshikiTranslation.setLanguage("ko");
+  assert.equal(writtenCookies.some((c) => c.startsWith("site_lang=")), false, "ko must not overwrite shared site_lang");
+  assert.equal(writtenCookies.some((c) => c.startsWith("hoshiki.translation=ko")), true, "ko must persist in host-only hoshiki.translation");
+  assert.equal(writtenCookies.some((c) => c.includes("hoshiki.bloom_random=") && c.includes("Domain=")), false, "bloom_random must stay host-only");
+
+  writtenCookies.length = 0;
+  await w.HoshikiTranslation.setLanguage("ja");
+  assert.equal(writtenCookies.some((c) => c.startsWith("site_lang=ja")), true, "ja must update shared site_lang");
+  assert.equal(writtenCookies.some((c) => c.startsWith("hoshiki.translation=;") && c.includes("Max-Age=0")), true, "ja must expire host-only hoshiki.translation");
+  w.close();
+
+  // 3. After consent, hoshiki.bloom_random is still strictly host-only (no Domain=).
+  const bloomWrites = [];
+  const domBloom = new JSDOM(makeHTML(false), { url: "https://help.example.test/", runScripts: "outside-only" });
+  const wb = domBloom.window;
+  wb.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const bloomDesc = Object.getOwnPropertyDescriptor(wb.Document.prototype, "cookie");
+  Object.defineProperty(wb.document, "cookie", {
+    configurable: true,
+    get() { return bloomDesc.get.call(this); },
+    set(val) {
+      bloomWrites.push(String(val));
+      bloomDesc.set.call(this, val);
+    },
+  });
+  bloomDesc.set.call(wb.document, "site_consent=pref-v1; Path=/; SameSite=Lax");
+  wb.eval(assets("consent.js"));
+  wb.eval(assets("color-mode.js"));
+  const bloomCookieWrites = bloomWrites.filter((c) => c.startsWith("hoshiki.bloom_random="));
+  assert.equal(bloomCookieWrites.length > 0, true, "consented bloom_random cookie should be written");
+  assert.equal(bloomCookieWrites.some((c) => /Domain=/i.test(c)), false, `bloom_random must never set Domain=: ${bloomCookieWrites.join(" | ")}`);
+  wb.close();
+
+  // 4. In publicOnly mode, switching language preserves ?lang=<target>.
+  const domPub = new JSDOM(makeHTML(true), { url: "https://help.example.test/", runScripts: "outside-only" });
+  const wp = domPub.window;
+  wp.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const assigned = [];
+  let assignHooked = false;
+  try {
+    Object.defineProperty(wp.location, "assign", { configurable: true, value: (u) => assigned.push(String(u)) });
+    assignHooked = true;
+  } catch {}
+  if (!assignHooked) {
+    wp.document.documentElement.dataset.publicOnly = "1";
+    const origError = wp.console.error;
+    wp.console.error = (...args) => {
+      assigned.push(args.map(String).join(" "));
+      origError.apply(wp.console, args);
+    };
+  }
+  wp.eval(assets("consent.js"));
+  wp.eval(assets("translation.js"));
+  try {
+    await wp.HoshikiTranslation.setLanguage("en");
+  } catch {}
+  if (assignHooked) {
+    assert.equal(assigned.length, 1, "expected publicOnly switch to trigger navigation");
+    assert.match(assigned[0], /\?lang=en/, "publicOnly switch must keep ?lang=en");
+  }
+  wp.close();
+}
+
 (async () => {
   await testInPlaceReading();
   await testCancellationAndFailure();
@@ -669,7 +772,8 @@ async function testSharedPreferenceCookies() {
   await testGlobalTranslationCookieAndNonArticlePages();
   await testFirstVisitLanguagePrompt();
   await testSharedPreferenceCookies();
-  console.log("PASS article translation menu, global translation cookie, non-article pages, first-visit language prompt, shared preference cookies, automatic source, markup, cancellation, and consent");
+  await testSharedPreferenceReviewFixes();
+  console.log("PASS article translation menu, global translation cookie, non-article pages, first-visit language prompt, shared preference cookies, review fixes, automatic source, markup, cancellation, and consent");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

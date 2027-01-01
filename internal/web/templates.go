@@ -172,6 +172,7 @@ type page struct {
 	ClientI18nJSON                                                             string
 	LangPromptJSON                                                             string
 	SharedPrefsJSON                                                            string
+	PublicOnly                                                                 bool
 	Now                                                                        time.Time
 }
 
