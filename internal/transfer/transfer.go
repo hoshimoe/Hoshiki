@@ -89,7 +89,7 @@ func CreateWithMedia(ctx context.Context, db store.Repository, cfg config.Config
 			_, err = snapshotDB.DB().ExecContext(ctx, "VACUUM")
 		}
 		if err == nil {
-			snapshot, err = snapshotDB.ExportSnapshot(ctx, false)
+			snapshot, err = store.BackupInventory(ctx, snapshotDB)
 		}
 		closeErr := snapshotDB.Close()
 		if err != nil {
@@ -346,7 +346,7 @@ func Restore(ctx context.Context, source, destination string) (Manifest, error) 
 	}
 	if err == nil {
 		var snapshot store.Snapshot
-		snapshot, err = db.ExportSnapshot(ctx, false)
+		snapshot, err = store.BackupInventory(ctx, db)
 		if err == nil {
 			for _, media := range snapshot.Media {
 				if !safeKey(media.StorageKey) {

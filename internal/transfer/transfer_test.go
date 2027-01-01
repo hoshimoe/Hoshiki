@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -107,6 +108,9 @@ func readJSON(t *testing.T, path string, result any) {
 
 func TestExportScopesAndNativeRoundTrip(t *testing.T) {
 	f := prepare(t)
+	if err := f.db.RestrictMember(testContext, "moderator-marker", f.member, "reason-marker", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
 	publicDir := filepath.Join(t.TempDir(), "public")
 	m, err := Create(testContext, f.db, f.cfg, publicDir, "export", "public")
 	if err != nil {
@@ -121,7 +125,7 @@ func TestExportScopesAndNativeRoundTrip(t *testing.T) {
 		t.Fatalf("public projection leaked: %#v", public)
 	}
 	data, _ := os.ReadFile(filepath.Join(publicDir, "content.json"))
-	for _, secret := range []string{"Never-published", "Private-only", "member-subject", "old-access-token", "old-code-verifier", f.member} {
+	for _, secret := range []string{"Never-published", "Private-only", "member-subject", "old-access-token", "old-code-verifier", f.member, "moderator-marker", "reason-marker"} {
 		if bytes.Contains(data, []byte(secret)) {
 			t.Fatalf("public export contains %q", secret)
 		}
@@ -176,6 +180,10 @@ func TestExportScopesAndNativeRoundTrip(t *testing.T) {
 	member, err := destination.ResolveMember(testContext, "https://id.example", "member-subject", "Renamed reader")
 	if err != nil || member != f.member {
 		t.Fatalf("member identity changed %q %v", member, err)
+	}
+	access, err := destination.CanComment(testContext, member)
+	if err != nil || access.CanComment || !access.Restricted || !access.Until.IsZero() || access.Reason != "reason-marker" {
+		t.Fatalf("private import lost the permanent restriction: %+v, %v", access, err)
 	}
 }
 
@@ -420,5 +428,55 @@ func TestEmoteMediaBackupAndPublicExport(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(after, "media", media.StorageKey)); !os.IsNotExist(err) {
 		t.Fatal("deleted emote media leaked in public export")
+	}
+}
+
+func TestUnmatchedRestrictionNeedsNativeBackup(t *testing.T) {
+	f := prepare(t)
+	ctx := t.Context()
+	target, err := f.db.ResolveMember(ctx, "https://id.example", "removed-member", "Former reader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.db.DeleteMember(ctx, f.member, target, "", store.ID(), true, false); err != nil {
+		t.Fatal(err)
+	}
+	// A delayed moderator action can refer to a member already removed.
+	if err = f.db.RestrictMember(ctx, f.member, target, "pending review", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	archive := filepath.Join(root, "backup")
+	if _, err = Create(ctx, f.db, f.cfg, archive, "backup", "private"); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(root, "restored")
+	if _, err = Restore(ctx, archive, restored); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := store.Open(filepath.Join(restored, "hoshiki.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recovered.Close()
+	if got, err := recovered.CanComment(ctx, target); err != nil || !got.Restricted || got.Reason != "pending review" {
+		t.Fatalf("native restore lost restriction: %+v %v", got, err)
+	}
+	public := filepath.Join(root, "public")
+	if _, err = Create(ctx, f.db, f.cfg, public, "export", "public"); err != nil {
+		t.Fatal(err)
+	}
+	portable := filepath.Join(root, "private")
+	if _, err = Create(ctx, f.db, f.cfg, portable, "export", "private"); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("exported a restriction without a member: %v", err)
+	}
+	if _, err := os.Stat(portable); !os.IsNotExist(err) {
+		t.Fatalf("published invalid private export: %v", err)
+	}
+	if err = f.db.UnrestrictMember(ctx, f.member, target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Create(ctx, f.db, f.cfg, portable, "export", "private"); err != nil {
+		t.Fatalf("retry after resolving the restriction: %v", err)
 	}
 }
