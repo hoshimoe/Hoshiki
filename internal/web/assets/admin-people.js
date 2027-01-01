@@ -428,7 +428,8 @@
     let generation = 0;
     let everLoaded = false;
     let savingRow = false;
-    let loadingPage = 0; // the page a list request is fetching, 0 when none is
+    let loadingPage = null;
+    let failedPage = null; // a retry needs the requested page and filters, not the last successful ones
     let deletingMember = false;
     let deleteTarget = null;
     let currentItems = [];
@@ -554,6 +555,29 @@
     }
 
     const liftRestriction = new WeakMap(); // row -> show it without the restriction
+    const saveButtons = new WeakMap();
+
+    function invalidateRead() {
+      // A list can replace only the edits the user agreed to discard.
+      // Keep the page and filters that still describe the visible rows.
+      ++generation;
+      const pending = loadingPage || failedPage;
+      if (!pending) return;
+      const { query } = pending;
+      loadingPage = failedPage = null;
+      retry.hidden = true;
+      if (queryInput.value.trim() === query.q && roleSelect.value === query.role) {
+        queryInput.value = applied.q;
+        roleSelect.value = applied.role;
+      }
+      if (!savingRow) setStatus(status, "");
+    }
+
+    function setSaving(value) {
+      savingRow = value;
+      // Rows can become dirty after the save started, even if it fails.
+      for (const row of dirtyRows()) saveButtons.get(row).disabled = value;
+    }
 
     function memberRow(item) {
       const roles = policyStore.policy.roles;
@@ -611,7 +635,7 @@
           const shown = list.querySelector(`tr[data-member-id="${CSS.escape(memberID)}"]`);
           liftRestriction.get(shown)?.();
           // A list on its way may have been read before the restriction was lifted.
-          if (loadingPage && await loadMembers(loadingPage, { announce: false }) === false) return;
+          if (loadingPage && await loadMembers(loadingPage.target, { announce: false, query: loadingPage.query }) === false) return;
           setStatus(status, "已解除禁言。", "saved");
         }, { size: "sm", ariaLabel: `解除 ${display} 的禁言` })
         : null;
@@ -651,14 +675,19 @@
         save.disabled = !value || savingRow;
         setDirty(row, value);
       };
-      for (const input of inputs) input.addEventListener("change", sync);
-      save.addEventListener("click", () => saveRow(row, item, inputs, save, sync));
+      for (const input of inputs) input.addEventListener("change", () => {
+        invalidateRead();
+        sync();
+      });
+      saveButtons.set(row, save);
+      save.addEventListener("click", () => saveRow(row, item, inputs, sync));
       return row;
     }
 
-    async function loadMembers(target = page, { announce = true } = {}) {
+    async function loadMembers(target = page, { announce = true, query = applied } = {}) {
       const request = ++generation;
-      loadingPage = target;
+      loadingPage = { target, query };
+      failedPage = null;
       if (announce) setStatus(status, "正在載入成員…", "loading");
       retry.hidden = true;
       try {
@@ -667,8 +696,8 @@
           populateRoleFilter();
         }
         const params = new URLSearchParams();
-        if (applied.q) params.set("q", applied.q);
-        if (applied.role) params.set("role", applied.role);
+        if (query.q) params.set("q", query.q);
+        if (query.role) params.set("role", query.role);
         params.set("page", String(target));
         const result = await api("/api/v1/admin/members?" + params);
         if (request !== generation) return null;
@@ -682,7 +711,8 @@
         const pageSize = result.page_size || 20;
         const total = result.total || 0;
         const pages = Math.max(1, Math.ceil(total / pageSize));
-        if (!result.items.length && target > pages) return loadMembers(pages, { announce: false });
+        if (!result.items.length && target > pages) return loadMembers(pages, { announce: false, query });
+        applied = query;
         page = result.page || target;
         currentItems = result.items;
         const focused = list.contains(document.activeElement) ? document.activeElement.closest("tr")?.dataset.memberId : "";
@@ -697,20 +727,21 @@
         return true;
       } catch (error) {
         if (request !== generation) return null;
+        failedPage = loadingPage;
         setStatus(status, errorText(error, "成員清單暫時無法讀取。"), "error");
         retry.hidden = false;
         return false;
       } finally {
-        if (request === generation) loadingPage = 0;
+        if (request === generation) loadingPage = null;
       }
     }
 
     async function goTo(target) {
-      if (target < 1 || !(await confirmDiscard())) return;
+      if (savingRow || target < 1 || !(await confirmDiscard())) return;
       loadMembers(target);
     }
 
-    async function saveRow(row, item, inputs, saveButton, sync) {
+    async function saveRow(row, item, inputs, sync) {
       if (savingRow) return;
       const roleIDs = inputs.filter((input) => input.checked).map((input) => input.value);
       if (item.current && !item.owner) {
@@ -729,58 +760,65 @@
           if (!confirmed) return;
         }
       }
-      savingRow = true;
+      if (savingRow || !list.contains(row)) return;
+      invalidateRead();
+      setSaving(true);
       for (const input of inputs) input.disabled = true;
-      saveButton.disabled = true;
       setStatus(status, "正在保存成員角色…", "saving");
       try {
         const saved = await mutate(`/api/v1/admin/members/${encodeURIComponent(item.member.id)}/roles`, { method: "PUT", body: { revision: item.revision, role_ids: roleIDs } });
         setDirty(row, false);
-        let refreshed;
-        if (dirtyRows().some((node) => node !== row)) {
-          // Keep the other rows' unsaved edits: swap in only the saved member.
-          // The save answer does not repeat the site-owner marking of the list.
-          const fresh = saved && saved.member ? { ...item, ...saved, owner: item.owner, current: item.current, restricted: item.restricted } : { ...item, revision: item.revision + 1, role_ids: roleIDs };
-          row.replaceWith(memberRow(fresh));
-          refreshed = true;
-        } else {
-          refreshed = await loadMembers(page, { announce: false });
-        }
+        // The committed revision must survive a skipped or failed refresh.
+        // The save answer does not repeat the list's owner or restriction state.
+        const fresh = saved && saved.member ? { ...item, ...saved, owner: item.owner, current: item.current, restricted: item.restricted } : { ...item, revision: item.revision + 1, role_ids: roleIDs };
+        row.replaceWith(memberRow(fresh));
+        const refreshed = dirtyRows().length ? true : await loadMembers(page, { announce: false });
         if (refreshed === false) setStatus(status, "成員角色已保存，但成員清單暫時無法更新，請重新載入。", "error");
         else setStatus(status, "成員角色已保存。", "saved");
         toast("成員角色已保存。", "success");
       } catch (error) {
         for (const input of inputs) input.disabled = false;
-        savingRow = false;
         sync();
         setStatus(status, memberErrorText(error), "error");
       } finally {
-        savingRow = false;
+        setSaving(false);
       }
     }
 
     async function apply() {
       const query = queryInput.value.trim();
       const role = roleSelect.value;
-      if (!(await confirmDiscard())) {
+      if (savingRow || !(await confirmDiscard())) {
         queryInput.value = applied.q;
         roleSelect.value = applied.role;
         return;
       }
-      applied = { q: query, role };
-      loadMembers(1);
+      loadMembers(1, { query: { q: query, role } });
     }
 
     async function reload() {
+      if (savingRow) return;
+      if (failedPage) {
+        // Changing any role invalidates this request, including an earlier
+        // confirmation to discard the edits that existed when it began.
+        const { target, query } = failedPage;
+        queryInput.value = query.q;
+        roleSelect.value = query.role;
+        return loadMembers(target, { query });
+      }
+      if (dirtyRows().length) return;
+      const request = generation;
       retry.hidden = true;
       if (!everLoaded) setStatus(status, "正在讀取成員…", "loading");
       try {
         await loadPolicy();
       } catch (error) {
+        if (request !== generation) return;
         setStatus(status, errorText(error, "角色設定暫時無法讀取。"), "error");
         retry.hidden = false;
         return;
       }
+      if (request !== generation) return;
       populateRoleFilter();
       await loadMembers(page, { announce: !everLoaded });
     }
