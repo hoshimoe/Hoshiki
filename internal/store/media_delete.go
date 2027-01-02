@@ -27,13 +27,14 @@ type MediaInUseError struct {
 func (e *MediaInUseError) Error() string { return "media in use" }
 func (e *MediaInUseError) Unwrap() error { return ErrConflict }
 
-// MediaMissingError names the deleted files that content for readers still uses.
+// MediaMissingError names the files that content for readers uses but that are
+// deleted or damaged.
 type MediaMissingError struct {
 	IDs []string
 }
 
 func (e *MediaMissingError) Error() string {
-	return "media no longer exists: " + strings.Join(e.IDs, ", ")
+	return "media missing or damaged: " + strings.Join(e.IDs, ", ")
 }
 func (e *MediaMissingError) Unwrap() error { return ErrInvalid }
 

@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"github.com/hoshimoe/hoshiki/internal/auth"
 	"github.com/hoshimoe/hoshiki/internal/config"
 	"github.com/hoshimoe/hoshiki/internal/store"
+	hmedia "github.com/hoshimoe/hoshiki/media"
 )
 
 func fixture(t *testing.T) (*Server, *store.Store, config.Config) {
@@ -195,26 +198,134 @@ func TestPublicationChecksMediaBeforeCommit(t *testing.T) {
 	}
 }
 
-func TestPublishingNamesDeletedMedia(t *testing.T) {
+func TestPublishingChecksTheFilesReadersSee(t *testing.T) {
 	site := newCommentAuthorizationSite(t)
 	site.as("owner")
-	gone := store.ID()
-	entry, err := site.db.CreateEntry(t.Context(), site.members["owner"], store.EntryInput{Slug: "gone-image", Title: "Gone image", Body: "![file](/media/" + gone + "/file.png)", Visibility: "public"}, store.ID())
+	blobs := newMemoryBlobStore()
+	site.s.SetMediaStore(blobs)
+	content := []byte("synthetic image!")
+	sum := sha256.Sum256(content)
+	add := func(stored []byte) string {
+		id := store.ID()
+		if stored != nil {
+			if err := blobs.Put(t.Context(), id, stored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := site.db.AddMedia(t.Context(), site.members["owner"], store.Media{ID: id, StorageKey: id, Name: "file.png", MIME: "image/png", Size: int64(len(content)), Checksum: hex.EncodeToString(sum[:])}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	gone, whole, noFile, short := store.ID(), add(content), add(nil), add(content[:1])
+	altered := add([]byte("synthetic image?"))
+	public := site.s.cfg.PublicURL
+	image := func(address string) string { return "![file](" + address + "/file.png)" }
+	for name, test := range map[string]struct {
+		body, translation, cover, missing string
+	}{
+		"whole":                     {body: image("/media/" + whole)},
+		"whole, full address":       {body: image(public + "/media/" + whole)},
+		"gone":                      {body: image("/media/" + gone), missing: gone},
+		"gone, full address":        {body: image(public + "/media/" + gone), missing: gone},
+		"gone, relative address":    {body: image("../media/" + gone), missing: gone},
+		"gone, link":                {body: "[file](" + public + "/media/" + gone + "/file.png)", missing: gone},
+		"gone, translation":         {body: "text", translation: image(public + "/media/" + gone), missing: gone},
+		"gone, another site":        {body: image("https://other.example/media/" + gone)},
+		"gone, inline code":         {body: "`" + image("/media/"+gone) + "`"},
+		"gone, code block":          {body: "```md\n" + image("/media/"+gone) + "\n```"},
+		"gone, code block and link": {body: "```md\n" + image("/media/"+gone) + "\n```\n\n" + image("/media/"+gone), missing: gone},
+		"no file":                   {body: image("/media/" + noFile), missing: noFile},
+		"no file, relative address": {body: image("../media/" + noFile), missing: noFile},
+		"no file, code block":       {body: "```md\n" + image("/media/"+noFile) + "\n```"},
+		"no file, cover":            {body: "text", cover: noFile, missing: noFile},
+		"short file":                {body: image("/media/" + short), missing: short},
+		"altered file":              {body: image("/media/" + altered), missing: altered},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := store.EntryInput{Slug: store.ID(), Title: "Image", Body: test.body, CoverMediaID: test.cover, Visibility: "public"}
+			if test.translation != "" {
+				in.Translations = []store.EntryTranslation{{Lang: "ja", Title: "Image", Body: test.translation}}
+			}
+			entry, err := site.db.CreateEntry(t.Context(), site.members["owner"], in, store.ID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := publishOverHTTP(site, entry)
+			if test.missing == "" {
+				if w.Code != http.StatusOK {
+					t.Fatalf("publication: %d %s", w.Code, w.Body)
+				}
+				return
+			}
+			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "media_missing") || !strings.Contains(w.Body.String(), test.missing) {
+				t.Fatalf("publication: %d %s", w.Code, w.Body)
+			}
+			if after, err := site.db.Entry(t.Context(), entry.ID, false); err != nil || after.Status != "draft" || after.Revision != entry.Revision {
+				t.Fatalf("the refused draft changed: %#v %v", after, err)
+			}
+		})
+	}
+}
+
+// A record may come back without its file, for example by importing the old site
+// before copying its files.
+func TestPublishingWaitsForTheFileOfARecordThatCameBack(t *testing.T) {
+	site := newCommentAuthorizationSite(t)
+	site.as("owner")
+	blobs := newMemoryBlobStore()
+	site.s.SetMediaStore(blobs)
+	content := []byte("synthetic image!")
+	sum := sha256.Sum256(content)
+	id := store.ID()
+	entry, err := site.db.CreateEntry(t.Context(), site.members["owner"], store.EntryInput{Slug: "back", Title: "Back", Body: "![file](" + site.s.cfg.PublicURL + "/media/" + id + "/file.png)", Visibility: "public"}, store.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = site.db.AddMedia(t.Context(), site.members["owner"], store.Media{ID: id, StorageKey: id, Name: "file.png", MIME: "image/png", Size: int64(len(content)), Checksum: hex.EncodeToString(sum[:])}); err != nil {
+		t.Fatal(err)
+	}
+	for _, stored := range [][]byte{nil, content[:1]} {
+		if stored != nil {
+			if err = blobs.Put(t.Context(), id, stored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if w := publishOverHTTP(site, entry); w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("published with %d of %d bytes: %d %s", len(stored), len(content), w.Code, w.Body)
+		}
+	}
+	// A storage that cannot answer is not a missing file: the request may be repeated.
+	site.s.SetMediaStore(unavailableBlobStore{blobs})
+	if w := publishOverHTTP(site, entry); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable storage: %d %s", w.Code, w.Body)
+	}
+	site.s.SetMediaStore(blobs)
+	if err = blobs.Put(t.Context(), id, content); err != nil {
+		t.Fatal(err)
+	}
+	if w := publishOverHTTP(site, entry); w.Code != http.StatusOK {
+		t.Fatalf("the complete file: %d %s", w.Code, w.Body)
+	}
+	if public, err := site.db.MediaPublic(t.Context(), id); err != nil || !public {
+		t.Fatalf("readers cannot get the file: %v", err)
+	}
+}
+
+type unavailableBlobStore struct{ *memoryBlobStore }
+
+func (unavailableBlobStore) Stat(context.Context, string) (hmedia.ObjectInfo, error) {
+	return hmedia.ObjectInfo{}, errors.New("storage does not answer")
+}
+
+func publishOverHTTP(site *commentAuthorizationSite, entry store.Entry) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, site.s.cfg.PublicURL+"/api/v1/entries/"+entry.ID+"/publish", strings.NewReader(fmt.Sprintf(`{"revision":%d}`, entry.Revision)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", store.ID())
 	r.Header.Set("X-CSRF-Token", "test-csrf")
 	w := httptest.NewRecorder()
 	site.s.ServeHTTP(w, r)
-	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "media_missing") || !strings.Contains(w.Body.String(), gone) {
-		t.Fatalf("publish = %d %s", w.Code, w.Body.String())
-	}
-	if stored, err := site.db.Entry(t.Context(), entry.ID, false); err != nil || stored.Status != "draft" {
-		t.Fatalf("entry after the refusal: %q %v", stored.Status, err)
-	}
+	return w
 }
 
 func TestPublicationRejectsSymlinkMedia(t *testing.T) {

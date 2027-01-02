@@ -1781,16 +1781,8 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if current.Revision == in.Revision {
-			for _, mediaID := range current.MediaIDs {
-				media, mErr := s.db.Media(r.Context(), mediaID)
-				if mErr != nil {
-					s.failure(w, r, mErr)
-					return
-				}
-				if vErr := s.verifyMedia(r.Context(), media); vErr != nil {
-					s.failure(w, r, vErr)
-					return
-				}
+			if err = s.verifyEntryMedia(r.Context(), current); err != nil {
+				break
 			}
 		}
 		e, err = schedRepo.ScheduleEntry(r.Context(), i.MemberID, r.PathValue("id"), in.Revision, r.Header.Get("Idempotency-Key"))
@@ -1831,7 +1823,7 @@ func (s *Server) entryAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var missing *store.MediaMissingError
 	if errors.As(err, &missing) {
-		s.failMessage(w, r, http.StatusUnprocessableEntity, "media_missing", "內文或譯文引用的檔案不存在或已刪除，請移除或更換後再發佈："+strings.Join(missing.IDs, "、"))
+		s.failMessage(w, r, http.StatusUnprocessableEntity, "media_missing", "文章使用的檔案已刪除或不完整，請移除、更換或重新上傳後再發佈："+strings.Join(missing.IDs, "、"))
 		return
 	}
 	if err != nil {
