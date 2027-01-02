@@ -320,21 +320,49 @@ func (s *Store) Aliases(ctx context.Context) ([]Alias, error) {
 	return result, rows.Err()
 }
 
+type snapshotScope uint8
+
+const (
+	publicSnapshot snapshotScope = iota
+	privateSnapshot
+	nativeInventory
+)
+
 func (s *Store) ExportSnapshot(ctx context.Context, publicOnly bool) (Snapshot, error) {
+	if publicOnly {
+		return s.readSnapshot(ctx, publicSnapshot)
+	}
+	return s.readSnapshot(ctx, privateSnapshot)
+}
+
+// BackupInventory supplies counts and media for a physical SQLite copy.
+// The database already holds every restriction, even when a former member
+// cannot be identified for a portable import.
+func BackupInventory(ctx context.Context, db *Store) (Snapshot, error) {
+	data, err := db.readSnapshot(ctx, nativeInventory)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	// An inventory is not a portable archive.
+	return Snapshot{Entries: data.Entries, Comments: data.Comments, Media: data.Media}, nil
+}
+
+func (s *Store) readSnapshot(ctx context.Context, scope snapshotScope) (Snapshot, error) {
 	tx, err := s.db.BeginSnapshot(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	defer tx.Rollback()
 	snapshot := &Store{db: s.db.Within(tx)}
-	out, err := snapshot.exportSnapshot(ctx, publicOnly)
+	out, err := snapshot.exportSnapshot(ctx, scope)
 	if err != nil {
 		return out, err
 	}
 	return out, tx.Commit()
 }
 
-func (s *Store) exportSnapshot(ctx context.Context, publicOnly bool) (Snapshot, error) {
+func (s *Store) exportSnapshot(ctx context.Context, scope snapshotScope) (Snapshot, error) {
+	publicOnly := scope == publicSnapshot
 	out := Snapshot{Version: 1, Source: "hoshiki-export", Entries: []Entry{}, Comments: []Comment{}, Media: []Media{}, Aliases: []Alias{}}
 	for page := 1; ; page++ {
 		entries, total, err := s.ListEntries(ctx, ListOptions{Public: publicOnly, Page: page, Limit: 100})
@@ -539,7 +567,7 @@ func (s *Store) exportSnapshot(ctx context.Context, publicOnly bool) (Snapshot, 
 		if err != nil {
 			return out, err
 		}
-		if err = s.exportAccess(ctx, &out); err != nil {
+		if err = s.exportAccess(ctx, &out, scope == privateSnapshot); err != nil {
 			return out, err
 		}
 	} else {
